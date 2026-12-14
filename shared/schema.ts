@@ -85,6 +85,8 @@ const base = z.object({
   gridAutoFlow: z.enum(["row", "column", "dense", "row dense", "column dense"]).optional(),
   gridAutoRows: z.string().optional(),
   gridAutoColumns: z.string().optional(),
+  containerName: z.string().optional(),
+  containerType: z.string().optional(),
 });
 const leaf = z.discriminatedUnion("kind", [
   base.extend({ kind: z.literal("text"), text }),
@@ -164,6 +166,15 @@ const meta = z
         }),
       )
       .max(8)
+      .optional(),
+    containerQueries: z
+      .array(
+        z.object({
+          name: z.string().max(120).optional(),
+          condition: z.string().max(500).optional(),
+        }),
+      )
+      .max(32)
       .optional(),
   })
   .optional();

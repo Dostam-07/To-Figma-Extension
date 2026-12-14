@@ -39,6 +39,36 @@ export function discoverBreakpoints(doc: Document = document): number[] {
   return parseMediaBreakpoints(conditions);
 }
 
+export function discoverContainerQueries(doc: Document = document): Array<{ name: string; condition: string }> {
+  const queries: Array<{ name: string; condition: string }> = [];
+  function walk(rules: CSSRuleList | undefined) {
+    if (!rules) return;
+    for (const rule of Array.from(rules)) {
+      if (rule instanceof CSSContainerRule) {
+        queries.push({
+          name: rule.containerName || "unnamed",
+          condition: rule.conditionText,
+        });
+      }
+      if ("cssRules" in rule) {
+        try {
+          walk((rule as CSSGroupingRule).cssRules);
+        } catch {
+          /* ignore inaccessible nested rules */
+        }
+      }
+    }
+  }
+  for (const sheet of Array.from(doc.styleSheets)) {
+    try {
+      walk(sheet.cssRules);
+    } catch {
+      /* cross-origin stylesheet without CORS */
+    }
+  }
+  return queries;
+}
+
 function discoverCssTokens(
   doc: Document,
   win: Window,
@@ -921,6 +951,8 @@ export async function captureSelection(
     const gridAutoFlow = s.gridAutoFlow;
     const gridAutoRows = s.gridAutoRows;
     const gridAutoColumns = s.gridAutoColumns;
+    const containerName = s.containerName;
+    const containerType = s.containerType;
     const flow = flex
       ? (flexWrap === "nowrap" || el.childElementCount <= 1) &&
         !flexDirection.includes("reverse")
@@ -964,6 +996,8 @@ export async function captureSelection(
       node.justify = alignment(s.justifyContent);
       node.align = alignment(s.alignItems);
     }
+    if (containerName) node.containerName = containerName;
+    if (containerType) node.containerType = containerType;
 
     if (el.matches("video,object,embed")) {
       warn("Embedded media host omitted");
@@ -1213,6 +1247,7 @@ export async function captureSelection(
   const breakpoints = discoverBreakpoints(ownerDoc);
   const cssTokens = discoverCssTokens(ownerDoc, ownerWin);
   const cssTokenModes = discoverCssTokensByMode(ownerDoc, ownerWin);
+  const containerQueries = discoverContainerQueries(ownerDoc);
   const initialUrl = ownerWin.location.href;
   const key = /^(https?|file):/.test(initialUrl)
     ? await routeKey(initialUrl)
@@ -1276,6 +1311,7 @@ export async function captureSelection(
       mode,
       ...(cssTokens.length ? { cssTokens } : {}),
       ...(cssTokenModes.length ? { cssTokenModes } : {}),
+      ...(containerQueries.length ? { containerQueries } : {}),
     };
   };
 
