@@ -194,11 +194,23 @@ export async function discoverBreakpointsCDP(tabId: number): Promise<number[]> {
   }
 }
 
+export interface CDPCaptureResult {
+  viewport: ViewportRequest;
+  screenshot: string;
+  metrics: {
+    width: number;
+    height: number;
+    devicePixelRatio: number;
+    contentWidth: number;
+    contentHeight: number;
+  };
+}
+
 export async function captureResponsiveViewsCDP(
   tabId: number,
   viewports: ViewportRequest[],
   onProgress?: (viewport: ViewportRequest, index: number, total: number) => void
-): Promise<Array<{ viewport: ViewportRequest; screenshot: string; metrics: any }>> {
+): Promise<CDPCaptureResult[]> {
   const emulation = new CDPEmulation(tabId);
   const results: Array<{ viewport: ViewportRequest; screenshot: string; metrics: any }> = [];
 

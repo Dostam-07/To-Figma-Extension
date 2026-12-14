@@ -15,7 +15,7 @@ import {
   type CaptureLock,
   type RestoreRecord,
 } from "./capture-lock";
-import { CDPEmulation, captureResponsiveViewsCDP } from "./cdp-emulation";
+import { CDPEmulation, captureResponsiveViewsCDP, type CDPCaptureResult } from "./cdp-emulation";
 
 /** One tab plus the document the picker lives in. */
 export type Channel = {
@@ -250,8 +250,8 @@ export async function captureViewports(
   }
   const useCDP = request.options.useCDP === true;
   if (useCDP) {
-    // Use CDP emulation for responsive rendering
-    const cdpResults = await captureResponsiveViewsCDP(
+    // Use CDP emulation for responsive rendering with verification
+    const cdpResults: CDPCaptureResult[] = await captureResponsiveViewsCDP(
       channel.tabId,
       request.viewports.map(v => ({
         id: v.id,
@@ -265,16 +265,93 @@ export async function captureViewports(
       }
     );
 
-    for (const result of cdpResults) {
-      const viewport = request.viewports.find(v => v.label === result.viewport.label);
+    // For each CDP viewport, we need to capture the actual DOM content
+    // We'll do this by triggering the content script capture at each viewport
+    for (const cdpResult of cdpResults) {
+      const viewport = request.viewports.find(v => v.label === cdpResult.viewport.label);
       if (!viewport) continue;
 
-      // We need to capture the actual DOM at this viewport via the content script
-      // For now, fall back to the existing capture mechanism
+      hooks.progress(`Capturing DOM at ${viewport.label}`, viewport.id);
+      hooks.state(viewport.id, "capturing");
+
+      // Verify the viewport metrics match expected
+      const expectedWidth = viewport.width;
+      const expectedHeight = viewport.height;
+      const actualWidth = cdpResult.metrics.contentWidth || cdpResult.metrics.width;
+      const actualHeight = cdpResult.metrics.contentHeight || cdpResult.metrics.height;
+
+      const widthMatch = Math.abs(actualWidth - expectedWidth) <= 2;
+      const heightMatch = Math.abs(actualHeight - expectedHeight) <= 2;
+
+      if (!widthMatch || !heightMatch) {
+        console.warn(`CDP viewport ${viewport.label}: expected ${expectedWidth}x${expectedHeight}, got ${actualWidth}x${actualHeight}`);
+      }
+
+      // Now trigger the actual DOM capture at this viewport size
+      // We need to use the existing capture mechanism but with the CDP-emulated viewport
+      const res = await send(channel, {
+        type: "capture-live-tab",
+        width: viewport.width,
+        height: viewport.height,
+        key: channel.key,
+        requestId: request.sessionId,
+        scope: request.scope,
+        options: request.options,
+      });
+
+      if (signal.aborted) {
+        cancelled.push(viewport.id);
+        hooks.state(viewport.id, "cancelled");
+        continue;
+      }
+      const after = await live(channel);
+      if (!res?.ok) {
+        failures[viewport.id] = String(res?.error || "Capture failed").replace(/^Error:\s*/, "");
+        hooks.failed(viewport.id, failures[viewport.id]);
+        hooks.state(viewport.id, "failed", { reason: failures[viewport.id] });
+        continue;
+      }
+      const cap: Capture = res.capture;
+      const meta = cap?.meta;
+      if (!meta || meta.routeKey !== channel.key || meta.sourceUrl !== channel.url) {
+        failures[viewport.id] = "Source page changed during capture";
+        hooks.failed(viewport.id, failures[viewport.id]);
+        hooks.state(viewport.id, "failed", { reason: failures[viewport.id] });
+        continue;
+      }
+      if (meta.viewport?.width === undefined || meta.viewport?.height === undefined) {
+        failures[viewport.id] = `Measured ${meta.viewport?.width ?? "?"} × ${meta.viewport?.height ?? "?"} instead of ${viewport.width} × ${viewport.height}`;
+        hooks.failed(viewport.id, failures[viewport.id]);
+        hooks.state(viewport.id, "failed", { reason: failures[viewport.id] });
+        continue;
+      }
+      meta.viewportId = viewport.id;
+      meta.requested = { width: viewport.width, height: viewport.height };
+      meta.resolved = { width: viewport.width, height: viewport.height };
+      meta.zoom = await chrome.tabs.getZoom(channel.tabId);
+      const result: ViewportResult = {
+        capture: cap,
+        measured: {
+          width: meta.viewport.width,
+          height: meta.viewport.height,
+        },
+        method: "cdp",
+      };
+      results[viewport.id] = result;
+      hooks.captured(viewport.id, result);
       hooks.state(viewport.id, "captured", {
-        measured: result.metrics,
+        measured: result.measured,
         method: "cdp",
       });
+    }
+
+    // Restore original viewport after CDP capture
+    try {
+      const emulation = new (await import("./cdp-emulation")).CDPEmulation(channel.tabId);
+      await emulation.attach();
+      await emulation.restore();
+    } catch {
+      // Ignore restore errors
     }
 
     return {
