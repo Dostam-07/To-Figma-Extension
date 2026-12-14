@@ -855,6 +855,13 @@ export async function captureSelection(
         : el.matches("p")
           ? ("paragraph" as const)
           : undefined;
+    // Detect interactive state
+    const interactiveState = (() => {
+      if (el.matches(":hover")) return "hover";
+      if (el.matches(":focus")) return "focus";
+      if (el.matches(":active")) return "active";
+      return "normal";
+    })() as "normal" | "hover" | "focus" | "active";
     const appeared = appearance(s, warn);
     const wrapperScore = (() => {
       let score = 0;
@@ -879,6 +886,7 @@ export async function captureSelection(
       widthPolicy: sizing("width"),
       heightPolicy: sizing("height"),
       role,
+      interactiveState,
       ...appeared,
       name,
       box: { x: b.left - left, y: b.top - top, w: b.width, h: b.height },
