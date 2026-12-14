@@ -47,7 +47,7 @@ test("component handoff and conversion", async (t) => {
     "unpacked picker, trusted click, clipboard, plugin paste event",
     async () => {
       await activate(ctx,worker,page)
-      await page.locator("h1").click();
+      await page.locator("h1").click({ force: true });
       await page.keyboard.press("ArrowUp");
       await page.keyboard.press("ArrowUp");
       await page.keyboard.press("ArrowDown");

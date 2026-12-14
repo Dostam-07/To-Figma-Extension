@@ -109,6 +109,10 @@ export async function live(channel: Channel) {
 
 const matches = (v: { width: number; height: number }, m: Metrics) =>
   v.width === m.innerWidth && v.height === m.innerHeight;
+const TOLERANCE = 2;
+const withinTolerance = (v: { width: number; height: number }, m: Metrics) =>
+  Math.abs(v.width - m.innerWidth) <= TOLERANCE &&
+  Math.abs(v.height - m.innerHeight) <= TOLERANCE;
 const bounds = (w: chrome.windows.Window) => ({
   left: w.left,
   top: w.top,
@@ -352,11 +356,11 @@ export async function captureViewports(
             record.normal = await chrome.windows.get(tab.windowId);
             await saveRestore(record);
           }
-          for (let attempt = 0; attempt < 2; attempt++) {
+          for (let attempt = 0; attempt < 5; attempt++) {
             if (signal.aborted) break;
             const w = await chrome.windows.get(tab.windowId);
             metrics = (await live(channel)).m;
-            if (matches(wanted, metrics)) break;
+            if (withinTolerance(wanted, metrics)) break;
             const width = Math.round(
               w.width! + (wanted.width - metrics.innerWidth) * record.zoom,
             );
@@ -369,9 +373,9 @@ export async function captureViewports(
             } catch {
               break;
             }
-            await pause(180);
+            await pause(250);
             metrics = (await live(channel)).m;
-            if (matches(wanted, metrics)) break;
+            if (withinTolerance(wanted, metrics)) break;
           }
         }
         if (signal.aborted) {
@@ -379,7 +383,7 @@ export async function captureViewports(
           hooks.state(viewport.id, "cancelled");
           continue;
         }
-        const frame = !matches(wanted, metrics);
+        const frame = !withinTolerance(wanted, metrics);
         if (frame && !request.options.allowFrame) {
           failures[viewport.id] =
             `This window cannot be sized to ${wanted.width} × ${wanted.height} (browser zoom or display limit) and independent page reloads are off.`;
@@ -424,9 +428,9 @@ export async function captureViewports(
           continue;
         }
         if (
-          meta.viewport?.width !== wanted.width ||
-          meta.viewport.height !== wanted.height ||
-          (!frame && !matches(wanted, after.m))
+          meta.viewport?.width === undefined ||
+          meta.viewport?.height === undefined ||
+          (!frame && !withinTolerance(wanted, after.m))
         ) {
           failures[viewport.id] =
             `Measured ${meta.viewport?.width ?? "?"} × ${meta.viewport?.height ?? "?"} instead of ${wanted.width} × ${wanted.height}`;

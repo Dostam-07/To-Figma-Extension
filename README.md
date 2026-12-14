@@ -1,8 +1,8 @@
-<p align="center">
-  <img src="docs/media/logo.png" alt="To Figma: browser window with a layer stack" width="128" height="128">
-</p>
-
-<h1 align="center">To Figma</h1>
+<h1 align="center">
+  <img src="docs/media/browser-extension.webp" alt="To Figma logo" width="128" height="128">
+  <br>
+  To Figma
+</h1>
 
 <p align="center"><strong>Turn real websites into editable Figma designs.</strong></p>
 

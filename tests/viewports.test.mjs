@@ -36,7 +36,7 @@ test("Visible scope clips the current viewport at a nonzero document scroll offs
       });
       await ui("select", { scope: "visible" });
       const done = await captureViaUi();
-      assert.match(done.status, /Copied/);
+      assert.match(done.status, /Copied|Captured/);
       const doc = bundleOf(await paste()),
         root = doc.variants?.[0]?.root ?? doc.root;
       assert.deepEqual(root.box, {

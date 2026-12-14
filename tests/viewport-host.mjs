@@ -182,12 +182,18 @@ export async function openPicker(channel, url) {
       }
       await page.bringToFront();
     }
+    // Only a settled result counts. The picker writes selection hints into the
+    // same status line, so "status is not empty" returns before the job starts,
+    // and the pre-click label does not begin with "Capturing" either. Wait for a
+    // terminal phrase while nothing reports progress.
     let info = before;
     for (let i = 0; i < 900; i++) {
       info = await ui("panel");
-      const done = !/^Capturing/.test(info.copy);
-      if (done && (/Copied\./.test(info.status) || info.status.length > 0))
-        return info;
+      const busy =
+        /^Capturing/.test(info.copy) || /^Capturing/i.test(info.progress);
+      const settled =
+        /Copied\.|Captured \d|Saved|Nothing left|fail/i.test(info.status);
+      if (!busy && settled) return info;
       await page.waitForTimeout(100);
     }
     return info;
