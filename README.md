@@ -47,22 +47,22 @@ To Figma converts **rendered websites and locally hosted applications** into **n
 | **Responsive viewport capture** | Desktop (1440×900), Tablet portrait (768×1024), Mobile (390×844), Large desktop, Laptop, Tablet landscape, Small mobile, Custom — all in one job |
 | **Localhost & private apps** | `localhost`, `127.0.0.1`, `[::1]`, private IPs, `.test` domains, authenticated sessions, offline captures |
 | **Native Figma output** | Editable text, Auto Layout frames (Hug/Fill/Fixed), image fills, inline SVG via `createNodeFromSvg`, nested scroll containers with prototype overflow |
-| **Smart Auto Layout** | Flexbox → native stacks with gap, padding, alignment; CSS Grid single-axis inference |
-| **Design system extraction** | CSS custom properties → Figma Variables (Light/Dark modes), Paint/Text/Effect styles, components with variant properties; dedicated Design System Only import mode |
+| **Smart Auto Layout** | Flexbox → native stacks with gap, padding, alignment; CSS Grid single-axis inference; flex-wrap/wrap-reverse → counter-axis AUTO |
+| **Design system extraction** | CSS custom properties → Figma Variables (Light/Dark/Custom modes), Paint/Text/Effect styles, components with variant properties; dedicated Design System Only import mode |
+| **Responsive layout capture** | CSS Grid wrap/reverse, container queries, virtualized list bounded exploration, wrapper frame scoring |
 | **Clipboard + bundle file** | 24 MiB default clipboard budget; large captures save to `to-figma-bundle.json` for plugin file import |
 | **Partial retry & cancellation** | Failed viewports retry independently; completed viewports preserved; browser state restored |
 | **Chrome & Edge support** | Same MV3 extension package loads in both browsers |
 | **Local bridge (optional)** | Loopback server for automated multi-viewport URL import without manual copy/paste |
+| **Re-import sync & prototype** | `setPluginData` fingerprinting for non-destructive re-import; scroll overflow prototype links |
 
 ### Partially Implemented
 
 | Capability | Status | Gap |
 |------------|--------|-----|
 | **CSS Grid reconstruction** | Single-axis only | Full track/span semantics need validation |
-| **Flex wrap / reverse** | Measured positions | Not yet mapped to native wrap |
 | **Gradients & effects** | Linear gradient only | Radial/conic/multi-layer warn and omit |
 | **Cross-origin images** | CORS rules apply | Opt-in retry for eligible public images only |
-| **Virtualized lists** | Mounted rows only | Bounded exploration planned |
 
 ### Planned
 
@@ -70,7 +70,7 @@ To Figma converts **rendered websites and locally hosted applications** into **n
 - Interactive state capture (`:hover`, `:focus`, theme modes)
 - Full CSS custom property → Figma Variables pipeline
 - Component/variant detection with opt-out toggle
-- Multi-page batch capture, re-import sync, prototype links
+- Multi-page batch capture
 
 ---
 
@@ -352,10 +352,10 @@ See [Security Policy](SECURITY.md).
 | **Visual fidelity** | Card: 3.64% pixel diff (font substitution); Dashboard: 2.01% (text antialiasing). **2% threshold reclassified as investigation signal** — text antialiasing differences between Chrome/Figma renderers produce 2–4% changed pixels on text-heavy pages despite identical geometry. Native box error is 0.00 px. |
 | **Web fonts** | First CSS family → estimated face → Inter matched → Inter Regular. No font file transfer. |
 | **CSS Grid** | Single-axis inference only. Full track/span semantics need validation. |
-| **Flex wrap** | Multi-row wrap and reverse remain measured (fixed positions). |
+| **Flex wrap** | wrap/wrap-reverse → counter-axis AUTO; reverse not natively supported in Figma |
 | **Gradients** | Single `linear-gradient` only. Radial/conic/multi-layer warn and omit. |
 | **Cross-origin images** | CORS rules apply. Opt-in retry for eligible public images (no credentials). |
-| **Virtualized lists** | Only mounted rows captured. Bounded exploration planned. |
+| **Virtualized lists** | Bounded exploration captures mounted range, total extent, and virtualized flag |
 | **Interactive states** | Hover/focus/active not captured. CDP pseudo-state opt-in planned. |
 | **Device emulation** | Real window resize only. CDP `Emulation.setDeviceMetricsOverride` requires `debugger` permission (planned opt-in). |
 | **macOS/Linux** | Bridge and extension untested on macOS/Linux in this release. |
