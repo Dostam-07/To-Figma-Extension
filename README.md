@@ -48,7 +48,7 @@ To Figma converts **rendered websites and locally hosted applications** into **n
 | **Localhost & private apps** | `localhost`, `127.0.0.1`, `[::1]`, private IPs, `.test` domains, authenticated sessions, offline captures |
 | **Native Figma output** | Editable text, Auto Layout frames (Hug/Fill/Fixed), image fills, inline SVG via `createNodeFromSvg`, nested scroll containers with prototype overflow |
 | **Smart Auto Layout** | Flexbox → native stacks with gap, padding, alignment; CSS Grid single-axis inference |
-| **Design system extraction (opt-in)** | CSS custom properties → Figma variables + Paint/Text/Effect styles, structural component detection |
+| **Design system extraction** | CSS custom properties → Figma Variables (Light/Dark modes), Paint/Text/Effect styles, components with variant properties; dedicated Design System Only import mode |
 | **Clipboard + bundle file** | 24 MiB default clipboard budget; large captures save to `to-figma-bundle.json` for plugin file import |
 | **Partial retry & cancellation** | Failed viewports retry independently; completed viewports preserved; browser state restored |
 | **Chrome & Edge support** | Same MV3 extension package loads in both browsers |
@@ -166,6 +166,21 @@ npm run bridge
 1. Extension → **Bridge** → enter URL + token → **Pair this page**
 2. Figma Plugin → **Bridge & Setup** → enter URL + token → **Connect**
 3. Plugin → **URL to Figma** → enter target URL → choose viewports → **Import**
+
+### Design System Only Import (New)
+
+For extracting a unified design system from a multi-viewport capture:
+
+1. Capture multiple viewports (Desktop, Tablet, Mobile) using the extension or bridge
+2. In Figma Plugin → **Design System** tab
+3. Select what to extract:
+   - **Design tokens** — colors, spacing, radii from CSS custom properties
+   - **Paint, text & effect styles** — reusable Figma styles
+   - **Figma Variables** — with Light/Dark/Custom modes for theme switching
+   - **Reusable components** — with variant properties (state, size, theme)
+4. Click **Import Design System**
+
+This produces a clean design system in your Figma file — tokens, styles, variables, and components — without layout frames.
 
 ---
 
@@ -288,15 +303,15 @@ See [Architecture Deep Dive](docs/architecture.md).
 - [ ] Better nested Auto Layout
 
 ### Design Systems
-- [ ] CSS custom property extraction
-- [ ] Figma Variables (collections/modes)
-- [ ] Spacing / radius / effect tokens
-- [ ] Shared responsive design systems
-- [ ] Asset deduplication
-- [ ] Reusable components
-- [ ] Component variants
-- [ ] Theme modes (light/dark)
-- [ ] Design system-only import
+- [x] CSS custom property extraction
+- [x] Figma Variables (collections/modes — Light/Dark/Custom)
+- [x] Spacing / radius / effect tokens
+- [x] Shared responsive design systems
+- [x] Asset deduplication
+- [x] Reusable components
+- [x] Component variants (Figma variant properties)
+- [x] Theme modes (light/dark)
+- [x] Design system-only import
 
 ### Reliability & Distribution
 - [x] Production builds
