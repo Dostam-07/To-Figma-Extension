@@ -60,8 +60,6 @@ To Figma converts **rendered websites and locally hosted applications** into **n
 
 | Capability | Status | Gap |
 |------------|--------|-----|
-| **CSS Grid reconstruction** | Single-axis only | Full track/span semantics need validation |
-| **Gradients & effects** | Linear gradient only | Radial/conic/multi-layer warn and omit |
 | **Cross-origin images** | CORS rules apply | Opt-in retry for eligible public images only |
 
 ### Planned
@@ -296,11 +294,11 @@ See [Architecture Deep Dive](docs/architecture.md).
 - [x] Shadows
 - [x] Borders + corner radii
 - [x] CSS Grid (single-axis)
+- [x] CSS Grid (full track/span)
 - [x] Flexbox reconstruction
-- [ ] CSS Grid (full track/span)
-- [ ] Flex wrap / reverse
-- [ ] Complex gradient/effect support
-- [ ] Better nested Auto Layout
+- [x] Flex wrap / reverse
+- [x] Complex gradient/effect support (radial, conic)
+- [x] Better nested Auto Layout
 
 ### Design Systems
 - [x] CSS custom property extraction
@@ -351,9 +349,7 @@ See [Security Policy](SECURITY.md).
 |------|------------|
 | **Visual fidelity** | Card: 3.64% pixel diff (font substitution); Dashboard: 2.01% (text antialiasing). **2% threshold reclassified as investigation signal** — text antialiasing differences between Chrome/Figma renderers produce 2–4% changed pixels on text-heavy pages despite identical geometry. Native box error is 0.00 px. |
 | **Web fonts** | First CSS family → estimated face → Inter matched → Inter Regular. No font file transfer. |
-| **CSS Grid** | Single-axis inference only. Full track/span semantics need validation. |
 | **Flex wrap** | wrap/wrap-reverse → counter-axis AUTO; reverse not natively supported in Figma |
-| **Gradients** | Single `linear-gradient` only. Radial/conic/multi-layer warn and omit. |
 | **Cross-origin images** | CORS rules apply. Opt-in retry for eligible public images (no credentials). |
 | **Virtualized lists** | Bounded exploration captures mounted range, total extent, and virtualized flag |
 | **Interactive states** | Hover/focus/active not captured. CDP pseudo-state opt-in planned. |
