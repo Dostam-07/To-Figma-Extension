@@ -21,14 +21,13 @@ port.onMessage.addListener((part) => {
   }
   payload = verified.text;
   button.disabled = false;
-  info.textContent =
-    "Your browser requires a separate copy action for this page. Close this window to discard the temporary copy.";
+  info.textContent = "Browser needs a separate copy action. Close to discard.";
 });
 port.onDisconnect.addListener(() => {
   void chrome.runtime.lastError;
   payload = "";
   button.disabled = true;
-  info.textContent = "Selection closed or changed. Select the element again.";
+  info.textContent = "Selection closed. Select again.";
 });
 button.onclick = async (e) => {
   if (!e.isTrusted || !payload) return;

@@ -845,7 +845,7 @@ if (location.protocol === "file:") {
         suppliedFiles.has(file.name)
       ) {
         suppliedFiles.clear();
-        status.textContent = "Choose unique image filenames under 25 MB.";
+        status.textContent = "Choose unique image filenames under 25 MB"
         return;
       }
       suppliedFiles.set(file.name, file);
@@ -875,7 +875,7 @@ function downloadBundle() {
   const text = captureState?.bundle || payload;
   if (!text) return;
   if (captureState?.bundle && !freshSession()) {
-    status.textContent = "Settings changed. Capture again before saving.";
+    status.textContent = "Settings changed. Capture again before saving"
     return;
   }
   const blob = new Blob([text], { type: "application/json" });
@@ -912,7 +912,7 @@ function startSession(mode: "start" | "retry") {
   if (running) return;
   const viewports = selectedViewports();
   if (!viewports.length) {
-    status.textContent = "Select at least one viewport.";
+    status.textContent = "Select at least one viewport"
     return;
   }
   if (mode === "start") {
@@ -1151,7 +1151,7 @@ copy.onclick = async (event) => {
   if (!event.isTrusted || running) return;
   const viewports = selectedViewports();
   if (!viewports.length) {
-    status.textContent = "Select at least one viewport.";
+    status.textContent = "Select at least one viewport"
     return;
   }
   const single = viewports.length === 1 && viewports[0].id === "current";
@@ -1230,7 +1230,7 @@ discardButton.onclick = (e) => {
   progress.classList.remove("on");
   renderStates();
   updateCopyLabel();
-  status.textContent = "Capture session discarded.";
+  status.textContent = "Capture session discarded"
 };
 cancelButton.onclick = (e) => {
   if (!e.isTrusted || !running) return;

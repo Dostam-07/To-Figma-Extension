@@ -11,7 +11,7 @@
     --border-strong: #cbd5e1;
     --accent: #4f46e5;
     --accent-hover: #4338ca;
-    --accent-soft: #eef2ff;
+    --accent-soft: #f1f5f9;
     --accent-ink: #3730a3;
     --ok: #166534;
     --ok-bg: #dcfce7;
@@ -25,6 +25,7 @@
     --radius-sm: 6px;
     --radius-md: 8px;
     --radius-lg: 10px;
+    --radius-xl: 12px;
     --dur: 150ms;
   }
   @media (prefers-color-scheme: dark) {
@@ -38,7 +39,7 @@
       --border-strong: #475569;
       --accent: #6366f1;
       --accent-hover: #818cf8;
-      --accent-soft: #1e1b4b;
+      --accent-soft: #1e293b;
       --accent-ink: #c7d2fe;
       --ok: #86efac;
       --ok-bg: #052e16;
@@ -79,7 +80,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    margin-bottom: 10px;
+    margin-bottom: 12px;
   }
   .brand {
     display: inline-flex;
@@ -116,7 +117,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    margin-bottom: 10px;
+    margin-bottom: 12px;
   }
   .badge {
     display: inline-flex;
@@ -157,9 +158,9 @@
     gap: 4px;
     background: var(--surface-subtle);
     border: 1px solid var(--border);
-    padding: 3px;
+    padding: 4px;
     border-radius: var(--radius-lg);
-    margin-bottom: 10px;
+    margin-bottom: 12px;
   }
   .tabs button {
     display: inline-flex;
@@ -179,8 +180,8 @@
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-    padding: 10px;
-    margin-bottom: 10px;
+    padding: 12px;
+    margin-bottom: 12px;
   }
   .panel {
     display: none;
@@ -198,7 +199,7 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
     background: var(--surface);
-    padding: 6px 9px;
+    padding: 8px 12px;
     color: var(--ink);
     transition: border-color var(--dur) ease, background var(--dur) ease, transform var(--dur) ease;
   }
@@ -225,13 +226,13 @@
   .row {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     flex-wrap: wrap;
   }
   .checks {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 4px 8px;
+    gap: 8px;
     font-size: 12px;
   }
   .checks,
@@ -241,9 +242,9 @@
   label.chk {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     cursor: pointer;
-    padding: 2px 0;
+    padding: 4px 0;
   }
   label.chk input {
     accent-color: var(--accent);
@@ -252,17 +253,17 @@
   .custom-dims {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     font-size: 12px;
   }
   .custom-dims input[type="number"] {
-    width: 68px;
-    padding: 4px 6px;
+    width: 72px;
+    padding: 4px 8px;
     background: var(--bg);
   }
   .actions {
     display: flex;
-    gap: 6px;
+    gap: 8px;
     align-items: center;
   }
   button {
@@ -326,26 +327,26 @@
   .bridge-form {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    margin-top: 6px;
+    gap: 8px;
+    margin-top: 8px;
   }
   textarea {
     font: inherit;
     resize: none;
     text-align: center;
-    padding: 13px 8px;
+    padding: 12px 12px;
     width: 100%;
     border: 1.5px dashed var(--accent);
     border-radius: var(--radius-lg);
-    background: var(--accent-soft);
+    background: var(--surface-subtle);
     color: var(--ink);
   }
   .drop {
     border: 1.5px dashed var(--border-strong);
     border-radius: var(--radius-lg);
-    padding: 14px 10px;
+    padding: 16px 12px;
     text-align: center;
-    background: var(--bg);
+    background: var(--surface-subtle);
     font-size: 12px;
     color: var(--ink-muted);
     transition: border-color var(--dur) ease, background var(--dur) ease;
@@ -361,7 +362,7 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     color: var(--ink-muted);
-    margin: 8px 0 4px;
+    margin: 8px 0 8px;
     font-size: 12px;
   }
   details {
@@ -525,7 +526,7 @@
   autofocus
   readonly
   aria-label="Paste capture"
-  placeholder="Paste a capture here   Ctrl / Cmd + V"
+  placeholder="Paste capture  Ctrl/Cmd+V"
 ></textarea>
 
 <div id="clip-viewports" class="card" hidden style="margin-top: 6px; padding: 8px">
@@ -555,7 +556,7 @@
   </div>
 </div>
 
-<p role="status">Select a component in Chrome/Edge and choose Copy to Figma, or enter a URL above.</p>
+<p role="status">Select in Chrome/Edge → Copy to Figma, or enter a URL.</p>
 
 <div class="row">
   <button id="export" hidden>Export comparison PNG</button>
