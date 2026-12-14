@@ -121,6 +121,19 @@ const layer: z.ZodType<Layer> = z.lazy(() =>
   leaf.and(z.object({ children: z.array(layer) })),
 );
 
+const prototypeInteraction = z.object({
+  trigger: z.object({
+    type: z.enum(["ON_CLICK", "ON_DRAG", "ON_HOVER", "ON_PRESS", "MOUSE_ENTER", "MOUSE_LEAVE", "MOUSE_DOWN", "MOUSE_UP", "AFTER_TIMEOUT"]),
+  }),
+  action: z.object({
+    type: z.enum(["SCROLL_TO", "NAVIGATE", "OPEN_OVERLAY", "CLOSE_OVERLAY", "SWAP_OVERLAY", "BACK", "CHANGE_TO"]),
+    destinationId: z.string().optional(),
+    navigation: z.enum(["NAVIGATE", "SWAP", "PUSH"]).optional(),
+    scrollBehavior: z.enum(["INSTANT", "AUTO"]).optional(),
+  }),
+});
+export type PrototypeInteraction = z.infer<typeof prototypeInteraction>;
+
 const cssToken = z.object({
   name: z.string().min(1).max(120),
   value: z.string().min(1).max(200),

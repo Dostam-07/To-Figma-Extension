@@ -339,6 +339,25 @@ export async function render(
     n.x = clampCoord(d.box.x);
     n.y = clampCoord(d.box.y);
 
+    // Store capture fingerprint for re-import sync
+    if (d.wrapperScore !== undefined && typeof n.setPluginData === "function") {
+      n.setPluginData("to-figma:fingerprint", JSON.stringify({
+        v: 1,
+        wrapperScore: d.wrapperScore,
+        scroll: d.scroll ? {
+          virtualized: d.scroll.virtualized,
+          totalWidth: d.scroll.totalWidth,
+          totalHeight: d.scroll.totalHeight,
+          mountedRange: d.scroll.mountedRange,
+        } : undefined,
+        children: d.children.map(c => ({
+          name: c.name,
+          kind: c.kind,
+          box: c.box,
+        })),
+      }));
+    }
+
     if (n.type === "FRAME") {
       n.clipsContent = d.clip;
       const pairs: { child: Output; source: Layer }[] = [];
@@ -362,6 +381,20 @@ export async function render(
         content.x = 0;
         content.y = 0;
         n.clipsContent = true;
+
+        // Prototype: link scroll content to parent for native overflow prototype
+        if (typeof n.setPluginData === "function") {
+          try {
+            n.setPluginData("to-figma:prototype", JSON.stringify({
+              v: 1,
+              scrollDestinationId: content.id,
+              trigger: "ON_DRAG",
+              scrollBehavior: "INSTANT",
+            }));
+          } catch {
+            // Prototype API may not be available in all environments
+          }
+        }
       }
       for (const source of d.children) {
         pairs.push({ child: await build(source, content), source });
