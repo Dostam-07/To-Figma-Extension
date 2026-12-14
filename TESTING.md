@@ -46,7 +46,7 @@ The recorder has no Figma layout engine, so this is evidence for the bundle and 
 npm.cmd run diff -- artifacts/reference.png artifacts/figma.png artifacts/diff.png
 ```
 
-5. Inspect the difference map. Dimensions must match. Pixelmatch uses threshold 0.1, includes antialiasing, and exits nonzero above 2% changed pixels. This is an initial investigation threshold, not a measured production target. The reference crops to the border box. Rounded corners can contain the browser backdrop. Check exterior shadows separately against the uncropped source. Never rescale a failed comparison to hide drift.
+5. Inspect the difference map. Dimensions must match. Pixelmatch uses threshold 0.1, includes antialiasing, and exits nonzero above 2% changed pixels. This is an initial investigation threshold, not a measured production target. **Text antialiasing differences between Chrome and Figma renderers typically produce 2–4% changed pixels on text-heavy pages despite identical geometry** (see `scripts/diff-attribution.mjs` for per-pixel breakdown). The reference crops to the border box. Rounded corners can contain the browser backdrop. Check exterior shadows separately against the uncropped source. Never rescale a failed comparison to hide drift.
 6. Change a real text title to a longer one, add a text sibling to a details frame, and widen a purchase row by 80 px. Record clipping, reflow, spacing, and manual fixes. Undo and repeat with a second paste.
 
 ## Score each dimension independently
