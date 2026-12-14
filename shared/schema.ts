@@ -111,6 +111,9 @@ const base = z.object({
   containerName: z.string().optional(),
   inShadowDom: z.boolean().optional(),
   shadowHostTag: z.string().optional(),
+  isIframe: z.boolean().optional(),
+  iframeSrc: z.string().optional(),
+  iframeSameOrigin: z.boolean().optional(),
   containerType: z.string().optional(),
   wrapperScore: z.number().optional(),
 });

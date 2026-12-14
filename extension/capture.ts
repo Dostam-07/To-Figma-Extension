@@ -1079,11 +1079,20 @@ export async function captureSelection(
           node.children.push(...subKids);
           return [node];
         }
-      } catch {
-        /* cross-origin frame blocked */
+      } catch (e) {
+        // Check if it's a cross-origin frame
+        try {
+          const frame = el as HTMLIFrameElement;
+          if (frame.src && new URL(frame.src).origin !== parentWin.location.origin) {
+            warn("Cross-origin iframe omitted (cross-origin policy)");
+          } else {
+            warn("Inaccessible iframe omitted");
+          }
+        } catch {
+          warn("Iframe access error");
+        }
       }
       inaccessibleFrames++;
-      warn("Cross-origin or inaccessible iframe omitted");
       return [node];
     }
 
