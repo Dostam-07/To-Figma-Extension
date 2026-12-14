@@ -966,6 +966,7 @@ export async function captureSelection(
 
     const flex = s.display.includes("flex");
     const grid = s.display.includes("grid");
+    const isTable = el.tagName === "TABLE";
     const flexWrap = s.flexWrap;
     const flexDirection = s.flexDirection;
     const gridAutoFlow = s.gridAutoFlow;
@@ -990,6 +991,8 @@ export async function captureSelection(
           ? "column"
           : "row"
         : "free"
+      : isTable
+      ? "row"
       : "infer";
     const alignment = (value: string) =>
       value === "center"
@@ -1031,6 +1034,19 @@ export async function captureSelection(
         if (gCol && gCol !== "auto") {
           // We'll need to capture this per-child; store in a map for later
         }
+      }
+    }
+    if (isTable) {
+      // Table-specific capture: treat as row flow with header/body/foot sections
+      const rows = Array.from(el.querySelectorAll("tr")) as HTMLTableRowElement[];
+      const thead = el.querySelector("thead");
+      const tbody = el.querySelector("tbody");
+      const tfoot = el.querySelector("tfoot");
+      if (rows.length > 0) {
+        node.flow = "column";
+        node.isTable = true;
+        node.tableRows = rows.length;
+        node.tableColumns = Math.max(...rows.map(r => r.cells.length));
       }
     }
     if (containerName) node.containerName = containerName;
