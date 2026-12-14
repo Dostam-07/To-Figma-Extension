@@ -21,10 +21,6 @@
 
 To Figma converts **rendered websites and locally hosted applications** into **native editable Figma designs** — with responsive viewport capture, intelligent Auto Layout, and optional design system extraction. All processing happens locally in your browser and Figma Desktop. No cloud service, no account, no artificial import limits.
 
-<p align="center">
-  <img src="docs/media/responsive-capture.webp" alt="Responsive capture: desktop, tablet, mobile side by side in Figma" width="800">
-</p>
-
 ---
 
 ## Why To Figma?
@@ -101,9 +97,6 @@ npm ci && npx playwright install chromium --no-shell && npm run build
 6. In Figma plugin → **Clipboard** tab → **Paste** (Ctrl+V)
 7. Edit text, resize frames, inspect Auto Layout — all native
 
-<p align="center">
-  <img src="docs/media/browser-extension.webp" alt="Browser extension picker with viewport panel" width="700">
-</p>
 
 ---
 
@@ -185,9 +178,6 @@ Every import produces **editable, production-ready layers**:
 | Shadows/Borders | Native `effects`, `strokes`, per-corner `cornerRadius` |
 | Design system | **Variables** (colors, spacing, radii), **Styles** (paint/text/effect), **Components** |
 
-<p align="center">
-  <img src="docs/media/figma-plugin.webp" alt="Figma plugin with imported responsive frames" width="700">
-</p>
 
 ---
 

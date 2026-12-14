@@ -536,6 +536,9 @@
     <button id="clip-select-all" type="button" style="flex: 1">Select All</button>
     <button id="clip-clear-all" type="button" style="flex: 1">Clear All</button>
   </div>
+  <div class="actions" style="margin-top: 6px">
+    <button id="clip-import" class="primary" type="button" style="flex: 1" disabled>Import selected viewports</button>
+  </div>
   <div id="clip-vp-status" style="font-size: 11px; color: var(--ink-muted); margin-top: 4px"></div>
 </div>
 
@@ -1171,11 +1174,11 @@
     info.textContent = extra.partialWarnings
       ? `${extra.partialWarnings}\nProcessing captured design…`
       : "Reading capture...";
-    // Include selected viewport indices for clipboard multi-viewport imports
+    // Include selected viewport indices for multi-viewport bundles (clipboard or file)
     let selectedViewportIndices = null;
-    if (isMultiBundle && isClipboardImport) {
-      selectedViewportIndices = Array.from(clipVpList.querySelectorAll("input[type=checkbox]:checked"))
-        .map(cb => parseInt(cb.value, 10));
+    if (isMultiBundle) {
+      // Keep the viewport selection UI visible for user to review
+      // Import will be triggered by explicit "Import selected" button click
     }
     pendingImport = {
       type: "import",
@@ -1190,7 +1193,10 @@
       confirmed,
       selectedViewportIndices,
     };
-    send(pendingImport);
+    // Don't send yet for multi-viewport bundles - wait for user to click Import
+    if (!isMultiBundle) {
+      send(pendingImport);
+    }
   }
 
   function updateClipViewportStatus() {
@@ -1225,6 +1231,18 @@
     updateClipViewportStatus();
   };
 
+  clipImport.onclick = () => {
+    if (!pendingImport || pendingImport.type !== "import") return;
+    const selectedIndices = Array.from(clipVpList.querySelectorAll("input[type=checkbox]:checked"))
+      .map(cb => parseInt(cb.value, 10));
+    if (selectedIndices.length === 0) {
+      info.textContent = "Select at least one viewport to import.";
+      return;
+    }
+    pendingImport.selectedViewportIndices = selectedIndices;
+    send(pendingImport);
+  };
+
   bundleOpen.onclick = () => bundleFile.click();
   bundleFile.onchange = async () => {
     const file = bundleFile.files?.[0];
@@ -1241,6 +1259,7 @@
       info.textContent = "That file is not a To Figma bundle.";
       return;
     }
+    // For file imports, we also need to show the viewport selection for multi-viewport bundles
     submit(text, false, { fromFile: true });
   };
 

@@ -25,6 +25,7 @@ export class CDPEmulation {
   private tabId: number;
   private originalMetrics: DeviceMetrics | null = null;
   private isActive = false;
+  private attached = false;
 
   constructor(tabId: number) {
     this.tabId = tabId;
@@ -48,17 +49,7 @@ export class CDPEmulation {
         detach: () => chrome.debugger.detach({ tabId: this.tabId }),
       };
 
-      // Save original metrics
-      const result = await this.cdpSession.send("Emulation.getDeviceMetricsOverride");
-      this.originalMetrics = result ? {
-        width: result.width,
-        height: result.height,
-        deviceScaleFactor: result.deviceScaleFactor,
-        mobile: result.mobile,
-        fitWindow: result.fitWindow,
-      } : null;
-
-      // Enable emulation domain
+      // Enable emulation domain - clear any existing override first
       await this.cdpSession.send("Emulation.setDeviceMetricsOverride", {
         mobile: false,
         width: 0,
@@ -68,6 +59,7 @@ export class CDPEmulation {
       });
 
       this.isActive = true;
+      this.attached = true;
     } catch (error) {
       await this.cleanup();
       throw error;
@@ -158,9 +150,13 @@ export class CDPEmulation {
     if (!this.isActive) return;
 
     try {
-      if (this.cdpSession && this.originalMetrics) {
+      if (this.cdpSession) {
+        // Clear emulation override
         await this.cdpSession.send("Emulation.setDeviceMetricsOverride", {
-          ...this.originalMetrics,
+          mobile: false,
+          width: 0,
+          height: 0,
+          deviceScaleFactor: 0,
           fitWindow: true,
         });
       }
@@ -172,6 +168,18 @@ export class CDPEmulation {
   private async cleanup(): Promise<void> {
     if (this.cdpSession) {
       try {
+        // Clear any emulation override before detaching
+        await this.cdpSession.send("Emulation.setDeviceMetricsOverride", {
+          mobile: false,
+          width: 0,
+          height: 0,
+          deviceScaleFactor: 0,
+          fitWindow: true,
+        });
+      } catch {
+        // Ignore errors clearing emulation
+      }
+      try {
         await this.cdpSession.detach();
       } catch {
         // Ignore detach errors
@@ -179,6 +187,7 @@ export class CDPEmulation {
       this.cdpSession = null;
     }
     this.isActive = false;
+    this.attached = false;
   }
 }
 

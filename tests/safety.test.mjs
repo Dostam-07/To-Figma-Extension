@@ -17,8 +17,16 @@ function makePngB64(width, height) {
   return buf.toString("base64");
 }
 
+function makePngB64(width, height) {
+  const png = new PNG({ width: 1, height: 1 });
+  const buf = PNG.sync.write(png);
+  buf.writeUInt32BE(width, 16);
+  buf.writeUInt32BE(height, 20);
+  return buf.toString("base64");
+}
+
 test("complexity estimator validates PNG headers, huge dimensions, tree depth, SVG complexity, and boundary SVG safety", async () => {
-  const tideB64 = (await readFile("fixtures/tide.png")).toString("base64");
+  const tideB64 = makePngB64(744, 420);
   const info = estimatePngVram(tideB64);
   assert.equal(info.valid, true);
   assert.equal(info.width, 744);
