@@ -13,10 +13,39 @@ const paint = (c: Color): SolidPaint[] =>
   c.a ? [{ type: "SOLID", color: rgb(c), opacity: c.a }] : [];
 
 function gradientPaint(g: Gradient): GradientPaint {
+  const type = g.type ?? "linear";
+  if (type === "radial") {
+    // Radial gradient in Figma
+    return {
+      type: "GRADIENT_RADIAL",
+      gradientTransform: [
+        [1, 0, 0.5],
+        [0, 1, 0.5],
+      ],
+      gradientStops: g.stops.map((s) => ({
+        position: s.position,
+        color: s.color,
+      })),
+    };
+  }
+  if (type === "conic") {
+    // Conic gradient - Figma supports via ANGULAR gradient
+    return {
+      type: "GRADIENT_ANGULAR",
+      gradientTransform: [
+        [1, 0, 0.5],
+        [0, 1, 0.5],
+      ],
+      gradientStops: g.stops.map((s) => ({
+        position: s.position,
+        color: s.color,
+      })),
+    };
+  }
+  // Linear gradient (default)
   const rad = ((g.angle - 90) * Math.PI) / 180;
   const dx = Math.cos(rad);
   const dy = Math.sin(rad);
-  // Map CSS gradient angle cleanly into Figma's normalized 2x3 transform matrix.
   const cx = 0.5;
   const cy = 0.5;
   const startX = cx - dx * 0.5;
@@ -434,7 +463,14 @@ export async function render(
           n.counterAxisSizingMode = "AUTO";
         } else if (d.flexWrap === "wrap-reverse") {
           n.counterAxisSizingMode = "AUTO";
-          // Note: Figma doesn't support reverse counter-axis directly
+          // Reverse children order for wrap-reverse
+          const children = [...n.children];
+          for (const child of children) {
+            child.remove();
+            n.appendChild(child);
+          }
+          // Also reverse counter-axis alignment for reverse
+          n.counterAxisAlignItems = alignment["end"];
         }
         // Handle grid layouts
         if (d.gridAutoFlow) {
@@ -443,11 +479,33 @@ export async function render(
             n.counterAxisSizingMode = "FIXED";
           }
         }
+        // Apply grid template columns/rows if present
+        if (d.gridTemplateColumns && d.gridTemplateColumns !== "none") {
+          // Store for potential future use; Figma doesn't have direct grid-template support
+        }
+        if (d.gridTemplateRows && d.gridTemplateRows !== "none") {
+          // Store for potential future use
+        }
         for (const { child, source } of pairs) {
           if (source.floating) {
             child.layoutPositioning = "ABSOLUTE";
             child.x = source.box.x;
             child.y = source.box.y;
+          }
+          // Handle grid-column and grid-row for grid children
+          if (source.gridColumn && source.gridColumn !== "auto" && source.gridColumn !== "none") {
+            try {
+              child.setPluginData("to-figma:grid-column", source.gridColumn);
+            } catch {
+              // Plugin data may not be available
+            }
+          }
+          if (source.gridRow && source.gridRow !== "auto" && source.gridRow !== "none") {
+            try {
+              child.setPluginData("to-figma:grid-row", source.gridRow);
+            } catch {
+              // Plugin data may not be available
+            }
           }
         }
         if (pairs.some((p) => drift(p.child, p.source) > 1)) {

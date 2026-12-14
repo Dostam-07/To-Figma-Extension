@@ -209,7 +209,7 @@ export function appearance(
     warn("Non-pixel or elliptical corner approximated");
   }
   const parsedZ = Number.parseInt(s.zIndex, 10);
-  const gradient = parseLinearGradient(s.backgroundImage);
+  const gradient = parseGradient(s.backgroundImage);
 
   return {
     paint: color(s.backgroundColor),
@@ -230,5 +230,183 @@ export function appearance(
     clip: [s.overflowX, s.overflowY].some((v) => v !== "visible"),
     floating: ["absolute", "fixed", "sticky"].includes(s.position),
     grow: px(s.flexGrow) > 0,
+  };
+}
+
+export type GradientType = "linear" | "radial" | "conic";
+
+function parseGradient(bgImage: string): Gradient | undefined {
+  const trimmed = bgImage.trim();
+  if (trimmed.startsWith("linear-gradient(")) {
+    return parseLinearGradient(trimmed);
+  }
+  if (trimmed.startsWith("radial-gradient(")) {
+    return parseRadialGradient(trimmed);
+  }
+  if (trimmed.startsWith("conic-gradient(")) {
+    return parseConicGradient(trimmed);
+  }
+  return undefined;
+}
+
+function parseRadialGradient(bgImage: string): Gradient | undefined {
+  const trimmed = bgImage.trim();
+  if (!trimmed.startsWith("radial-gradient(") || !trimmed.endsWith(")")) {
+    return undefined;
+  }
+  const inner = trimmed.slice("radial-gradient(".length, -1);
+  const parts = splitTopLevel(inner);
+  if (parts.length < 2) return undefined;
+
+  let shape = "circle";
+  let size = "farthest-corner";
+  let position = "center";
+  let stopStart = 0;
+
+  for (let i = 0; i < Math.min(3, parts.length); i++) {
+    const part = parts[i].toLowerCase().trim();
+    if (["circle", "ellipse"].includes(part)) {
+      shape = part;
+      stopStart = i + 1;
+    } else if (["closest-side", "closest-corner", "farthest-side", "farthest-corner"].includes(part)) {
+      size = part;
+      stopStart = i + 1;
+    } else if (part.startsWith("at ")) {
+      position = part.slice(3);
+      stopStart = i + 1;
+    }
+  }
+
+  const rawStops = parts.slice(stopStart);
+  if (rawStops.length < 2) return undefined;
+
+  const stops: Array<{ color: Color; pos: number | null }> = [];
+  for (const item of rawStops) {
+    const m = /^(.+?)(?:\s+([\d.]+)%)?$/.exec(item);
+    if (!m) return undefined;
+    const rawColor = m[1].trim();
+    const pct = m[2] !== undefined ? parseFloat(m[2]) / 100 : null;
+    if (pct !== null && !Number.isFinite(pct)) return undefined;
+    try {
+      stops.push({
+        color: color(rawColor),
+        pos: pct === null ? null : Math.max(0, Math.min(1, pct)),
+      });
+    } catch {
+      return undefined;
+    }
+  }
+
+  if (stops[0].pos === null) stops[0].pos = 0;
+  if (stops[stops.length - 1].pos === null) stops[stops.length - 1].pos = 1;
+  let lastDefined = 0;
+  for (let i = 1; i < stops.length; i++) {
+    if (stops[i].pos !== null) {
+      const span = i - lastDefined;
+      if (span > 1) {
+        const startPos = stops[lastDefined].pos!;
+        const endPos = stops[i].pos!;
+        for (let j = 1; j < span; j++) {
+          stops[lastDefined + j].pos = startPos + ((endPos - startPos) * j) / span;
+        }
+      }
+      lastDefined = i;
+    }
+  }
+
+  return {
+    angle: 0,
+    type: "radial",
+    shape: (["circle", "ellipse"].includes(shape) ? shape : "circle") as "circle" | "ellipse",
+    size,
+    position,
+    stops: stops.map((s) => ({
+      position: Math.max(0, Math.min(1, s.pos ?? 0)),
+      color: s.color,
+    })),
+  };
+}
+
+function parseConicGradient(bgImage: string): Gradient | undefined {
+  const trimmed = bgImage.trim();
+  if (!trimmed.startsWith("conic-gradient(") || !trimmed.endsWith(")")) {
+    return undefined;
+  }
+  const inner = trimmed.slice("conic-gradient(".length, -1);
+  const parts = splitTopLevel(inner);
+  if (parts.length < 2) return undefined;
+
+  let angle = 0;
+  let position = "center";
+  let stopStart = 0;
+
+  const first = parts[0].toLowerCase().trim();
+  if (first.endsWith("deg")) {
+    const deg = parseFloat(first);
+    if (Number.isFinite(deg)) {
+      angle = deg;
+      stopStart = 1;
+    }
+  } else if (first.startsWith("at ")) {
+    position = first.slice(3);
+    stopStart = 1;
+  } else if (first.startsWith("from ")) {
+    const deg = parseFloat(first.slice(5));
+    if (Number.isFinite(deg)) {
+      angle = deg;
+      stopStart = 1;
+    }
+  }
+
+  if (stopStart === 0 && parts[1]?.toLowerCase().startsWith("at ")) {
+    position = parts[1].slice(3);
+    stopStart = 2;
+  }
+
+  const rawStops = parts.slice(stopStart);
+  if (rawStops.length < 2) return undefined;
+
+  const stops: Array<{ color: Color; pos: number | null }> = [];
+  for (const item of rawStops) {
+    const m = /^(.+?)(?:\s+([\d.]+)%)?$/.exec(item);
+    if (!m) return undefined;
+    const rawColor = m[1].trim();
+    const pct = m[2] !== undefined ? parseFloat(m[2]) / 100 : null;
+    if (pct !== null && !Number.isFinite(pct)) return undefined;
+    try {
+      stops.push({
+        color: color(rawColor),
+        pos: pct === null ? null : Math.max(0, Math.min(1, pct)),
+      });
+    } catch {
+      return undefined;
+    }
+  }
+
+  if (stops[0].pos === null) stops[0].pos = 0;
+  if (stops[stops.length - 1].pos === null) stops[stops.length - 1].pos = 1;
+  let lastDefined = 0;
+  for (let i = 1; i < stops.length; i++) {
+    if (stops[i].pos !== null) {
+      const span = i - lastDefined;
+      if (span > 1) {
+        const startPos = stops[lastDefined].pos!;
+        const endPos = stops[i].pos!;
+        for (let j = 1; j < span; j++) {
+          stops[lastDefined + j].pos = startPos + ((endPos - startPos) * j) / span;
+        }
+      }
+      lastDefined = i;
+    }
+  }
+
+  return {
+    angle,
+    type: "conic",
+    position,
+    stops: stops.map((s) => ({
+      position: Math.max(0, Math.min(1, s.pos ?? 0)),
+      color: s.color,
+    })),
   };
 }

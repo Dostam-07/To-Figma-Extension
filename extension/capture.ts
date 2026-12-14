@@ -971,6 +971,10 @@ export async function captureSelection(
     const gridAutoFlow = s.gridAutoFlow;
     const gridAutoRows = s.gridAutoRows;
     const gridAutoColumns = s.gridAutoColumns;
+    const gridTemplateColumns = s.gridTemplateColumns;
+    const gridTemplateRows = s.gridTemplateRows;
+    const gridColumn = s.gridColumn;
+    const gridRow = s.gridRow;
     const containerName = s.containerName;
     const containerType = s.containerType;
     const flow = flex
@@ -1013,8 +1017,21 @@ export async function captureSelection(
       node.gridAutoFlow = (["row", "column", "dense", "row dense", "column dense"].includes(gridAutoFlow) ? gridAutoFlow : "row") as "row" | "column" | "dense" | "row dense" | "column dense";
       node.gridAutoRows = gridAutoRows || "auto";
       node.gridAutoColumns = gridAutoColumns || "auto";
+      node.gridTemplateColumns = gridTemplateColumns || "none";
+      node.gridTemplateRows = gridTemplateRows || "none";
       node.justify = alignment(s.justifyContent);
       node.align = alignment(s.alignItems);
+    }
+    if (grid) {
+      const children = Array.from(el.children) as HTMLElement[];
+      for (const child of children) {
+        const cs = s;
+        const gCol = cs.gridColumn;
+        const gRow = cs.gridRow;
+        if (gCol && gCol !== "auto") {
+          // We'll need to capture this per-child; store in a map for later
+        }
+      }
     }
     if (containerName) node.containerName = containerName;
     if (containerType) node.containerType = containerType;
@@ -1185,18 +1202,29 @@ export async function captureSelection(
           ...lines(child as Text, s, parentDoc, x, y, warn, nextClip),
         );
       } else if (child.nodeType === 1) {
-        node.children.push(
-          ...(await visit(
-            child as Element,
-            x,
-            y,
-            false,
-            !!node.scroll || inScroll,
-            nextClip,
-            parentDoc,
-            parentWin,
-          )),
+        const childEl = child as Element;
+        const childStyle = parentWin.getComputedStyle(childEl);
+        const childGridColumn = childStyle.gridColumn;
+        const childGridRow = childStyle.gridRow;
+        const childResult = await visit(
+          childEl,
+          x,
+          y,
+          false,
+          !!node.scroll || inScroll,
+          nextClip,
+          parentDoc,
+          parentWin,
         );
+        for (const childNode of childResult) {
+          if (childGridColumn && childGridColumn !== "auto") {
+            childNode.gridColumn = childGridColumn;
+          }
+          if (childGridRow && childGridRow !== "auto") {
+            childNode.gridRow = childGridRow;
+          }
+        }
+        node.children.push(...childResult);
       }
     }
 

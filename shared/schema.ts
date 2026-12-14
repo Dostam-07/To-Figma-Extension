@@ -26,6 +26,10 @@ const shadow = z.object({
 });
 const gradient = z.object({
   angle: number,
+  type: z.enum(["linear", "radial", "conic"]).optional(),
+  shape: z.enum(["circle", "ellipse"]).optional(),
+  size: z.string().optional(),
+  position: z.string().optional(),
   stops: z
     .array(z.object({ position: alpha, color }))
     .min(2)
@@ -96,6 +100,10 @@ const base = z.object({
   gridAutoFlow: z.enum(["row", "column", "dense", "row dense", "column dense"]).optional(),
   gridAutoRows: z.string().optional(),
   gridAutoColumns: z.string().optional(),
+  gridTemplateColumns: z.string().optional(),
+  gridTemplateRows: z.string().optional(),
+  gridColumn: z.string().optional(),
+  gridRow: z.string().optional(),
   containerName: z.string().optional(),
   containerType: z.string().optional(),
   wrapperScore: z.number().optional(),
