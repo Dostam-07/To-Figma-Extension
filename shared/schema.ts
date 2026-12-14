@@ -80,6 +80,11 @@ const base = z.object({
       vertical: z.boolean(),
     })
     .optional(),
+  flexWrap: z.enum(["nowrap", "wrap", "wrap-reverse"]).optional(),
+  flexDirection: z.enum(["row", "row-reverse", "column", "column-reverse"]).optional(),
+  gridAutoFlow: z.enum(["row", "column", "dense", "row dense", "column dense"]).optional(),
+  gridAutoRows: z.string().optional(),
+  gridAutoColumns: z.string().optional(),
 });
 const leaf = z.discriminatedUnion("kind", [
   base.extend({ kind: z.literal("text"), text }),

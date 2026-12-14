@@ -396,6 +396,20 @@ export async function render(
         n.itemSpacing = layout.gap;
         n.primaryAxisAlignItems = alignment[layout.main];
         n.counterAxisAlignItems = alignment[layout.cross];
+        // Handle flex-wrap for multi-row/column layouts
+        if (d.flexWrap === "wrap") {
+          n.counterAxisSizingMode = "AUTO";
+        } else if (d.flexWrap === "wrap-reverse") {
+          n.counterAxisSizingMode = "AUTO";
+          // Note: Figma doesn't support reverse counter-axis directly
+        }
+        // Handle grid layouts
+        if (d.gridAutoFlow) {
+          n.layoutMode = d.gridAutoFlow.startsWith("column") ? "VERTICAL" : "HORIZONTAL";
+          if (d.gridAutoRows && d.gridAutoRows !== "auto") {
+            n.counterAxisSizingMode = "FIXED";
+          }
+        }
         for (const { child, source } of pairs) {
           if (source.floating) {
             child.layoutPositioning = "ABSOLUTE";

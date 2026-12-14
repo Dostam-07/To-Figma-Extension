@@ -915,10 +915,22 @@ export async function captureSelection(
     }
 
     const flex = s.display.includes("flex");
+    const grid = s.display.includes("grid");
+    const flexWrap = s.flexWrap;
+    const flexDirection = s.flexDirection;
+    const gridAutoFlow = s.gridAutoFlow;
+    const gridAutoRows = s.gridAutoRows;
+    const gridAutoColumns = s.gridAutoColumns;
     const flow = flex
-      ? (s.flexWrap === "nowrap" || el.childElementCount <= 1) &&
-        !s.flexDirection.includes("reverse")
-        ? s.flexDirection === "column"
+      ? (flexWrap === "nowrap" || el.childElementCount <= 1) &&
+        !flexDirection.includes("reverse")
+        ? flexDirection === "column"
+          ? "column"
+          : "row"
+        : "free"
+      : grid
+      ? (gridAutoFlow === "row" || gridAutoFlow === "column")
+        ? gridAutoFlow === "column"
           ? "column"
           : "row"
         : "free"
@@ -941,6 +953,15 @@ export async function captureSelection(
         s.justifyContent === "space-between"
           ? "between"
           : alignment(s.justifyContent);
+      node.align = alignment(s.alignItems);
+      node.flexWrap = (["nowrap", "wrap", "wrap-reverse"].includes(flexWrap) ? flexWrap : "nowrap") as "nowrap" | "wrap" | "wrap-reverse";
+      node.flexDirection = (["row", "row-reverse", "column", "column-reverse"].includes(flexDirection) ? flexDirection : "row") as "row" | "row-reverse" | "column" | "column-reverse";
+    }
+    if (grid) {
+      node.gridAutoFlow = (["row", "column", "dense", "row dense", "column dense"].includes(gridAutoFlow) ? gridAutoFlow : "row") as "row" | "column" | "dense" | "row dense" | "column dense";
+      node.gridAutoRows = gridAutoRows || "auto";
+      node.gridAutoColumns = gridAutoColumns || "auto";
+      node.justify = alignment(s.justifyContent);
       node.align = alignment(s.alignItems);
     }
 
