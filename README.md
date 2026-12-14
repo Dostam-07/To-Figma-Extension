@@ -358,12 +358,6 @@ We welcome contributions! See [CONTRIBUTING.md](CONTRIBUTING.md) for:
 
 ---
 
-## License
-
-[MIT License](LICENSE) — see LICENSE file for details.
-
----
-
 ## Project Status
 
 **Version 0.3.1** — Active development. The visual fidelity gate (< 2% pixel diff) remains open. Production use is recommended for component/section capture with designer review. Full-page and complex layout imports require verification.
@@ -374,5 +368,4 @@ We welcome contributions! See [CONTRIBUTING.md](CONTRIBUTING.md) for:
 
 <p align="center">
   <sub>Built with TypeScript, esbuild, Playwright, Zod, and ❤️ for designers who code.</sub>
-</p>#   T o - F i g m a - E x t e n s i o n  
- 
+</p>#
