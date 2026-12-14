@@ -575,6 +575,7 @@ export async function render(
         });
         componentsCreated += comp.componentsCreated;
         instancesCreated += comp.instancesCreated;
+        // variantsCreated available but not yet reported in summary
       }
     }
 

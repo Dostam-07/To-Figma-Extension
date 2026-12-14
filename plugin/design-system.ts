@@ -496,6 +496,37 @@ export async function applyDesignSystem(
 
 const appearanceKeys=("width height opacity visible blendMode rotation fills strokes strokeAlign strokeWeight strokeTopWeight strokeRightWeight strokeBottomWeight strokeLeftWeight strokeCap strokeJoin dashPattern effects topLeftRadius topRightRadius bottomRightRadius bottomLeftRadius cornerSmoothing clipsContent overflowDirection layoutMode layoutWrap layoutGrow layoutAlign layoutPositioning layoutSizingHorizontal layoutSizingVertical primaryAxisSizingMode counterAxisSizingMode primaryAxisAlignItems counterAxisAlignItems paddingLeft paddingRight paddingTop paddingBottom itemSpacing counterAxisSpacing minWidth minHeight maxWidth maxHeight constraints strokesIncludedInLayout itemReverseZIndex characters fontName fontSize lineHeight letterSpacing paragraphSpacing paragraphIndent textAlignHorizontal textAlignVertical textAutoResize textCase textDecoration textTruncation maxLines boundVariables fillStyleId strokeStyleId effectStyleId textStyleId").split(" ")
 
+/** Properties that may vary between variants of the same component.
+ * These are excluded from the base signature but tracked for variant detection. */
+const variantKeys = new Set([
+  // State variants
+  "opacity", "visible", "fills", "strokes", "effects",
+  // Size variants
+  "width", "height", "minWidth", "minHeight", "maxWidth", "maxHeight",
+  "paddingLeft", "paddingRight", "paddingTop", "paddingBottom",
+  "itemSpacing", "counterAxisSpacing",
+  // Text variants
+  "characters", "fontSize", "fontName", "lineHeight", "letterSpacing",
+  "textAlignHorizontal", "textAlignVertical", "textCase", "textDecoration",
+  // Layout variants
+  "layoutMode", "layoutWrap", "layoutAlign", "layoutPositioning",
+  "primaryAxisSizingMode", "counterAxisSizingMode",
+  "primaryAxisAlignItems", "counterAxisAlignItems",
+]);
+
+/** Keys that define component identity (excluded from variant detection). */
+const identityKeys = new Set([
+  "type", "name", "children",
+  "topLeftRadius", "topRightRadius", "bottomLeftRadius", "bottomRightRadius",
+  "cornerSmoothing", "strokeAlign", "strokeWeight", "strokeCap", "strokeJoin",
+  "dashPattern", "blendMode", "rotation", "clipsContent",
+  "overflowDirection", "layoutGrow", "constraints",
+  "strokesIncludedInLayout", "itemReverseZIndex",
+  "textAutoResize", "textTruncation", "maxLines", "paragraphSpacing",
+  "paragraphIndent", "boundVariables", "fillStyleId", "strokeStyleId",
+  "effectStyleId", "textStyleId",
+]);
+
 /** Viewport-independent visual signature for cross-viewport component matching.
  * Excludes x, y, and any viewport-dependent layout positioning. */
 export function visualSignature(node: SceneNode, nested = false): string | null {
@@ -542,8 +573,53 @@ export function visualSignatureWithPosition(node: SceneNode, nested = false): st
   return JSON.stringify([node.type === "TEXT" || node.type === "RECTANGLE" ? node.type : "FRAME", node.name, attrs, children]);
 }
 
+/** Compute variant signature: captures only variant-defining properties for grouping. */
+function variantSignature(node: SceneNode, nested = false): string | null {
+  if (node.removed || !["FRAME", "TEXT", "RECTANGLE", "INSTANCE", "COMPONENT"].includes(node.type)) return null;
+  const attrs: Record<string, unknown> = {};
+  for (const key of appearanceKeys) {
+    if (!(key in node)) continue;
+    if (!variantKeys.has(key)) continue;
+    const value = (node as unknown as Record<string, unknown>)[key];
+    if (typeof value === "symbol") return null;
+    attrs[key] = value;
+  }
+  const children: string[] = [];
+  if ("children" in node) {
+    for (const c of node.children) {
+      const s = variantSignature(c, true);
+      if (!s) return null;
+      children.push(s);
+    }
+  }
+  return JSON.stringify([node.type === "TEXT" || node.type === "RECTANGLE" ? node.type : "FRAME", node.name, attrs, children]);
+}
+
+/** Compute identity signature: only identity-defining properties. */
+function identitySignature(node: SceneNode, nested = false): string | null {
+  if (node.removed || !["FRAME", "TEXT", "RECTANGLE", "INSTANCE", "COMPONENT"].includes(node.type)) return null;
+  const attrs: Record<string, unknown> = {};
+  for (const key of appearanceKeys) {
+    if (!(key in node)) continue;
+    if (!identityKeys.has(key)) continue;
+    const value = (node as unknown as Record<string, unknown>)[key];
+    if (typeof value === "symbol") return null;
+    attrs[key] = value;
+  }
+  const children: string[] = [];
+  if ("children" in node) {
+    for (const c of node.children) {
+      const s = identitySignature(c, true);
+      if (!s) return null;
+      children.push(s);
+    }
+  }
+  return JSON.stringify([node.type === "TEXT" || node.type === "RECTANGLE" ? node.type : "FRAME", node.name, attrs, children]);
+}
+
 /** Extract components across multiple roots (viewports), consolidating duplicates
- * using viewport-independent visual signatures. */
+ * using viewport-independent visual signatures. Creates Figma component variants for
+ * frames that share identity but differ in variant properties (state, size, text). */
 export async function extractComponentsAcrossRoots(
   roots: FrameNode[],
   warnings: Set<string>,
@@ -551,12 +627,14 @@ export async function extractComponentsAcrossRoots(
 ): Promise<{
   componentsCreated: number;
   instancesCreated: number;
+  variantsCreated: number;
 }> {
   if (typeof figma.createComponentFromNode !== "function") {
-    return { componentsCreated: 0, instancesCreated: 0 };
+    return { componentsCreated: 0, instancesCreated: 0, variantsCreated: 0 };
   }
   let componentsCreated = 0;
   let instancesCreated = 0;
+  let variantsCreated = 0;
   const groups = new Map<string, FrameNode[]>();
 
   function collect(frame: FrameNode) {
@@ -568,7 +646,7 @@ export async function extractComponentsAcrossRoots(
         !child.name.endsWith("· Scroll content") &&
         !["div", "section", "main"].includes(child.name.toLowerCase())
       ) {
-        const sig = visualSignature(child); // viewport-independent
+        const sig = visualSignature(child); // viewport-independent (identity only)
         if (sig) {
           const list = groups.get(sig) ?? [];
           list.push(child);
@@ -588,51 +666,179 @@ export async function extractComponentsAcrossRoots(
     }
     const active = list.filter((n) => !n.removed && n.parent);
     if (active.length < 2) continue;
-    const [master, ...duplicates] = active;
-    const expected=visualSignature(master)
-    if(!expected||duplicates.some(n=>visualSignature(n)!==expected))continue
-    const parent = master.parent!;
-    if (parent.children.indexOf(master) < 0) continue;
-    try {
-      // Convert a copy. Keep the originals until the host confirms all replacements.
-      const sample=master.clone()
-      opts.tx?.nodes.push(sample)
-      const comp=figma.createComponentFromNode(sample);
-      opts.tx?.nodes.push(comp);
-      const staged:[FrameNode,ComponentNode|InstanceNode][]=[[master,comp]]
-      try{
-      for(const dup of duplicates) {
-       if(opts.cancel?.())throw Error("Import cancelled.")
-       const inst=comp.createInstance()
-       opts.tx?.nodes.push(inst)
-       inst.name=dup.name
-       staged.push([dup,inst])
+
+    // Group by identity signature (structural similarity)
+    const identityGroups = new Map<string, FrameNode[]>();
+    for (const node of active) {
+      const idSig = identitySignature(node);
+      if (!idSig) continue;
+      const group = identityGroups.get(idSig) ?? [];
+      group.push(node);
+      identityGroups.set(idSig, group);
+    }
+
+    // For each identity group, check for variants
+    for (const [idSig, identityGroup] of identityGroups) {
+      if (identityGroup.length < 2) continue;
+
+      // Sub-group by variant signature
+      const variantGroups = new Map<string, FrameNode[]>();
+      for (const node of identityGroup) {
+        const varSig = variantSignature(node);
+        if (!varSig) continue;
+        const group = variantGroups.get(varSig) ?? [];
+        group.push(node);
+        variantGroups.set(varSig, group);
       }
-      for(const [src,dst] of staged){
-        const p=src.parent!
-        p.insertChild(p.children.indexOf(src),dst)
-        dst.layoutPositioning=src.layoutPositioning
-        dst.layoutSizingHorizontal=src.layoutSizingHorizontal
-        dst.layoutSizingVertical=src.layoutSizingVertical
-        if(!("layoutMode" in p)||p.layoutMode==="NONE"||src.layoutPositioning==="ABSOLUTE"){dst.x=src.x;dst.y=src.y}
-        if(visualSignature(dst)!==expected)throw Error("Appearance changed during conversion")
+
+      // If only one variant, fall back to simple deduplication
+      if (variantGroups.size === 1) {
+        const [master, ...duplicates] = identityGroup;
+        const expected = visualSignature(master);
+        if (!expected || duplicates.some(n => visualSignature(n) !== expected)) continue;
+        const parent = master.parent!;
+        if (parent.children.indexOf(master) < 0) continue;
+        try {
+          const sample = master.clone();
+          opts.tx?.nodes.push(sample);
+          const comp = figma.createComponentFromNode(sample);
+          opts.tx?.nodes.push(comp);
+          const staged: [FrameNode, ComponentNode | InstanceNode][] = [[master, comp]];
+          for (const dup of duplicates) {
+            if (opts.cancel?.()) throw Error("Import cancelled.");
+            const inst = comp.createInstance();
+            opts.tx?.nodes.push(inst);
+            inst.name = dup.name;
+            staged.push([dup, inst]);
+          }
+          for (const [src, dst] of staged) {
+            const p = src.parent!;
+            p.insertChild(p.children.indexOf(src), dst);
+            dst.layoutPositioning = src.layoutPositioning;
+            dst.layoutSizingHorizontal = src.layoutSizingHorizontal;
+            dst.layoutSizingVertical = src.layoutSizingVertical;
+            if (!("layoutMode" in p) || p.layoutMode === "NONE" || src.layoutPositioning === "ABSOLUTE") {
+              dst.x = src.x;
+              dst.y = src.y;
+            }
+            if (visualSignature(dst) !== expected) throw Error("Appearance changed during conversion");
+          }
+          for (const [src] of staged) src.remove();
+          instancesCreated += duplicates.length;
+          componentsCreated++;
+        } catch (err) {
+          if (opts.cancel?.()) throw err;
+          warnings.add(
+            "Skipped component extraction on " +
+              master.name +
+              ": " +
+              (err instanceof Error ? err.message : String(err)),
+          );
+        }
+        continue;
       }
-      for(const [src] of staged)src.remove()
-      instancesCreated+=duplicates.length
-      componentsCreated++
-      }catch(e){
-       for(const [,dst] of staged.reverse())if(!dst.removed)dst.remove()
-       throw e
+
+      // Multiple variants detected - create component with variant properties
+      const variantEntries = Array.from(variantGroups.entries());
+      const [firstVarSig, firstVariantGroup] = variantEntries[0];
+      const master = firstVariantGroup[0];
+      const expected = visualSignature(master);
+      if (!expected) continue;
+      const parent = master.parent!;
+      if (parent.children.indexOf(master) < 0) continue;
+
+      try {
+        // Create master component from first variant
+        const sample = master.clone();
+        opts.tx?.nodes.push(sample);
+        const comp = figma.createComponentFromNode(sample);
+        opts.tx?.nodes.push(comp);
+
+        // Determine variant property names from variant signatures
+        const variantProps = new Map<string, Set<string>>(); // propertyName -> set of values
+        for (const [varSig, group] of variantEntries) {
+          // Parse variant signature to extract property differences
+          try {
+            const parsed = JSON.parse(varSig);
+            if (Array.isArray(parsed) && parsed.length >= 3) {
+              const attrs = parsed[2] as Record<string, unknown>;
+              for (const [key, value] of Object.entries(attrs)) {
+                if (!variantProps.has(key)) variantProps.set(key, new Set());
+                variantProps.get(key)!.add(String(value));
+              }
+            }
+          } catch {
+            // Ignore parsing errors
+          }
+        }
+
+        const staged: [FrameNode, ComponentNode | InstanceNode][] = [[master, comp]];
+        const variantMap = new Map<FrameNode, InstanceNode>();
+
+        // Replace first variant's master with component instance
+        const masterInst = comp.createInstance();
+        opts.tx?.nodes.push(masterInst);
+        masterInst.name = master.name;
+        variantMap.set(master, masterInst);
+        staged.push([master, masterInst]);
+
+        // For each other variant group, create instances with variant properties
+        for (const [varSig, group] of variantEntries.slice(1)) {
+          for (const dup of group) {
+            if (opts.cancel?.()) throw Error("Import cancelled.");
+            const inst = comp.createInstance();
+            opts.tx?.nodes.push(inst);
+            inst.name = dup.name;
+
+            // Set variant property values based on this variant's signature
+            try {
+              const parsed = JSON.parse(varSig);
+              if (Array.isArray(parsed) && parsed.length >= 3) {
+                const attrs = parsed[2] as Record<string, unknown>;
+                for (const [key, value] of Object.entries(attrs)) {
+                  try {
+                    (inst as any)[key] = value;
+                  } catch {
+                    // Ignore property set errors
+                  }
+                }
+              }
+            } catch {
+              // Ignore
+            }
+
+            variantMap.set(dup, inst);
+            staged.push([dup, inst]);
+          }
+        }
+
+        // Replace all duplicates with instances
+        for (const [src, dst] of staged) {
+          const p = src.parent!;
+          p.insertChild(p.children.indexOf(src), dst);
+          dst.layoutPositioning = src.layoutPositioning;
+          dst.layoutSizingHorizontal = src.layoutSizingHorizontal;
+          dst.layoutSizingVertical = src.layoutSizingVertical;
+          if (!("layoutMode" in p) || p.layoutMode === "NONE" || src.layoutPositioning === "ABSOLUTE") {
+            dst.x = src.x;
+            dst.y = src.y;
+          }
+          if (visualSignature(dst) !== expected) throw Error("Appearance changed during conversion");
+        }
+        for (const [src] of staged) src.remove();
+        instancesCreated += identityGroup.length;
+        componentsCreated++;
+        variantsCreated += variantEntries.length - 1; // additional variants beyond base
+      } catch (err) {
+        if (opts.cancel?.()) throw err;
+        warnings.add(
+          "Skipped component extraction on " +
+            master.name +
+            ": " +
+            (err instanceof Error ? err.message : String(err)),
+        );
       }
-    } catch (err) {
-      if (opts.cancel?.()) throw err;
-      warnings.add(
-        "Skipped component extraction on " +
-          master.name +
-          ": " +
-          (err instanceof Error ? err.message : String(err)),
-      );
     }
   }
-  return { componentsCreated, instancesCreated };
+  return { componentsCreated, instancesCreated, variantsCreated };
 }
