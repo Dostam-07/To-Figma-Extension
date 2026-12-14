@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/media/browser-extension.webp" alt="To Figma browser extension" width="120" height="120">
+  <img src="docs/media/logo.png" alt="To Figma: browser window with a layer stack" width="128" height="128">
 </p>
 
 <h1 align="center">To Figma</h1>
@@ -83,6 +83,12 @@ To Figma converts **rendered websites and locally hosted applications** into **n
 2. Extract → open `chrome://extensions` or `edge://extensions`
 3. Enable **Developer mode** → **Load unpacked** → select extracted `extension` folder
 4. Pin **To Figma · Local** to toolbar
+
+<p align="center">
+  <img src="docs/media/logo.png" alt="To Figma toolbar mark" width="64" height="64">
+</p>
+
+<p align="center"><sub>The toolbar mark: a browser window with a layer stack.</sub></p>
 
 **From source:**
 ```bash

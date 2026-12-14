@@ -137,14 +137,19 @@ test("active-tab local dashboard", async (t) => {
           func: () => {
             const overlay = document.querySelector("[data-to-figma-overlay]");
             const panel = chrome.dom.openOrClosedShadowRoot(overlay);
-            return [...panel.querySelectorAll("#responsive-quick button")]
-              .filter((button) => button.getBoundingClientRect().width > 0)
-              .map((button) => button.textContent);
+            return [...panel.querySelectorAll("#vp-grid .vp-row")]
+              .filter((row) => row.getBoundingClientRect().width > 0)
+              .map((row) => row.querySelector(".name").textContent);
           },
         });
         return measurement.result;
       }, tabId);
-      assert.deepEqual(presets, ["Web", "Tablet", "Mobile"]);
+      assert.deepEqual(presets, [
+        "Desktop / Web",
+        "Tablet portrait",
+        "Mobile",
+        "Current viewport",
+      ]);
     }
   if(variant==="file-relative"){
  const [x,y]=await worker.evaluate(async tabId=>(await chrome.scripting.executeScript({target:{tabId},func:()=>{

@@ -75,22 +75,22 @@ input[type="number"],input[type="text"],input[type="url"]{background:var(--hud-s
 #bridge-row input[type="url"]{width:165px}
 #bridge-row input[type="text"]{width:185px}
 label{display:inline-flex;align-items:center;gap:5px;cursor:pointer;color:var(--hud-ink)}
-small{display:block;color:var(--hud-muted);white-space:pre-line;max-width:640px;max-height:110px;overflow:auto}
+small{display:block;color:var(--hud-muted);white-space:pre-line;max-width:640px;max-height:52px;overflow:auto}
 small:not(:empty){margin-top:6px}
 #vp-scope .seg{display:inline-flex;gap:2px;background:var(--hud-surface);border-radius:8px;padding:2px}
 #vp-scope .seg button{background:transparent;padding:4px 8px;border-radius:6px;font-weight:500}
 #vp-scope .seg button[aria-pressed="true"]{background:var(--hud-accent);color:#fff;font-weight:600}
-#responsive-quick{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:6px}
 #vp-viewports{margin-top:8px;padding-top:8px;border-top:1px solid var(--hud-border);max-width:680px}
-#vp-viewports>header{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+#vp-viewports>header{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px}
+#vp-viewports>header button{padding:3px 8px;font-size:11px}
 #vp-viewports>header b{margin-right:auto}
 #vp-summary{color:var(--hud-muted);font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
-#vp-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px 12px}
-@media(max-width:860px){#vp-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#vp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(206px,1fr));gap:2px 12px}
 .vp-row{display:flex;align-items:center;gap:5px;min-width:0;font-size:11px;line-height:1.35}
 .vp-row label{display:inline-flex;align-items:center;gap:5px;min-width:0;flex:1}
 .vp-row svg{flex:none;opacity:.8}
 .vp-row .name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vp-row .dims{display:none;color:var(--hud-muted);font-variant-numeric:tabular-nums}
 .vp-row input[type="number"]{width:44px;padding:1px 3px;text-align:right;font-size:11px}
 .vp-row input[type="number"]:disabled{opacity:.45}
 .vp-row .x{color:var(--hud-muted);font-size:10px}
@@ -108,7 +108,7 @@ small:not(:empty){margin-top:6px}
 #recapture.on{display:inline-flex}
 #discard{display:none}
 #discard.on{display:inline-flex}
-#vp-frame-row{display:flex;align-items:center;gap:5px;margin-top:5px;font-size:11px;color:var(--hud-muted)}
+#vp-frame-row{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--hud-muted);white-space:nowrap}
 #vp-states{list-style:none;margin:5px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:1px 12px;font-size:11px}
 #vp-states:empty{display:none}
 #vp-states li{display:flex;gap:5px;align-items:baseline;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -124,6 +124,17 @@ small:not(:empty){margin-top:6px}
  #vp-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
  #vp-states{grid-template-columns:1fr 1fr}
  .vp-row .name{max-width:104px}
+}
+/* One column below 560px: a two-up grid squeezes preset names to "D…" and
+   clips the width field ("1440" reads as "144"), which is a data entry defect. */
+@media(max-width:560px){
+ aside{max-height:52vh;overflow:auto;overscroll-behavior:contain}
+ .vp-row .name{max-width:none;font-size:0}
+ .vp-row .name::before{content:attr(data-short);font-size:11px}
+ .vp-row .dims{display:inline-block}
+ .vp-row input[type=number],.vp-row .x{display:none}
+ #vp-current-size{display:inline-block}
+ #vp-states{grid-template-columns:1fr}
 }
 </style>
 <div id="parent-box"></div>
@@ -149,14 +160,7 @@ small:not(:empty){margin-top:6px}
     <button id="copy" disabled>Copy to Figma</button>
     <button id="exit" aria-label="Close"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
   </section>
-  <div id="responsive-quick" role="group" aria-label="Responsive export sizes">
-    <strong>Export sizes</strong>
-    <button data-quick="desktop" aria-pressed="false">Web</button>
-    <button data-quick="tablet-portrait" aria-pressed="false">Tablet</button>
-    <button data-quick="mobile" aria-pressed="false">Mobile</button>
-  </div>
   <div id="vp-scope" class="panel open" style="display:flex;align-items:center;gap:10px">
-    <label>Clipboard MB <input id="clipboard-budget" type="number" min="1" max="128" value="24" style="width:48px"></label>
     <b style="margin:0">Capture</b>
     <span class="seg" role="group" aria-label="Capture scope">
       <button id="scope-element" aria-pressed="true" title="Capture the selected element">Element</button>
@@ -167,9 +171,11 @@ small:not(:empty){margin-top:6px}
   </div>
   <div id="vp-viewports">
     <header>
-      <b>Capture viewports</b>
+      <b>Viewports</b>
       <span id="vp-summary">1 selected</span>
-      <button id="vp-all" title="Select every preset">Select all</button>
+      <button id="vp-more" aria-expanded="false" title="Show every preset and the custom size">More sizes</button>
+      <label id="vp-frame-row" title="Independent frames reload the page: unsaved state, filters, modals and app initialisation can differ. Off by default."><input type="checkbox" id="allow-frame"> Reloads</label>
+      <button id="vp-all" title="Select every preset">All</button>
       <button id="vp-none" title="Deselect every viewport">Clear</button>
     </header>
     <div id="vp-grid" role="group" aria-label="Capture viewport presets"></div>
@@ -179,7 +185,6 @@ small:not(:empty){margin-top:6px}
       <span class="x" aria-hidden="true">×</span>
       <input type="number" id="vp-custom-h" min="240" max="3840" step="1" value="1366" aria-label="Custom height">
     </div>
-    <label id="vp-frame-row" title="Independent frames reload the page: unsaved state, filters, modals and app initialization can differ. Off by default."><input type="checkbox" id="allow-frame"> Allow independent page reloads</label>
     <div class="progress" id="progress" role="status" aria-live="polite"></div>
     <ul id="vp-states" role="list" aria-label="Viewport capture states"></ul>
   </div>
@@ -189,6 +194,7 @@ small:not(:empty){margin-top:6px}
     <div class="controls">
       <label>Max scroll px <input type="number" id="max-scroll" min="400" max="32768" value="12000"></label>
       <label>Max nodes <input type="number" id="max-nodes" min="50" max="10000" value="2500"></label>
+      <label title="Bundles above this size are saved to a file instead of the clipboard">Clipboard MB <input id="clipboard-budget" type="number" min="1" max="128" value="24" style="width:56px"></label>
       <span id="bp-info"></span>
     </div>
   </div>
@@ -251,6 +257,7 @@ type Prefs = {
   maxNodes: number;
   allowFrame: boolean;
   clipboardMB: number;
+  showAllViewports: boolean;
 };
 const prefs: Prefs = {
   selected: [...DEFAULT_CAPTURE_VIEWPORTS],
@@ -267,6 +274,7 @@ const prefs: Prefs = {
   maxNodes: 2500,
   allowFrame: false,
   clipboardMB: 24,
+  showAllViewports: false,
 };
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 function savePrefs() {
@@ -285,7 +293,9 @@ function loadPrefs() {
     .then((state) => {
       const saved = state?.capturePrefs as Partial<Prefs> | undefined;
       if (!saved || typeof saved !== "object" || running) return;
-      if (
+      if (typeof saved.showAllViewports === "boolean")
+      prefs.showAllViewports = saved.showAllViewports;
+    if (
         Number.isInteger(saved.clipboardMB) &&
         saved.clipboardMB! >= 1 &&
         saved.clipboardMB! <= 128
@@ -360,13 +370,41 @@ function selectedViewports(): ViewportRequest[] {
   return list;
 }
 
+/** The three product breakpoints stay visible; the rest is one click away. */
+const PRIMARY_VIEWPORTS = ["desktop", "tablet-portrait", "mobile"];
+
+/** Compact labels for narrow panels, where the full names would ellipsise. */
+const SHORT_LABELS: Record<string, string> = {
+  "desktop-large": "Wide",
+  desktop: "Web",
+  laptop: "Laptop",
+  "tablet-landscape": "Tablet L",
+  "tablet-portrait": "Tablet",
+  mobile: "Mobile",
+  "mobile-small": "Small",
+  current: "Current",
+  custom: "Custom",
+};
+
 function renderViewports() {
+  const shown = prefs.showAllViewports
+    ? VIEWPORT_PRESETS
+    : VIEWPORT_PRESETS.filter((p) => PRIMARY_VIEWPORTS.includes(p.id));
+  get("#vp-more").textContent = prefs.showAllViewports
+    ? "Fewer sizes"
+    : "More sizes";
+  get("#vp-more").setAttribute(
+    "aria-expanded",
+    String(prefs.showAllViewports),
+  );
+  get("#vp-custom").classList.toggle("on", prefs.showAllViewports && prefs.custom.on);
   grid.replaceChildren(
-    ...VIEWPORT_PRESETS.map((preset) => {
+    ...shown.map((preset) => {
       const row = document.createElement("div");
       row.className = "vp-row";
       const [w, h] = prefs.sizes[preset.id] ?? [preset.width, preset.height];
-      row.innerHTML = `<label><input type="checkbox" data-vp="${preset.id}"${prefs.selected.includes(preset.id) ? " checked" : ""}>${ICONS[viewportKind(preset.id)]}<span class="name">${preset.label}</span></label>
+      row.innerHTML = `<label><input type="checkbox" data-vp="${preset.id}"${prefs.selected.includes(preset.id) ? " checked" : ""}>${ICONS[viewportKind(preset.id)]}<span class="name" data-short="${SHORT_LABELS[preset.id] ?? preset.label}">${preset.label}</span></label>
+<span class="dims" aria-hidden="true">${w}×${h}</span>
 <input type="number" data-w="${preset.id}" min="240" max="3840" value="${w}" aria-label="${preset.label} width">
 <span class="x" aria-hidden="true">×</span>
 <input type="number" data-h="${preset.id}" min="240" max="3840" value="${h}" aria-label="${preset.label} height">`;
@@ -375,7 +413,7 @@ function renderViewports() {
     (() => {
       const row = document.createElement("div");
       row.className = "vp-row";
-      row.innerHTML = `<label><input type="checkbox" data-vp="current"${prefs.selected.includes("current") ? " checked" : ""}>${ICONS.desktop}<span class="name">Current viewport</span></label>
+      row.innerHTML = `<label><input type="checkbox" data-vp="current"${prefs.selected.includes("current") ? " checked" : ""}>${ICONS.desktop}<span class="name" data-short="Current">Current viewport</span></label>
 <span class="x" id="vp-current-size">${window.innerWidth}×${window.innerHeight}</span>`;
       return row;
     })(),
@@ -411,8 +449,6 @@ function renderViewports() {
 }
 
 function reflectSelection() {
-  for(const button of shadow.querySelectorAll<HTMLButtonElement>("[data-quick]"))
-    button.setAttribute("aria-pressed",String(prefs.selected.includes(button.dataset.quick!)));
   const count = selectedViewports().length;
   summary.textContent = count === 1 ? "1 selected" : count + " selected";
   document
@@ -586,7 +622,10 @@ function syncScope() {
   scrollOpt.checked = prefs.includeScrollable;
   maxScrollEl.value = String(prefs.maxScrollExtent);
   maxNodesEl.value = String(prefs.maxNodes);
-  get("#vp-custom").classList.toggle("on", prefs.custom.on);
+  get("#vp-custom").classList.toggle(
+    "on",
+    prefs.showAllViewports && prefs.custom.on,
+  );
   (get("#vp-custom-on") as HTMLInputElement).checked = prefs.custom.on;
   (get("#vp-custom-w") as HTMLInputElement).value = String(prefs.custom.width);
   (get("#vp-custom-h") as HTMLInputElement).value = String(prefs.custom.height);
@@ -1229,18 +1268,6 @@ for (const [element, key, floor] of [
     savePrefs();
     if (target) void runCapture();
   });
-for(const button of shadow.querySelectorAll<HTMLButtonElement>("[data-quick]"))button.onclick=()=>{
-  if(running)return;
-  const id=button.dataset.quick!;
-  const check=get(`[data-vp="${id}"]`) as HTMLInputElement;
-  if(!check.checked && prefs.selected.length===1 && prefs.selected[0]==="current"){
-    const current=get(`[data-vp="current"]`) as HTMLInputElement;
-    current.checked=false;
-    current.dispatchEvent(new Event("change"));
-  }
-  check.checked=!check.checked;
-  check.dispatchEvent(new Event("change"));
-};
 renderViewports();
 syncScope();
 loadPrefs();
@@ -1258,16 +1285,25 @@ for (const mode of ["element", "full", "visible"] as const)
     savePrefs();
   };
 button("vp-all").onclick = () => {
+  const shown = prefs.showAllViewports
+    ? VIEWPORT_PRESETS.map((p) => p.id)
+    : PRIMARY_VIEWPORTS;
   prefs.selected = [
     "current",
-    ...VIEWPORT_PRESETS.map((p) => p.id),
-    ...(prefs.custom.on ? ["custom"] : []),
+    ...shown,
+    ...(prefs.showAllViewports && prefs.custom.on ? ["custom"] : []),
   ];
   savePrefs();
   for (const input of shadow.querySelectorAll<HTMLInputElement>(
     "#vp-grid [data-vp]",
   ))
     input.checked = true;
+  reflectSelection();
+};
+button("vp-more").onclick = () => {
+  prefs.showAllViewports = !prefs.showAllViewports;
+  savePrefs();
+  renderViewports();
   reflectSelection();
 };
 button("vp-none").onclick = () => {

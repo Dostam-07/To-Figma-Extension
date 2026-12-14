@@ -342,7 +342,13 @@ test("the extension captures desktop, tablet and mobile in one job", async (t) =
         true,
         "The reload policy is remembered",
       );
-      assert.equal(reopened.labels.includes("Small mobile"), true);
+      // The panel opens compact; every preset stays one click away.
+      const expanded = await ui("more");
+      assert.equal(
+        expanded.includes("Small mobile"),
+        true,
+        `Expanding must reveal every preset (have ${expanded.join(", ")})`,
+      );
     },
   );
 });

@@ -44,6 +44,12 @@ export async function openPicker(channel, url) {
               overlay.querySelector("small").textContent = "";
               return true;
             }
+            if (action === "more") {
+              pick("vp-more").click();
+              return Array.from(overlay.querySelectorAll("#vp-grid .name")).map(
+                (n) => n.textContent,
+              );
+            }
             if (action === "panel") {
               return {
                 labels: Array.from(
