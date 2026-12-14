@@ -46,6 +46,13 @@ export type CaptureConfig = {
   maxNodes: number;
   allowFrame: boolean;
   viewports: ViewportSpec[];
+  multiPage?: MultiPageConfig;
+};
+
+export type MultiPageConfig = {
+  urls: string[];
+  captureAllViewports?: boolean;
+  continueOnError?: boolean;
 };
 
 export type CaptureMethod = "live-tab" | "live-iframe" | "cdp";

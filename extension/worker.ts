@@ -351,6 +351,7 @@ async function runSessionJob(
         maxNodes: Math.max(50, Number(options.maxNodes) || 2500),
         allowFrame: !!options.allowFrame,
         viewports: validated.viewports,
+        multiPage: options.multiPage,
       };
       entry = {
         session: newSession(config, current),
