@@ -44,7 +44,9 @@ for (const line of sums) {
         !member.includes("..") &&
         !member.includes("node_modules"),
     );
-    const file = folder + member;
+    // Members carry their own folder ("extension/manifest.json"), so they map
+    // to dist/ unchanged; INSTALL.md lives at the repository root.
+    const file = member;
     assert.ok(!entries.has(file));
     entries.add(file);
     const start = offset + 30 + nameSize + extra;

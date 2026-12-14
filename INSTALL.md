@@ -2,11 +2,13 @@
 
 Use these three packages or unpack **To-Figma-Complete.zip** once. Keep the extracted folders in place. A browser or Figma development registration points at the folder you choose.
 
-| Package | Extract into | Select |
+Download the archives from [the releases page](https://github.com/Dostam-07/To-Figma-Extension/releases/latest), not from the repository tree: build output is not committed. Each archive already contains its own folder, so extracting it anywhere gives you `extension/`, `plugin/` or `bridge/` ready to load. `SHA256SUMS.txt` on the same release covers all four files.
+
+| Package | Contains | Select |
 | --- | --- | --- |
-| To-Figma-Browser-Extension.zip | To-Figma/extension | The folder containing manifest.json, worker.js and picker.js |
-| To-Figma-Figma-Plugin.zip | To-Figma/plugin | The manifest.json beside main.js and ui.html |
-| To-Figma-Local-Bridge.zip | To-Figma/bridge | The launcher for your operating system |
+| To-Figma-Browser-Extension.zip | `extension/` | The folder containing manifest.json, worker.js and picker.js |
+| To-Figma-Figma-Plugin.zip | `plugin/` | The manifest.json beside main.js and ui.html |
+| To-Figma-Local-Bridge.zip | `bridge/` | The launcher for your operating system |
 
 For an existing source checkout the equivalent folders are `dist/extension`, `dist/plugin` and `dist/bridge`. Never load the source folder named `extension` or a test build under artifacts.
 

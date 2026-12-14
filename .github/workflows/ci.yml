@@ -3,6 +3,9 @@ name: CI
 on:
   push:
     branches: [main, master]
+    # Tag pushes must run too: the release job below only fires on refs/tags/v*,
+    # so without this a tag silently produced no downloadable archives.
+    tags: ['v*']
   pull_request:
     branches: [main, master]
 

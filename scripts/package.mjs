@@ -57,7 +57,9 @@ const groups={
 const complete=[["INSTALL.md","INSTALL.md"]]
 for(const [folder,[name,files]] of Object.entries(groups)){
  const entries=[...files,"HASHES-LICENSE.txt"].map(file=>[file,"dist/"+folder+"/"+file])
- await archive(name,entries)
+ // Every archive extracts to its own folder, so "Load unpacked" points at
+ // extension/ rather than at a pile of loose files in Downloads.
+ await archive(name,entries.map(([key,file])=>[folder+"/"+key,file]))
  complete.push(...entries.map(([key,file])=>[folder+"/"+key,file]))
 }
 await archive("Complete",complete)
