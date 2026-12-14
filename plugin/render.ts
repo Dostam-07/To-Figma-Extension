@@ -1,0 +1,639 @@
+import type { Capture, Layer, Color, Gradient } from "../shared/schema";
+import { applySizing, type Mapping } from "./responsive";
+import { inferStack } from "../shared/layout";
+import {
+  applyDesignSystem,
+  extractComponents,
+  ImportTransaction,
+} from "./design-system";
+
+const rgb = ({ r, g, b }: Color) => ({ r, g, b });
+const paint = (c: Color): SolidPaint[] =>
+  c.a ? [{ type: "SOLID", color: rgb(c), opacity: c.a }] : [];
+
+function gradientPaint(g: Gradient): GradientPaint {
+  const rad = ((g.angle - 90) * Math.PI) / 180;
+  const dx = Math.cos(rad);
+  const dy = Math.sin(rad);
+  // Map CSS gradient angle cleanly into Figma's normalized 2x3 transform matrix.
+  const cx = 0.5;
+  const cy = 0.5;
+  const startX = cx - dx * 0.5;
+  const startY = cy - dy * 0.5;
+  return {
+    type: "GRADIENT_LINEAR",
+    gradientTransform: [
+      [dx, -dy, startX],
+      [dy, dx, startY],
+    ],
+    gradientStops: g.stops.map((s) => ({
+      position: s.position,
+      color: s.color,
+    })),
+  };
+}
+
+const style = (weight: number) =>
+  weight >= 850
+    ? "Black"
+    : weight >= 750
+      ? "Extra Bold"
+      : weight >= 650
+        ? "Bold"
+        : weight >= 550
+          ? "Semi Bold"
+          : weight >= 450
+            ? "Medium"
+            : weight >= 350
+              ? "Regular"
+              : weight >= 250
+                ? "Light"
+                : "Thin";
+const alignment = {
+  start: "MIN",
+  end: "MAX",
+  center: "CENTER",
+  between: "SPACE_BETWEEN",
+} as const;
+const MAX_DIM = 32768;
+const MIN_DIM = 0.01;
+const MAX_COORD = 65536;
+const MAX_BLUR = 250;
+
+function clampDim(v: number, warn?: (msg: string) => void) {
+  if (!Number.isFinite(v)) return MIN_DIM;
+  if (v < MIN_DIM) return MIN_DIM;
+  if (v > MAX_DIM) {
+    warn?.(`Dimension ${Math.round(v)} px clamped to ${MAX_DIM} px`);
+    return MAX_DIM;
+  }
+  return v;
+}
+function clampCoord(v: number) {
+  return Number.isFinite(v) ? Math.max(-MAX_COORD, Math.min(MAX_COORD, v)) : 0;
+}
+type Output = FrameNode | TextNode | RectangleNode;
+
+function decorate(
+  n: FrameNode | RectangleNode,
+  d: Layer,
+  warn?: (msg: string) => void,
+) {
+  const fills: Paint[] = [...paint(d.paint)];
+  if (d.gradient) fills.push(gradientPaint(d.gradient));
+  n.fills = fills;
+
+  const hasStroke =
+    d.stroke.width > 0 || (d.borderWidths?.some((w) => w > 0) ?? false);
+  n.strokes = hasStroke ? paint(d.stroke.color) : [];
+  n.strokeAlign = "INSIDE";
+  if (
+    d.borderWidths &&
+    "strokeTopWeight" in n &&
+    typeof n.strokeTopWeight === "number"
+  ) {
+    const [top, right, bottom, left] = d.borderWidths.map((w) => Math.max(0, w));
+    n.strokeTopWeight = top;
+    n.strokeRightWeight = right;
+    n.strokeBottomWeight = bottom;
+    n.strokeLeftWeight = left;
+  } else {
+    n.strokeWeight = Math.max(0, d.stroke.width);
+  }
+  if (d.borderStyle === "dashed") n.dashPattern = [6, 4];
+  else if (d.borderStyle === "dotted") n.dashPattern = [2, 3];
+
+  const [tl, tr, br, bl] = d.radii.map((r) => Math.max(0, r));
+  n.topLeftRadius = tl;
+  n.topRightRadius = tr;
+  n.bottomRightRadius = br;
+  n.bottomLeftRadius = bl;
+  n.effects = d.shadows.map((s) => {
+    const blur = Math.max(0, Math.min(MAX_BLUR, s.blur));
+    if (s.blur > MAX_BLUR) {
+      warn?.(`Shadow blur ${s.blur} px clamped to ${MAX_BLUR} px`);
+    }
+    return {
+      type: s.inset ? "INNER_SHADOW" : "DROP_SHADOW",
+      visible: true,
+      blendMode: "NORMAL",
+      color: s.color,
+      offset: { x: clampCoord(s.x), y: clampCoord(s.y) },
+      radius: blur,
+      spread: s.spread,
+    };
+  });
+}
+
+function drift(node: Output, d: Layer) {
+  return Math.max(
+    Math.abs(node.x - d.box.x),
+    Math.abs(node.y - d.box.y),
+    Math.abs(node.width - d.box.w),
+    Math.abs(node.height - d.box.h),
+  );
+}
+
+export type RenderOptions = {
+  designSystem?: boolean;
+  components?: boolean;
+  cancel?: () => boolean;
+  selectedViewportIndices?: number[];
+};
+
+export type JobState =
+  | "pending"
+  | "capturing"
+  | "processing"
+  | "importing"
+  | "completed"
+  | "partial"
+  | "cancelled"
+  | "failed";
+
+export async function render(
+  data: Capture,
+  smart: boolean,
+  progress: (s: string) => void,
+  options: RenderOptions = {},
+) {
+  const tx = new ImportTransaction();
+  const warnings = new Set(data.warnings);
+  const fonts = new Map<string, FontName>();
+  const images = new Map<number, string>();
+  const imageByContent = new Map<string, string>();
+  const wrapped = new Set<Layer>();
+
+  const survivingMade: Output[] = [];
+  const survivingMappings = new Map<Layer, Mapping>();
+  let activeMade: Output[] = [];
+  let activeMappings = new Map<Layer, Mapping>();
+
+  const page = figma.currentPage;
+  const scrolls: string[] = [];
+  const substitutions: string[] = [];
+  let layouts = 0,
+    containers = 0,
+    vectors = 0,
+    maxError = 0;
+
+  async function font(t: Extract<Layer, { kind: "text" }>["text"]) {
+    if (options.cancel?.()) throw Error("Import cancelled.");
+    const weight = style(t.weight);
+    const family = /^(ui-sans-serif|system-ui|-apple-system)$/i.test(t.family)
+      ? "Segoe UI"
+      : t.family;
+    const face = t.italic
+      ? weight === "Regular"
+        ? "Italic"
+        : weight + " Italic"
+      : weight;
+    const key = t.family + " " + face;
+    if (!fonts.has(key)) {
+      for (const candidate of [
+        { family, style: face },
+        ...(face === "Semi Bold" ? [{ family, style: "Semibold" }] : []),
+        { family: "Inter", style: face },
+        { family: "Inter", style: "Regular" },
+      ]) {
+        if (options.cancel?.()) throw Error("Import cancelled.");
+        try {
+          await figma.loadFontAsync(candidate);
+          fonts.set(key, candidate);
+          if (candidate.family !== t.family || candidate.style !== face) {
+            const sub = key + " → " + candidate.family + " " + candidate.style;
+            warnings.add(sub);
+            substitutions.push(sub);
+          }
+          break;
+        } catch {
+          /* Try the next available face. */
+        }
+      }
+    }
+    if (!fonts.has(key)) throw Error("No usable font for " + key);
+    return fonts.get(key)!;
+  }
+
+  async function build(d: Layer, parent?: FrameNode): Promise<Output> {
+    if (options.cancel?.()) throw Error("Import cancelled.");
+    if (figma.currentPage.id !== page.id) {
+      throw Error("Page changed during import.");
+    }
+    if (d.kind === "svg") {
+      let n: FrameNode;
+      try {
+        n = figma.createNodeFromSvg(d.svg);
+        vectors++;
+      } catch {
+        warnings.add(d.name + " · SVG vector fallback to placeholder frame");
+        n = figma.createFrame();
+        decorate(n, d);
+      }
+      tx.nodes.push(n);
+      activeMade.push(n);
+      activeMappings.set(d, { node: n, source: d, stack: null });
+      if (parent) parent.appendChild(n);
+      const totalCount = survivingMade.length + activeMade.length;
+      if (totalCount % 40 === 0) {
+        progress(`Building layer ${totalCount}…`);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        if (options.cancel?.()) throw Error("Import cancelled.");
+      }
+      n.opacity = d.opacity;
+      n.name = d.name;
+      n.resize(
+        clampDim(d.box.w, (m) => warnings.add(m)),
+        clampDim(d.box.h, (m) => warnings.add(m)),
+      );
+      n.x = clampCoord(d.box.x);
+      n.y = clampCoord(d.box.y);
+      return n;
+    }
+
+    const n =
+      d.kind === "text"
+        ? figma.createText()
+        : d.kind === "image"
+          ? figma.createRectangle()
+          : figma.createFrame();
+    tx.nodes.push(n);
+    activeMade.push(n);
+    const mapping: Mapping = { node: n, source: d, stack: null };
+    activeMappings.set(d, mapping);
+    if (parent) parent.appendChild(n);
+
+    const totalCount = survivingMade.length + activeMade.length;
+    if (totalCount % 40 === 0) {
+      progress(`Building layer ${totalCount}…`);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (options.cancel?.()) throw Error("Import cancelled.");
+    }
+
+    n.opacity = d.opacity;
+    if (n.type === "TEXT" && d.kind === "text") {
+      const t = d.text;
+      n.fontName = await font(t);
+      n.fontSize = Math.max(1, Math.min(2000, t.size));
+      n.lineHeight = {
+        unit: "PIXELS",
+        value: Math.max(1, Math.min(4000, t.line)),
+      };
+      n.letterSpacing = { unit: "PIXELS", value: t.tracking };
+      n.textAlignHorizontal = (
+        {
+          left: "LEFT",
+          right: "RIGHT",
+          center: "CENTER",
+          justify: "JUSTIFIED",
+        } as const
+      )[t.align];
+      n.fills = paint(t.color);
+      n.characters = t.value;
+      n.textAutoResize = "HEIGHT";
+      n.resize(clampDim(d.box.w), clampDim(d.box.h));
+      if (n.height > d.box.h + 1) wrapped.add(d);
+      n.textAutoResize = "NONE";
+    } else if (n.type !== "TEXT") {
+      decorate(n, d, (m) => warnings.add(d.name + " · " + m));
+      const image = d.kind === "image" ? d : d.background;
+      if (image && image.asset !== null) {
+        const i = image.asset;
+        try {
+          if (options.cancel?.()) throw Error("Import cancelled.");
+          const b64 = data.assets[i];
+          if (!images.has(i)) {
+            let hash = imageByContent.get(b64);
+            if (!hash) {
+              hash = figma.createImage(figma.base64Decode(b64)).hash;
+              imageByContent.set(b64, hash);
+            }
+            images.set(i, hash);
+          }
+          n.fills = [
+            ...(n.fills as Paint[]),
+            {
+              type: "IMAGE",
+              imageHash: images.get(i)!,
+              scaleMode: image.fit === "contain" ? "FIT" : "FILL",
+            },
+          ];
+        } catch (err) {
+          if (options.cancel?.()) throw err;
+          warnings.add(d.name + " · Figma rejected the image");
+        }
+      }
+    }
+
+    n.name = d.name;
+    n.resize(
+      clampDim(d.box.w, (m) => warnings.add(d.name + " · " + m)),
+      clampDim(d.box.h, (m) => warnings.add(d.name + " · " + m)),
+    );
+    n.x = clampCoord(d.box.x);
+    n.y = clampCoord(d.box.y);
+
+    if (n.type === "FRAME") {
+      n.clipsContent = d.clip;
+      const pairs: { child: Output; source: Layer }[] = [];
+      let content = n;
+      if (d.scroll) {
+        content = figma.createFrame();
+        tx.nodes.push(content);
+        activeMade.push(content);
+        n.appendChild(content);
+        content.name = d.name + " · Scroll content";
+        content.fills = [];
+        content.clipsContent = false;
+        content.resize(
+          clampDim(Math.max(d.scroll.width, 1), (m) =>
+            warnings.add(d.name + " · " + m),
+          ),
+          clampDim(Math.max(d.scroll.height, 1), (m) =>
+            warnings.add(d.name + " · " + m),
+          ),
+        );
+        content.x = 0;
+        content.y = 0;
+        n.clipsContent = true;
+      }
+      for (const source of d.children) {
+        pairs.push({ child: await build(source, content), source });
+      }
+      if (d.scroll) {
+        const { horizontal, vertical } = d.scroll;
+        n.overflowDirection =
+          horizontal && vertical
+            ? "BOTH"
+            : horizontal
+              ? "HORIZONTAL"
+              : "VERTICAL";
+        scrolls.push(
+          `${d.name} (${Math.round(d.box.w)}×${Math.round(d.box.h)} of ${d.scroll.width}×${d.scroll.height})`,
+        );
+      }
+      if (d.children.filter((c) => !c.floating).length > 0 && !d.scroll) {
+        containers++;
+      }
+      const layout = smart ? inferStack(d) : null;
+      if (layout) {
+        n.layoutMode = layout.axis === "row" ? "HORIZONTAL" : "VERTICAL";
+        n.primaryAxisSizingMode = "FIXED";
+        n.counterAxisSizingMode = "FIXED";
+        n.resize(d.box.w, d.box.h);
+        n.strokesIncludedInLayout = false;
+        const [top, right, bottom, left] = d.padding;
+        n.paddingTop = top;
+        n.paddingRight = right;
+        n.paddingBottom = bottom;
+        n.paddingLeft = left;
+        n.itemSpacing = layout.gap;
+        n.primaryAxisAlignItems = alignment[layout.main];
+        n.counterAxisAlignItems = alignment[layout.cross];
+        for (const { child, source } of pairs) {
+          if (source.floating) {
+            child.layoutPositioning = "ABSOLUTE";
+            child.x = source.box.x;
+            child.y = source.box.y;
+          }
+        }
+        if (pairs.some((p) => drift(p.child, p.source) > 1)) {
+          warnings.add(
+            d.name + " · Layout drift exceeded 1 px. Kept measured positions",
+          );
+          for (const { child } of pairs) {
+            if (child.layoutPositioning !== "ABSOLUTE") child.layoutGrow = 0;
+          }
+          n.layoutMode = "NONE";
+          n.resize(d.box.w, d.box.h);
+          for (const {
+            child,
+            source: { box },
+          } of pairs) {
+            child.resize(box.w, box.h);
+            child.x = box.x;
+            child.y = box.y;
+          }
+        } else {
+          layouts++;
+          mapping.stack = layout;
+        }
+      }
+    }
+    return n;
+  }
+
+  try {
+    // Filter variants if specific viewport indices are selected
+    let variantsToImport: typeof data.variants = data.variants;
+    if (options.selectedViewportIndices && options.selectedViewportIndices.length > 0) {
+      variantsToImport = options.selectedViewportIndices
+        .map((idx) => data.variants?.[idx])
+        .filter((v): v is NonNullable<typeof data.variants>[0] => !!v);
+    }
+    const entries =
+      variantsToImport && variantsToImport.length > 0
+        ? variantsToImport.map((v) => ({
+            layer: v.root,
+            name: `${v.label} (${v.viewport.width}×${v.viewport.height})`,
+            vpTag: `${v.viewport.width}×${v.viewport.height}`,
+          }))
+        : [
+            {
+              layer: data.root,
+              name: data.root.name,
+              vpTag: `${data.meta?.viewport?.width ?? Math.round(data.root.box.w)}×${data.meta?.viewport?.height ?? Math.round(data.root.box.h)}`,
+            },
+          ];
+
+    const requestedViewports = entries.map((e) => e.vpTag);
+    const succeededViewports: string[] = [];
+    const failedViewports: string[] = [];
+    const cancelledViewports: string[] = [];
+    const skippedViewports: string[] = [];
+    const roots: Output[] = [];
+
+    for (let idx = 0; idx < entries.length; idx++) {
+      const entry = entries[idx];
+      if (idx > 0) {
+        progress(`Importing ${entry.name} (${idx + 1}/${entries.length})…`);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      if (options.cancel?.()) {
+        cancelledViewports.push(entry.vpTag);
+        for (let k = idx + 1; k < entries.length; k++) {
+          skippedViewports.push(entries[k].vpTag);
+        }
+        if (roots.length === 0) throw Error("Import cancelled.");
+        warnings.add(
+          `Import cancelled after ${roots.length} of ${entries.length} viewports`,
+        );
+        break;
+      }
+
+      activeMade = [];
+      activeMappings = new Map();
+      try {
+        const builtRoot = await build(entry.layer);
+        builtRoot.name = entry.name;
+        if (smart) applySizing(activeMappings, entry.layer);
+        // Commit completed viewport nodes and mappings only after full viewport succeeds.
+        for (const item of activeMade) survivingMade.push(item);
+        for (const [k, v] of activeMappings) survivingMappings.set(k, v);
+        roots.push(builtRoot);
+        succeededViewports.push(entry.vpTag);
+      } catch (err) {
+        const wasCancelled =
+          options.cancel?.() ||
+          (err instanceof Error && err.message === "Import cancelled.");
+        for (let i = activeMade.length - 1; i >= 0; i--) {
+          const item = activeMade[i];
+          try {
+            if (!item.removed) item.remove();
+          } catch {
+            /* ignore */
+          }
+        }
+        if (wasCancelled) cancelledViewports.push(entry.vpTag);
+        else failedViewports.push(entry.vpTag);
+        for (let k = idx + 1; k < entries.length; k++) {
+          skippedViewports.push(entries[k].vpTag);
+        }
+        if (roots.length === 0) throw err;
+        warnings.add(
+          `${entry.name} ${wasCancelled ? "cancelled" : "failed"} (${err instanceof Error ? err.message : String(err)}); kept ${roots.length} completed viewport(s)`,
+        );
+        break;
+      }
+    }
+
+    const root = roots[0];
+    for (const { node, source } of survivingMappings.values()) {
+      if (node.removed) continue;
+      if (
+        wrapped.has(source) &&
+        node.type === "TEXT" &&
+        node.textAutoResize !== "WIDTH_AND_HEIGHT" &&
+        node.width <= source.box.w + 0.01
+      ) {
+        warnings.add(
+          source.name + " · Text exceeds the captured height. Check wrapping",
+        );
+      }
+      const delta = drift(node, source);
+      maxError = Math.max(maxError, delta);
+      if (delta > 1) {
+        warnings.add(
+          source.name +
+            " · " +
+            delta.toFixed(1) +
+            " px after sizing. Inspect before reuse",
+        );
+      }
+    }
+
+    let stylesCreated = 0;
+    let variablesCreated = 0;
+    let componentsCreated = 0;
+    let instancesCreated = 0;
+
+    if (options.designSystem) {
+      progress("Generating design system tokens & styles…");
+      const ds = await applyDesignSystem(
+        survivingMade.filter((n) => !n.removed),
+        warnings,
+        {
+          tx,
+          cancel: options.cancel,
+          cssTokens: data.meta?.cssTokens,
+        },
+      );
+      stylesCreated = ds.stylesCreated;
+      variablesCreated = ds.variablesCreated;
+    }
+
+    if (options.components) {
+      progress("Extracting reusable components…");
+      for (const r of roots) {
+        if (options.cancel?.()) throw Error("Import cancelled.");
+        if (!r.removed && r.type === "FRAME") {
+          const comp = await extractComponents(r, warnings, {
+            tx,
+            cancel: options.cancel,
+          });
+          componentsCreated += comp.componentsCreated;
+          instancesCreated += comp.instancesCreated;
+        }
+      }
+    }
+
+    const liveRoots = roots.filter((r) => !r.removed);
+    const totalWidth =
+      liveRoots.reduce((sum, r) => sum + r.width, 0) +
+      Math.max(0, liveRoots.length - 1) * 72;
+    let cursorX = Math.round(figma.viewport.center.x - totalWidth / 2);
+    const originY = Math.round(figma.viewport.center.y - root.height / 2);
+    for (const r of liveRoots) {
+      r.x = cursorX;
+      r.y = originY;
+      cursorX += Math.round(r.width) + 72;
+    }
+
+    const liveNodes = survivingMade.filter((n) => !n.removed);
+    const liveTexts = liveNodes.filter((n) => n.type === "TEXT").length;
+    const coverage = containers ? Math.round((100 * layouts) / containers) : 100;
+    const jobState: JobState =
+      failedViewports.length === 0 && cancelledViewports.length === 0
+        ? "completed"
+        : liveRoots.length > 0
+          ? "partial"
+          : cancelledViewports.length > 0
+            ? "cancelled"
+            : "failed";
+
+    const summary = [
+      `${liveNodes.length} layers · ${liveTexts} text · ${layouts} Auto Layout` +
+        (vectors ? ` · ${vectors} SVG` : "") +
+        (stylesCreated ? ` · ${stylesCreated} styles` : "") +
+        (componentsCreated ? ` · ${componentsCreated} components` : ""),
+      `${imageByContent.size}/${data.assets.length} unique assets · ${maxError.toFixed(2)} px max local box error`,
+      ...warnings,
+    ].join("\n");
+
+    const report = {
+      jobState,
+      name: data.root.name,
+      requestedViewports,
+      viewports: succeededViewports,
+      succeededViewports,
+      failedViewports,
+      cancelledViewports,
+      skippedViewports,
+      viewport: data.meta?.viewport ?? {
+        width: Math.round(data.root.box.w),
+        height: Math.round(data.root.box.h),
+      },
+      breakpoints: data.meta?.breakpoints ?? [],
+      layers: liveNodes.length,
+      texts: liveTexts,
+      layouts,
+      containers,
+      coverage,
+      vectors,
+      stylesCreated,
+      variablesCreated,
+      componentsCreated,
+      instancesCreated,
+      assetsUsed: imageByContent.size,
+      assetsTotal: data.assets.length,
+      maxError: Number(maxError.toFixed(2)),
+      scrolls,
+      substitutions,
+      warnings: [...warnings],
+    };
+    return { root, roots: liveRoots, summary, report, jobState };
+  } catch (error) {
+    tx.rollback();
+    throw error;
+  }
+}

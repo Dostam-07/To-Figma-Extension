@@ -1,0 +1,14 @@
+{
+  "name": "To Figma · Local",
+  "id": "to-figma-local-development",
+  "api": "1.0.0",
+  "editorType": ["figma"],
+  "documentAccess": "dynamic-page",
+  "main": "main.js",
+  "ui": "ui.html",
+  "networkAccess": {
+    "allowedDomains": ["none"],
+    "reasoning": "Core plugin works offline via clipboard; local loopback devAllowedDomains enables optional paired bridge for URL-to-Figma capture.",
+    "devAllowedDomains": ["http://localhost:4179","http://localhost:4180"]
+  }
+}

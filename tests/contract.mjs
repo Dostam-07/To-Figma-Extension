@@ -1,0 +1,169 @@
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+
+// A call recorder, deliberately without an implementation of Figma's typesetter.
+// Frames can simulate a failed reflow to exercise the geometry guard.
+export function plugin({ rejectFonts = false, drift = false } = {}) {
+  const nodes = [],
+    messages = [],
+    images = [],
+    paintStyles = [],
+    textStyles = [],
+    effectStyles = [],
+    collections = [];
+  function make(type) {
+    const n = {
+      type,
+      children: [],
+      parent: null,
+      layoutMode: "NONE",
+      get layoutSizingHorizontal(){return this._x??"FIXED"},
+      set layoutSizingHorizontal(value){
+       if(this.type==="TEXT"&&(!this.parent||this.parent.layoutMode==="NONE"))throw Error("Text outside Auto Layout")
+       this._x=value
+      },
+      get layoutSizingVertical(){return this._y??"FIXED"},
+      set layoutSizingVertical(value){
+       if(this.type==="TEXT"&&(!this.parent||this.parent.layoutMode==="NONE"))throw Error("Text outside Auto Layout")
+       this._y=value
+      },
+      lockAspectRatio() {
+        this.locked = true;
+      },
+      removed: false,
+      resize(w, h) {
+        this.width = w;
+        this.height = h;
+      },
+      appendChild(child) {
+        child.parent = this;
+        this.children.push(child);
+      },
+      insertChild(idx, child) {
+        child.parent = this;
+        this.children.splice(idx, 0, child);
+      },
+      remove() {
+        this.removed = true;
+        if (this.parent) {
+          const i = this.parent.children.indexOf(this);
+          if (i >= 0) this.parent.children.splice(i, 1);
+        }
+        this.children.forEach((child) => child.remove());
+      },
+      async setFillStyleIdAsync(id) {
+        this.fillStyleId = id;
+      },
+      async setTextStyleIdAsync(id) {
+        this.textStyleId = id;
+      },
+      async setEffectStyleIdAsync(id) {
+        this.effectStyleId = id;
+      },
+      set counterAxisAlignItems(value) {
+        if (drift && this.children.length) this.children[0].x += 4;
+      },
+    };
+    nodes.push(n);
+    return n;
+  }
+  function cloneTree(src) {
+    const copy = make(src.type === "COMPONENT" ? "INSTANCE" : src.type);
+    Object.assign(copy, {
+      name: src.name,
+      width: src.width,
+      height: src.height,
+      x: src.x,
+      y: src.y,
+      fills: src.fills,
+      characters: src.characters,
+      fontName: src.fontName,
+      layoutMode: src.layoutMode,
+      layoutSizingHorizontal: src.layoutSizingHorizontal,
+      layoutSizingVertical: src.layoutSizingVertical,
+    });
+    copy.children = [];
+    for (const c of src.children) copy.appendChild(cloneTree(c));
+    return copy;
+  }
+  const figma = {
+    mixed: Symbol("mixed"),
+    currentPage: { id: "page", selection: [] },
+    viewport: { center: { x: 400, y: 400 }, scrollAndZoomIntoView() {} },
+    createFrame: () => make("FRAME"),
+    createNodeFromSvg: (svg) => {
+      if (!svg.includes("<svg")) throw Error("Invalid SVG");
+      const n = make("FRAME");
+      n.svg = svg;
+      return n;
+    },
+    createRectangle: () => make("RECTANGLE"),
+    createText: () => make("TEXT"),
+    createComponentFromNode(node) {
+      node.type = "COMPONENT";
+      node.createInstance = () => cloneTree(node);
+      return node;
+    },
+    createPaintStyle() {
+      const s = { id: "ps" + (paintStyles.length + 1), name: "", paints: [] };
+      paintStyles.push(s);
+      return s;
+    },
+    createTextStyle() {
+      const s = { id: "ts" + (textStyles.length + 1), name: "" };
+      textStyles.push(s);
+      return s;
+    },
+    createEffectStyle() {
+      const s = { id: "es" + (effectStyles.length + 1), name: "", effects: [] };
+      effectStyles.push(s);
+      return s;
+    },
+    variables: {
+      async getLocalVariableCollectionsAsync() {
+        return collections;
+      },
+      createVariableCollection(name) {
+        const c = { name, defaultModeId: "m1", vars: [] };
+        collections.push(c);
+        return c;
+      },
+      createVariable(name, col, type) {
+        const v = { id: "v" + (col.vars.length + 1), name, type, values: {}, setValueForMode(m, val) { this.values[m] = val; } };
+        col.vars.push(v);
+        return v;
+      },
+      setBoundVariableForPaint(paint, field, variable) {
+        return { ...paint, boundVariables: { [field]: { type: "VARIABLE_ALIAS", id: variable.id } } };
+      },
+    },
+    showUI() {},
+    ui: { postMessage: (m) => messages.push(m) },
+    commitUndo() {},
+    base64Decode: (data) => Buffer.from(data, "base64"),
+    createImage(bytes) {
+      images.push(bytes);
+      return { hash: "image" + images.length };
+    },
+    async loadFontAsync(f) {
+      if (rejectFonts || f.family !== "Inter") throw Error("No face");
+    },
+  };
+  runInNewContext(readFileSync("dist/plugin/main.js", "utf8"), {
+    figma,
+    __html__: "",
+    setTimeout,
+    console,
+  });
+  return {
+    nodes,
+    images,
+    messages,
+    paintStyles,
+    textStyles,
+    effectStyles,
+    collections,
+    figma,
+    send: (m) => figma.ui.onmessage(m),
+  };
+}

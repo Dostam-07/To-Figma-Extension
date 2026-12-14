@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["chrome"],
+    "lib": ["ES2020", "DOM", "DOM.Iterable", "WebWorker"]
+  },
+  "include": ["*.ts"]
+}

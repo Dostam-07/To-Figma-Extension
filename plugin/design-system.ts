@@ -1,0 +1,506 @@
+import type { CaptureMeta, Color } from "../shared/schema";
+
+type BuiltNode = FrameNode | TextNode | RectangleNode;
+
+export class ImportTransaction {
+  readonly nodes: SceneNode[] = [];
+  readonly paintStyles: PaintStyle[] = [];
+  readonly textStyles: TextStyle[] = [];
+  readonly effectStyles: EffectStyle[] = [];
+  readonly variables: Variable[] = [];
+  readonly createdCollections: VariableCollection[] = [];
+  private rolledBack = false;
+
+  rollback() {
+    if (this.rolledBack) return;
+    this.rolledBack = true;
+    for (let i = this.nodes.length - 1; i >= 0; i--) {
+      const n = this.nodes[i];
+      try {
+        if (!n.removed) n.remove();
+      } catch {
+        /* ignore already removed */
+      }
+    }
+    for (const s of [...this.paintStyles, ...this.textStyles, ...this.effectStyles]) {
+      try {
+        if (typeof (s as { remove?: () => void }).remove === "function") {
+          (s as { remove: () => void }).remove();
+        }
+      } catch {
+        /* ignore host style removal error */
+      }
+    }
+    for (const v of this.variables) {
+      try {
+        if (typeof (v as { remove?: () => void }).remove === "function") {
+          (v as { remove: () => void }).remove();
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    for (const c of this.createdCollections) {
+      try {
+        if (typeof (c as { remove?: () => void }).remove === "function") {
+          (c as { remove: () => void }).remove();
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+}
+
+function hex({ r, g, b, a }: Color) {
+  const byte = (v: number) =>
+    Math.round(Math.max(0, Math.min(1, v)) * 255)
+      .toString(16)
+      .padStart(2, "0")
+      .toUpperCase();
+  const base = `#${byte(r)}${byte(g)}${byte(b)}`;
+  return a < 0.999 ? `${base} (${Math.round(a * 100)}%)` : base;
+}
+
+function colorKey(p: SolidPaint) {
+  const { r, g, b } = p.color;
+  const a = p.opacity ?? 1;
+  return JSON.stringify([r,g,b,a]);
+}
+
+function cssColorToKey(raw: string): string | null {
+  const m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?\s*\)$/i.exec(
+    raw,
+  );
+  if (m) {
+    const r = Math.round(Number(m[1]));
+    const g = Math.round(Number(m[2]));
+    const b = Math.round(Number(m[3]));
+    let a = 1;
+    if (m[4] !== undefined) {
+      a = m[4].endsWith("%") ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+    }
+    return `${r}-${g}-${b}-${Math.round((Number.isFinite(a) ? a : 1) * 100)}`;
+  }
+  const h = /^#([0-9a-f]{3,8})$/i.exec(raw.trim());
+  if (!h) return null;
+  const s = h[1];
+  if (s.length === 3 || s.length === 4) {
+    const r = parseInt(s[0] + s[0], 16);
+    const g = parseInt(s[1] + s[1], 16);
+    const b = parseInt(s[2] + s[2], 16);
+    const a = s.length === 4 ? parseInt(s[3] + s[3], 16) / 255 : 1;
+    return `${r}-${g}-${b}-${Math.round(a * 100)}`;
+  }
+  if (s.length === 6 || s.length === 8) {
+    const r = parseInt(s.slice(0, 2), 16);
+    const g = parseInt(s.slice(2, 4), 16);
+    const b = parseInt(s.slice(4, 6), 16);
+    const a = s.length === 8 ? parseInt(s.slice(6, 8), 16) / 255 : 1;
+    return `${r}-${g}-${b}-${Math.round(a * 100)}`;
+  }
+  return null;
+}
+
+export async function applyDesignSystem(
+  nodes: BuiltNode[],
+  warnings: Set<string>,
+  opts: {
+    tx?: ImportTransaction;
+    cancel?: () => boolean;
+    cssTokens?: CaptureMeta["cssTokens"];
+  } = {},
+): Promise<{ stylesCreated: number; variablesCreated: number }> {
+  let stylesCreated = 0;
+  let variablesCreated = 0;
+  if (
+    typeof figma.createPaintStyle !== "function" ||
+    typeof figma.createTextStyle !== "function"
+  ) {
+    return { stylesCreated, variablesCreated };
+  }
+
+  const paintStyles = new Map<string, PaintStyle>();
+  const textStyles = new Map<string, TextStyle>();
+  const effectStyles = new Map<string, EffectStyle>();
+
+  // Pre-seed existing local styles to avoid duplicates across repeated imports.
+  try {
+    if (typeof figma.getLocalPaintStylesAsync === "function") {
+      for (const s of await figma.getLocalPaintStylesAsync()) {
+        if (s.paints.length === 1 && s.paints[0].type === "SOLID") {
+          paintStyles.set(colorKey(s.paints[0]), s);
+        }
+      }
+    }
+    if (typeof figma.getLocalTextStylesAsync === "function") {
+      for (const s of await figma.getLocalTextStylesAsync()) {
+        const lh = s.lineHeight.unit === "PIXELS" ? s.lineHeight.value : 0;
+        textStyles.set(
+          JSON.stringify([s.fontName.family,s.fontName.style,s.fontSize,s.lineHeight,s.letterSpacing]),
+          s,
+        );
+      }
+    }
+    if (typeof figma.getLocalEffectStylesAsync === "function") {
+      for (const s of await figma.getLocalEffectStylesAsync()) {
+        effectStyles.set(JSON.stringify(s.effects), s);
+      }
+    }
+  } catch {
+    /* Older plugin hosts omit async local style enumeration. */
+  }
+
+  // Index explicit CSS custom property color names (provenance-preserving).
+  const cssColorNames = new Map<string, string>();
+  for (const tok of opts.cssTokens ?? []) {
+    if (tok.kind === "color") {
+      const k = cssColorToKey(tok.value);
+      if (k && !cssColorNames.has(k)) cssColorNames.set(k, tok.name);
+    }
+  }
+
+  let colorCollection: VariableCollection | undefined;
+  const colorVars = new Map<string, Variable>();
+  try {
+    if (typeof figma.variables?.createVariableCollection === "function") {
+      const existing = await figma.variables.getLocalVariableCollectionsAsync();
+      const matched = existing.find((c) => c.name === "To Figma · Tokens");
+      if (matched) {
+        colorCollection = matched;
+      } else {
+        colorCollection = figma.variables.createVariableCollection("To Figma · Tokens");
+        opts.tx?.createdCollections.push(colorCollection);
+      }
+      if (
+        colorCollection &&
+        typeof figma.variables.getLocalVariablesAsync === "function"
+      ) {
+        const existingVars = await figma.variables.getLocalVariablesAsync("COLOR");
+        for (const v of existingVars) {
+          if (v.variableCollectionId === colorCollection.id) {
+            const val = v.valuesByMode?.[colorCollection.defaultModeId] as
+              | RGBA
+              | undefined;
+            if (val && typeof val.r === "number") {
+              const k=JSON.stringify([val.r,val.g,val.b,val.a??1]);
+              colorVars.set(k, v);
+            }
+          }
+        }
+      }
+    }
+  } catch (err) {
+    warnings.add(
+      "Figma Variables unavailable (" +
+        (err instanceof Error ? err.message : String(err)) +
+        "); used Styles",
+    );
+  }
+
+  const dimensions=new Map<string,Variable>()
+  if(colorCollection&&figma.variables?.getLocalVariablesAsync){
+    try{
+    const mode=colorCollection.defaultModeId
+    for(const v of await figma.variables.getLocalVariablesAsync("FLOAT"))if(v.variableCollectionId===colorCollection.id)dimensions.set(v.name+"="+v.valuesByMode[mode],v)
+    }catch{warnings.add("Could not inspect existing dimensions.")}
+  }
+  for (let idx = 0; idx < nodes.length; idx++) {
+    if (opts.cancel?.()) throw Error("Import cancelled.");
+    if (idx > 0 && idx % 40 === 0) {
+      await new Promise((r) => setTimeout(r, 0));
+      if (opts.cancel?.()) throw Error("Import cancelled.");
+    }
+    const node = nodes[idx];
+    if (node.removed) continue;
+    if(colorCollection&&node.type==="FRAME"&&typeof node.setBoundVariable==="function"){
+      for(const field of ["paddingTop","paddingLeft","paddingRight","paddingBottom","itemSpacing","topLeftRadius","topRightRadius","bottomLeftRadius","bottomRightRadius"] as const){
+       const value=node[field]
+       if(!Number.isFinite(value)||value<=0)continue
+       const kind=field.endsWith("Radius")?"radius":"space"
+       const explicit=opts.cssTokens?.filter(t=>t.kind==="number"&&t.value===value+"px"&&(kind==="radius"?/radius|round/i:/gap|space|padding/i).test(t.name))
+       const name=explicit?.length===1?"css/"+explicit[0].name.slice(2):"inferred/"+kind+"/"+value
+       const key=name+"="+value
+       try{
+       let v=dimensions.get(key)
+       if(!v){
+        v=figma.variables.createVariable(name,colorCollection,"FLOAT")
+        opts.tx?.variables.push(v)
+        v.setValueForMode(colorCollection.defaultModeId,value)
+        dimensions.set(key,v);variablesCreated++
+       }
+       node.setBoundVariable(field,v)
+       }catch{warnings.add("Could not bind all spacing and radius values.")}
+      }
+    }
+
+    if ("fills" in node && Array.isArray(node.fills) && node.fills.length === 1) {
+      const fill = node.fills[0];
+      if (fill.type === "SOLID") {
+        const key = colorKey(fill);
+        let style = paintStyles.get(key);
+        if (!style) {
+          try {
+            const label = hex({
+              r: fill.color.r,
+              g: fill.color.g,
+              b: fill.color.b,
+              a: fill.opacity ?? 1,
+            });
+            const cssVarName = cssColorNames.get([fill.color.r,fill.color.g,fill.color.b].map(c=>Math.round(c*255)).concat(Math.round((fill.opacity??1)*100)).join("-"));
+            style = figma.createPaintStyle();
+            style.name = cssVarName
+              ? `Token / ${cssVarName.replace(/^--/, "")} (${label})`
+              : `Inferred / ${label}`;
+            opts.tx?.paintStyles.push(style);
+
+            let paint = fill;
+            if (colorCollection && !colorVars.has(key)) {
+              try {
+                const varName = cssVarName
+                  ? `css/${cssVarName.replace(/^--/, "").replace(/[^A-Za-z0-9/_-]/g, "-")}`
+                  : `inferred/${label.replace(/[^A-Za-z0-9]/g, "-").toLowerCase()}`;
+                const v = figma.variables.createVariable(
+                  varName,
+                  colorCollection,
+                  "COLOR",
+                );
+                opts.tx?.variables.push(v);
+                v.setValueForMode(colorCollection.defaultModeId, {
+                  r: fill.color.r,
+                  g: fill.color.g,
+                  b: fill.color.b,
+                  a: fill.opacity ?? 1,
+                });
+                colorVars.set(key, v);
+                variablesCreated++;
+                paint = figma.variables.setBoundVariableForPaint(
+                  fill,
+                  "color",
+                  v,
+                );
+              } catch {
+                warnings.add("Variable quota or plan limit reached; kept PaintStyle");
+              }
+            }
+            if(paint===fill&&colorVars.has(key))paint=figma.variables.setBoundVariableForPaint(fill,"color",colorVars.get(key)!)
+            style.paints = [paint];
+            paintStyles.set(key, style);
+            stylesCreated++;
+          } catch (err) {
+            warnings.add(
+              "Could not create PaintStyle: " +
+                (err instanceof Error ? err.message : String(err)),
+            );
+          }
+        }
+        if (style && typeof node.setFillStyleIdAsync === "function") {
+          try {
+            await node.setFillStyleIdAsync(style.id);
+          } catch (err) {
+            warnings.add(
+              "Could not bind fill style on " +
+                node.name +
+                ": " +
+                (err instanceof Error ? err.message : String(err)),
+            );
+          }
+        }
+      }
+    }
+
+    if (
+      node.type === "TEXT" &&
+      node.fontName !== figma.mixed &&
+      node.fontSize !== figma.mixed
+    ) {
+      const fn = node.fontName;
+      const fs = node.fontSize;
+      const lh =
+        node.lineHeight !== figma.mixed && node.lineHeight.unit === "PIXELS"
+          ? node.lineHeight.value
+          : 0;
+      const key = JSON.stringify([fn.family,fn.style,fs,node.lineHeight,node.letterSpacing]);
+      let style = textStyles.get(key);
+      if (!style) {
+        try {
+          style = figma.createTextStyle();
+          style.name = `Type / ${fn.family} ${fn.style} · ${Math.round(fs)}`;
+          await figma.loadFontAsync(fn);
+          style.fontName = fn;
+          style.fontSize = fs;
+          if (node.lineHeight !== figma.mixed) style.lineHeight = node.lineHeight;
+          if (node.letterSpacing !== figma.mixed) {
+            style.letterSpacing = node.letterSpacing;
+          }
+          opts.tx?.textStyles.push(style);
+          textStyles.set(key, style);
+          stylesCreated++;
+        } catch (err) {
+          warnings.add(
+            "Could not create TextStyle: " +
+              (err instanceof Error ? err.message : String(err)),
+          );
+        }
+      }
+      if (style && typeof node.setTextStyleIdAsync === "function") {
+        try {
+          await node.setTextStyleIdAsync(style.id);
+        } catch (err) {
+          warnings.add(
+            "Could not bind TextStyle on " +
+              node.name +
+              ": " +
+              (err instanceof Error ? err.message : String(err)),
+          );
+        }
+      }
+    }
+
+    if (
+      "effects" in node &&
+      Array.isArray(node.effects) &&
+      node.effects.length > 0 &&
+      typeof figma.createEffectStyle === "function"
+    ) {
+      const key = JSON.stringify(node.effects);
+      let style = effectStyles.get(key);
+      if (!style) {
+        try {
+          style = figma.createEffectStyle();
+          style.name = `Effect / Elevation ${effectStyles.size + 1}`;
+          style.effects = node.effects;
+          opts.tx?.effectStyles.push(style);
+          effectStyles.set(key, style);
+          stylesCreated++;
+        } catch (err) {
+          warnings.add(
+            "Could not create EffectStyle: " +
+              (err instanceof Error ? err.message : String(err)),
+          );
+        }
+      }
+      if (style && typeof node.setEffectStyleIdAsync === "function") {
+        try {
+          await node.setEffectStyleIdAsync(style.id);
+        } catch {
+          /* Ignore unsupported effect style bind in minimal hosts */
+        }
+      }
+    }
+  }
+  return { stylesCreated, variablesCreated };
+}
+
+const appearanceKeys=("width height opacity visible blendMode rotation fills strokes strokeAlign strokeWeight strokeTopWeight strokeRightWeight strokeBottomWeight strokeLeftWeight strokeCap strokeJoin dashPattern effects topLeftRadius topRightRadius bottomRightRadius bottomLeftRadius cornerSmoothing clipsContent overflowDirection layoutMode layoutWrap layoutGrow layoutAlign layoutPositioning layoutSizingHorizontal layoutSizingVertical primaryAxisSizingMode counterAxisSizingMode primaryAxisAlignItems counterAxisAlignItems paddingLeft paddingRight paddingTop paddingBottom itemSpacing counterAxisSpacing minWidth minHeight maxWidth maxHeight constraints strokesIncludedInLayout itemReverseZIndex characters fontName fontSize lineHeight letterSpacing paragraphSpacing paragraphIndent textAlignHorizontal textAlignVertical textAutoResize textCase textDecoration textTruncation maxLines boundVariables fillStyleId strokeStyleId effectStyleId textStyleId").split(" ")
+export function visualSignature(node:SceneNode,nested=false):string|null{
+ if(node.removed||!["FRAME","TEXT","RECTANGLE","INSTANCE","COMPONENT"].includes(node.type))return null
+ const attrs:Record<string,unknown>={}
+ if(nested){attrs.x=node.x;attrs.y=node.y}
+ for(const key of appearanceKeys){
+ if(!(key in node))continue
+ const value=(node as unknown as Record<string,unknown>)[key]
+ if(typeof value==="symbol")return null
+ attrs[key]=value
+ }
+ const children:string[]=[]
+ if("children" in node)for(const c of node.children){
+ const s=visualSignature(c,true)
+ if(!s)return null
+ children.push(s)
+ }
+ return JSON.stringify([node.type==="TEXT"||node.type==="RECTANGLE"?node.type:"FRAME",node.name,attrs,children])
+}
+
+export async function extractComponents(
+  root: FrameNode,
+  warnings: Set<string>,
+  opts: { tx?: ImportTransaction; cancel?: () => boolean } = {},
+): Promise<{
+  componentsCreated: number;
+  instancesCreated: number;
+}> {
+  if (typeof figma.createComponentFromNode !== "function") {
+    return { componentsCreated: 0, instancesCreated: 0 };
+  }
+  let componentsCreated = 0;
+  let instancesCreated = 0;
+  const groups = new Map<string, FrameNode[]>();
+
+  function collect(frame: FrameNode) {
+    for (const child of frame.children) {
+      if (child.type !== "FRAME" || child.removed) continue;
+      collect(child);
+      if (
+        child.children.length >= 1 &&
+        !child.name.endsWith("· Scroll content") &&
+        !["div", "section", "main"].includes(child.name.toLowerCase())
+      ) {
+        const sig = visualSignature(child);
+        if (sig) {
+          const list = groups.get(sig) ?? [];
+          list.push(child);
+          groups.set(sig, list);
+        }
+      }
+    }
+  }
+  collect(root);
+
+  let step = 0;
+  for (const list of groups.values()) {
+    if (opts.cancel?.()) throw Error("Import cancelled.");
+    if (++step % 20 === 0) {
+      await new Promise((r) => setTimeout(r, 0));
+      if (opts.cancel?.()) throw Error("Import cancelled.");
+    }
+    const active = list.filter((n) => !n.removed && n.parent);
+    if (active.length < 2) continue;
+    const [master, ...duplicates] = active;
+    const expected=visualSignature(master)
+    if(!expected||duplicates.some(n=>visualSignature(n)!==expected))continue
+    const parent = master.parent!;
+    if (parent.children.indexOf(master) < 0) continue;
+    try {
+      // Convert a copy. Keep the originals until the host confirms all replacements.
+      const sample=master.clone()
+      opts.tx?.nodes.push(sample)
+      const comp=figma.createComponentFromNode(sample);
+      opts.tx?.nodes.push(comp);
+      const staged:[FrameNode,ComponentNode|InstanceNode][]=[[master,comp]]
+      try{
+      for(const dup of duplicates) {
+       if(opts.cancel?.())throw Error("Import cancelled.")
+       const inst=comp.createInstance()
+       opts.tx?.nodes.push(inst)
+       inst.name=dup.name
+       staged.push([dup,inst])
+      }
+      for(const [src,dst] of staged){
+        const p=src.parent!
+        p.insertChild(p.children.indexOf(src),dst)
+        dst.layoutPositioning=src.layoutPositioning
+        dst.layoutSizingHorizontal=src.layoutSizingHorizontal
+        dst.layoutSizingVertical=src.layoutSizingVertical
+        if(!("layoutMode" in p)||p.layoutMode==="NONE"||src.layoutPositioning==="ABSOLUTE"){dst.x=src.x;dst.y=src.y}
+        if(visualSignature(dst)!==expected)throw Error("Appearance changed during conversion")
+      }
+      for(const [src] of staged)src.remove()
+      instancesCreated+=duplicates.length
+      componentsCreated++
+      }catch(e){
+       for(const [,dst] of staged.reverse())if(!dst.removed)dst.remove()
+       throw e
+      }
+    } catch (err) {
+      if (opts.cancel?.()) throw err;
+      warnings.add(
+        "Skipped component extraction on " +
+          master.name +
+          ": " +
+          (err instanceof Error ? err.message : String(err)),
+      );
+    }
+  }
+  return { componentsCreated, instancesCreated };
+}

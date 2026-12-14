@@ -1,0 +1,53 @@
+# Changelog
+
+All notable changes to To Figma are documented here.
+
+## [0.3.1] — 2026-12-14
+
+### Added
+- **Responsive viewport capture** in the extension picker — capture Desktop (1440×900), Tablet portrait (768×1024), Mobile (390×844), and custom sizes in one job
+- **Partial retry & cancellation** — completed viewports preserved when a later capture fails or is cancelled; explicit "Retry failed" and "Cancel" controls
+- **Shared viewport engine** — bridge URL import and picker viewport job now use the same `extension/viewport-job.ts` implementation
+- **Inline SVG vector import** — sanitized self-contained `<svg>` elements imported via `figma.createNodeFromSvg`
+- **Inspector HUD** — hover/selected/parent/scroll/multi-select overlays, breadcrumbs, layout metrics (padding/margin/gap), discovered `@media` breakpoints
+- **Design system extraction** — CSS custom properties, color/typography/effect styles, Figma variables, structural component/instance detection (opt-in)
+- **Multi-viewport bundle file** — large captures saved to `to-figma-bundle.json` and opened via plugin's "Open bundle file"
+- **Microsoft Edge support** — same extension package loads in Edge (`edge://extensions`)
+- **Distribution packages** — `To-Figma-Browser-Extension.zip`, `To-Figma-Figma-Plugin.zip`, `To-Figma-Local-Bridge.zip`, `To-Figma-Complete.zip` with SHA-256 checksums
+
+### Fixed
+- **P0 defects from Round 3 audit** (10 fixes): session-scoped retry, end-to-end cancellation, concurrent job prevention, config snapshots, current viewport resolution, independent frame reloads default false, element identity matching, capture scope semantics, clipboard transfer validation, viewport restoration
+- **Clipboard on non-HTTPS origins** — deferred window close by 150ms after `writeText` ensures OS clipboard commit
+- **`file://` relative assets** — `read-file-image` worker handler gated on `isAllowedFileSchemeAccess()` for local PNG/SVG/CSS backgrounds
+- **Closed `<details>` accordions** — skip `content-visibility: hidden` and non-summary children
+- **Desktop iframe reply correlation** — per-UI random value prevents cross-session confusion
+
+### Changed
+- **Overlay behavior** — picker overlay stays visible during multi-viewport capture (only selection outlines hidden), keeping progress and Cancel accessible
+- **Viewport defaults** — "Current viewport" selected on first use; responsive capture is opt-in by ticking sizes
+- **Element re-identification** — stable IDs, test IDs, roles, names, and structural context; hidden/missing elements reported by name
+- **Visual gate remains open** — card trial 3.64% pixel diff (driven by font substitution), dashboard 2.01% (driven by text antialiasing); 2% threshold not yet met
+
+### Removed (REAL DATA ONLY policy)
+- All demo applications, sample dashboards, demonstration media, fake-data check modules, convenience replay pages
+- Diagnostic trial plugin build, round artifact bundles, stale patch scripts, test logs
+- `artifacts/media/` GIFs and plugin screenshots
+
+## [0.3.0] — 2026-12-13
+
+### Added
+- Initial local-first website-to-Figma conversion via clipboard
+- Smart Auto Layout inference (Flexbox → native Figma stacks)
+- Native editable text, image fills, vector SVG import
+- Nested scrollable container capture with prototype overflow
+- Localhost, private network, authenticated, offline, `file://` support
+- Optional local bridge for automated URL-to-Figma capture
+- Figma plugin with clipboard import, bundle file import, design system generation
+
+## [0.2.x] — Development builds
+
+Internal development iterations. Not publicly released.
+
+---
+
+**Note**: This project follows a REAL DATA ONLY policy. All fidelity claims are based on real website captures in real browser sessions. Synthetic test fixtures exist only in the regression suite and are never presented as product evidence.

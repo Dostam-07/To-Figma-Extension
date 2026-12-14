@@ -1,0 +1,67 @@
+# Validation protocol
+
+The automated suite exercises the exact distributed extension folder and the Figma API recorder. See the [Round 3 audit](ROUND3_AUDIT.md) for actual desktop evidence. For a manual round, review and import a bundle containing desktop, tablet and mobile, edit labels and padding, inspect scroll content and export at 1×.
+
+Use this protocol to separate browser evidence, API calls, and actual Figma output. Follow [the setup guide](README.md#build-the-project) before running the tests.
+
+This repository follows the [REAL DATA ONLY policy](AGENTS.md#real-data-only-non-negotiable). Synthetic fixtures exist only inside the test suite as labeled regression inputs; they are never product evidence. Claims about real-world fidelity must come from a real website captured in a real browser session.
+
+## Run the repeatable checks
+
+1. Run `npm test`. TypeScript checks the browser and editor separately. The build produces the unpacked extension and plugin. The test suite serves the synthetic card on a random loopback port and starts headless Chromium in a temporary profile. The runner is capped at three concurrent files: with one browser per file on a twelve-core machine, the default concurrency starved a local `page.goto` and the toolbar gesture often enough to fail unrelated suites. Rerun a single file (`node --test tests/local.test.mjs`) before treating a failure as a defect.
+2. Inspect [the selection](artifacts/selection.png), [the browser reference](artifacts/reference.png), and [the tree](artifacts/tree.json). The tree lists asset lengths in place of bytes. The complete synthetic envelope is in [fixture.txt](artifacts/fixture.txt).
+3. For an optional public test, run the following in PowerShell. It makes a normal read-only request to [IANA’s Example Domains page](https://www.iana.org/help/example-domains) and runs the capture adapter and plugin recorder on the heading's parent. The test depends on network access and the site's current markup.
+
+```powershell
+$env:PUBLIC_SMOKE = "1"
+npm.cmd test
+Remove-Item Env:PUBLIC_SMOKE
+```
+
+Browser integration uses the exact dist/extension directory and invokes the toolbar action in an isolated browser profile. The production manifest is compared byte for byte with the source. Keyboard and mouse input exercise browser clipboard paths and paste in the plugin UI. The [API recorder](tests/contract.mjs) checks layer creation and failure handling. Geometry in the recorder is independent of Figma text shaping and paint.
+
+## Verify responsive capture from the extension
+
+`node --test tests/viewports.test.mjs` drives the shipping extension, not a copy: the toolbar action injects the picker, the closed overlay is reached through `chrome.scripting`, and the viewport checkboxes, the copy button and **Cancel** are real mouse clicks. It serves the localhost acceptance app and asserts that:
+
+- Desktop/Web, Tablet portrait and Mobile are visible with **Current viewport** as the default;
+- one click with three sizes selected produces a bundle whose variants measured `1440×900`, `768×1024` and `390×844`, each with its own `captureId`, requested and measured dimensions, and document height;
+- the mobile tree genuinely differs (no primary nav, its own text layers, nested scroll preserved) so a repeated desktop capture cannot pass;
+- one paste through the plugin recorder creates three native frames with the captured heights, editable text, Auto Layout and one shared design system;
+- the window returns to its original size after the job and after a cancel;
+- an element hidden at mobile is reported by name instead of substituted;
+- preferences survive closing and reopening the picker;
+- the same workflow runs in Microsoft Edge (`channel: "msedge"`).
+
+The recorder has no Figma layout engine, so this is evidence for the bundle and for the native calls, not a pixel result. Pixel and native-edit claims must come from a real desktop import of a real capture (below).
+
+## Verify the desktop import
+
+1. Record the OS, Figma version, source browser, viewport, device pixel ratio, zoom, and installed fonts. Begin with 100% zoom, DPR 1, and a new blank Design file. Capture a real page element with the shipping extension (the synthetic test fixture from `npm test` is also acceptable for a controlled rerun, and is labeled as such).
+2. Import once in each mode. Move the first result aside before the second import. Check the layer tree, image fill, accessibility-based names, warning list, and undo behavior.
+3. Before editing, click **Export comparison PNG** in the plugin. It requests [exportAsync](https://developers.figma.com/docs/plugins/api/properties/nodes-exportasync/) at 1× with absolute bounds. If host downloads fail, export the frame manually at 1× and verify the crop. Save the result to `artifacts/figma.png`.
+4. Run the comparison from the repository root.
+
+```powershell
+npm.cmd run diff -- artifacts/reference.png artifacts/figma.png artifacts/diff.png
+```
+
+5. Inspect the difference map. Dimensions must match. Pixelmatch uses threshold 0.1, includes antialiasing, and exits nonzero above 2% changed pixels. This is an initial investigation threshold, not a measured production target. The reference crops to the border box. Rounded corners can contain the browser backdrop. Check exterior shadows separately against the uncropped source. Never rescale a failed comparison to hide drift.
+6. Change a real text title to a longer one, add a text sibling to a details frame, and widen a purchase row by 80 px. Record clipping, reflow, spacing, and manual fixes. Undo and repeat with a second paste.
+
+## Score each dimension independently
+
+| Signal | Metric and investigation |
+| --- | --- |
+| Visual | Changed pixels divided by reference pixels. Check color space and alpha before changing paint rules |
+| Geometry | Max absolute delta of local x, y, width, and height. Also compare global positions to catch accumulated offsets. A uniform shift suggests border or scroll conversion |
+| Text | Exact strings and counts, matched faces, line counts, baseline offsets, clipping, and editability. Glyph-only differences often indicate font substitution |
+| Assets | Count source image occurrences, readable unique images, successful fills, and warned omissions separately. Verify cropping against the reference |
+| Layout | Correct stack axes, gap deltas, sensible frame count, resize behavior, and time to complete edits. Compare smart against fixed |
+| Completeness | Record mounted rows, distinct captured ranges, missing intervals, and restored offsets. A matching viewport alone cannot prove coverage |
+
+To investigate a discrepancy, locate the smallest affected subtree in the tree artifact, compare measured mode with smart mode, isolate one conversion rule, add a failing fixture, fix the rule, then rerun both modes. Synthetic fixture evidence stays in the test suite; real-world fidelity claims cite a real capture session.
+
+## Coverage backlog
+
+The checked-in tests cover a product card, a responsive local dashboard (`npm run local`) across `127.0.0.1`, `[::1]`, `localhost` (offline + server stopped before paste), `file://` (standalone and relative PNG/SVG/CSS-background assets), private/staging origins, authenticated cookie-gated sessions, light/dark themes, open modals/dropdowns, expanded/collapsed `<details>` accordions, `display: contents` wrappers, actual mobile CSS, nested scrolling (table and horizontal carousel), overlay classification, privacy omissions, missing and duplicate images, cancellation, invalid messages, font failures, layout fallback, sample replay, and PNG comparison. Extend with a sticky SaaS sidebar, marketing hero with gradients and custom fonts, grid product listing, social feed with recycled rows, tooltip and modal portals, SVG paths, open shadow slots, mixed-script paragraphs, and real breakpoints. Track long-task durations, peak memory, and paste failures by payload size before enabling page capture.

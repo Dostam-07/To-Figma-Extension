@@ -1,0 +1,1367 @@
+import { bounded } from "./wait";
+import { routeKey } from "../shared/identity";
+import {
+  sanitizeSourceUrl,
+  type Capture,
+  type CaptureMeta,
+  type Layer,
+} from "../shared/schema";
+import { sanitizeSvgText } from "../shared/svg";
+import { parseMediaBreakpoints } from "../shared/viewports";
+import { appearance, clear, color, px } from "./style";
+
+export function discoverBreakpoints(doc: Document = document): number[] {
+  const conditions: string[] = [];
+  function walk(rules: CSSRuleList | undefined) {
+    if (!rules) return;
+    for (const rule of Array.from(rules)) {
+      if ("conditionText" in rule && typeof rule.conditionText === "string") {
+        conditions.push(rule.conditionText);
+      } else if ("media" in rule && rule instanceof CSSMediaRule) {
+        conditions.push(rule.media.mediaText);
+      }
+      if ("cssRules" in rule) {
+        try {
+          walk((rule as CSSGroupingRule).cssRules);
+        } catch {
+          /* ignore inaccessible nested rules */
+        }
+      }
+    }
+  }
+  for (const sheet of Array.from(doc.styleSheets)) {
+    try {
+      walk(sheet.cssRules);
+    } catch {
+      /* cross-origin stylesheet without CORS */
+    }
+  }
+  return parseMediaBreakpoints(conditions);
+}
+
+function discoverCssTokens(
+  doc: Document,
+  win: Window,
+): NonNullable<CaptureMeta["cssTokens"]> {
+  const names = new Set<string>();
+  function scanRules(rules: CSSRuleList | undefined) {
+    if (!rules) return;
+    for (const rule of Array.from(rules)) {
+      if ("style" in rule && rule.style instanceof CSSStyleDeclaration) {
+        for (let i = 0; i < rule.style.length; i++) {
+          const prop = rule.style[i];
+          if (prop.startsWith("--") && names.size < 120) names.add(prop);
+        }
+      }
+      if ("cssRules" in rule) {
+        try {
+          scanRules((rule as CSSGroupingRule).cssRules);
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  }
+  for (const sheet of Array.from(doc.styleSheets)) {
+    try {
+      scanRules(sheet.cssRules);
+    } catch {
+      /* cross-origin stylesheet */
+    }
+  }
+  const rootStyle = win.getComputedStyle(doc.documentElement);
+  for (let i = 0; i < rootStyle.length; i++) {
+    const prop = rootStyle[i];
+    if (prop.startsWith("--") && names.size < 120) names.add(prop);
+  }
+  const tokens: NonNullable<CaptureMeta["cssTokens"]> = [];
+  for (const name of names) {
+    const raw = rootStyle.getPropertyValue(name).trim();
+    if (!raw || raw.length > 180) continue;
+    const isColor = /^(#|rgba?\(|hsla?\(|oklch\(|oklab\(|color\()/i.test(raw);
+    const isNumber = /^-?[\d.]+(?:px|rem|em|%)$/i.test(raw);
+    if (
+      (!isColor && !isNumber) ||
+      /token|secret|password|auth|api[-_]?key/i.test(name) ||
+      /url\s*\(|[?#].*\/|https?:/i.test(raw)
+    )
+      continue;
+    tokens.push({
+      name: name.slice(0, 120),
+      value: raw,
+      kind: isColor ? "color" : isNumber ? "number" : "other",
+    });
+  }
+  return tokens;
+}
+
+function detectTheme(doc: Document, win: Window): "light" | "dark" | "custom" {
+  const root = doc.documentElement;
+  const body = doc.body;
+  const attr =
+    root.getAttribute("data-theme") || body?.getAttribute("data-theme") || "";
+  if (
+    /dark/i.test(attr) ||
+    root.classList.contains("dark") ||
+    body?.classList.contains("dark")
+  ) {
+    return "dark";
+  }
+  if (/light/i.test(attr) || root.classList.contains("light")) {
+    return "light";
+  }
+  const bg = body ? color(win.getComputedStyle(body).backgroundColor) : clear;
+  if (bg.a > 0.2) {
+    const lum = 0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b;
+    return lum < 0.35 ? "dark" : "light";
+  }
+  return win.matchMedia?.("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
+}
+
+function makeCaptureId(): string {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
+    return crypto.randomUUID();
+  }
+  return (
+    "cap-" +
+    Date.now().toString(36) +
+    "-" +
+    Math.random().toString(36).slice(2, 10)
+  );
+}
+
+function serializeSvg(
+  el: SVGSVGElement,
+  w: number,
+  h: number,
+  s: CSSStyleDeclaration,
+  warn: (m: string) => void,
+): string | null {
+  if (el.querySelector("foreignObject")) {
+    warn("SVG foreignObject omitted; kept placeholder frame");
+    return null;
+  }
+  if (el.querySelectorAll("*").length > 250) {
+    warn("Complex SVG (> 250 shapes) omitted; kept placeholder frame");
+    return null;
+  }
+  const clone = el.cloneNode(true) as SVGSVGElement;
+  for (const bad of Array.from(clone.querySelectorAll("script"))) bad.remove();
+  const current = s.color || "rgb(0, 0, 0)";
+  const elements = [clone, ...Array.from(clone.querySelectorAll("*"))];
+  for (const node of elements) {
+    for (const attr of Array.from(node.attributes)) {
+      const name = attr.name.toLowerCase();
+      const val = attr.value.trim();
+      if (name.startsWith("on") || /^javascript:/i.test(val)) {
+        node.removeAttribute(attr.name);
+        continue;
+      }
+      if (
+        (name === "href" || name === "xlink:href") &&
+        val &&
+        !val.startsWith("#") &&
+        !/^data:image\/(?:png|jpeg|webp|gif|svg\+xml)/i.test(val)
+      ) {
+        warn("SVG external reference omitted; kept placeholder frame");
+        return null;
+      }
+      if (
+        (name === "fill" || name === "stroke" || name === "stop-color") &&
+        val.toLowerCase() === "currentcolor"
+      ) {
+        node.setAttribute(attr.name, current);
+      }
+    }
+  }
+  clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  clone.setAttribute("width", String(Math.max(1, Math.round(w * 100) / 100)));
+  clone.setAttribute("height", String(Math.max(1, Math.round(h * 100) / 100)));
+  if (!clone.getAttribute("viewBox")) {
+    const vb = el.viewBox?.baseVal;
+    clone.setAttribute(
+      "viewBox",
+      vb && vb.width > 0 && vb.height > 0
+        ? `${vb.x} ${vb.y} ${vb.width} ${vb.height}`
+        : `0 0 ${Math.max(1, w)} ${Math.max(1, h)}`,
+    );
+  }
+  if (!clone.getAttribute("fill") && s.fill && s.fill !== "none") {
+    clone.setAttribute("fill", s.fill);
+  }
+  try {
+    const out = new XMLSerializer().serializeToString(clone);
+    const checked = sanitizeSvgText(out);
+    if (!checked.ok) {
+      warn(checked.reason);
+      return null;
+    }
+    return checked.svg;
+  } catch {
+    warn("SVG serialization failed; kept placeholder frame");
+    return null;
+  }
+}
+
+const excluded =
+  "input,textarea,select,option,form [autocomplete],script,style,noscript,template,[contenteditable]:not([contenteditable=false]),[role=textbox],[data-private],[data-to-figma-overlay]";
+const blank = () => ({
+  paint: clear,
+  opacity: 1,
+  radii: [0, 0, 0, 0] as [number, number, number, number],
+  padding: [0, 0, 0, 0] as [number, number, number, number],
+  stroke: { width: 0, color: clear },
+  shadows: [],
+  clip: false,
+  floating: false,
+  grow: false,
+  flow: "free" as const,
+  children: [],
+});
+
+type ClipRect = { left: number; right: number; top: number; bottom: number };
+
+/** Clamp every layer to a rectangle, marking what it clips. Fully outside layers drop. */
+function clipToRect(
+  layers: Layer[],
+  rect: { x: number; y: number; w: number; h: number },
+) {
+  const right = rect.x + rect.w;
+  const bottom = rect.y + rect.h;
+  for (let i = layers.length - 1; i >= 0; i--) {
+    const node = layers[i];
+    if (node.box.x >= right - 0.5 || node.box.y >= bottom - 0.5) {
+      layers.splice(i, 1);
+      continue;
+    }
+    const w = Math.max(1, Math.min(node.box.w, right - node.box.x));
+    const h = Math.max(1, Math.min(node.box.h, bottom - node.box.y));
+    if (w < node.box.w - 0.01 || h < node.box.h - 0.01) {
+      node.box = { ...node.box, w, h };
+      node.clip = true;
+    }
+    if (node.children.length) clipToRect(node.children, rect);
+  }
+}
+
+function outsideClip(
+  rect: { left: number; right: number; top: number; bottom: number },
+  clip: ClipRect | undefined,
+): boolean {
+  if (!clip) return false;
+  return (
+    rect.right <= clip.left + 0.5 ||
+    rect.left >= clip.right - 0.5 ||
+    rect.bottom <= clip.top + 0.5 ||
+    rect.top >= clip.bottom - 0.5
+  );
+}
+
+function intersectClip(a: ClipRect | undefined, b: ClipRect): ClipRect {
+  if (!a) return b;
+  return {
+    left: Math.max(a.left, b.left),
+    top: Math.max(a.top, b.top),
+    right: Math.min(a.right, b.right),
+    bottom: Math.min(a.bottom, b.bottom),
+  };
+}
+
+function lines(
+  n: Text,
+  s: CSSStyleDeclaration,
+  doc: Document,
+  left: number,
+  top: number,
+  warn: (msg: string) => void,
+  clip?: ClipRect,
+): Layer[] {
+  if (
+    !n.data.trim() ||
+    s.visibility !== "visible" ||
+    s.getPropertyValue("-webkit-text-security") !== "none"
+  ) {
+    return [];
+  }
+  const range = doc.createRange();
+  range.selectNodeContents(n);
+  const bounds = range.getBoundingClientRect();
+  if (!bounds.width || !bounds.height) return [];
+  if (outsideClip(bounds, clip)) return [];
+  const size = px(s.fontSize);
+  const rects = Array.from(range.getClientRects());
+  const line =
+    px(s.lineHeight) ||
+    (rects.length > 1 ? rects[1].top - rects[0].top : 0) ||
+    size * 1.2;
+  const value = s.whiteSpace.startsWith("pre")
+    ? n.data
+    : n.data.trim().replace(/\s+/g, " ");
+  if (rects.length > 1 || s.textTransform !== "none") {
+    warn("Text wrapping or case may differ");
+  }
+  const align =
+    s.textAlign === "center"
+      ? "center"
+      : ["right", "end"].includes(s.textAlign)
+        ? "right"
+        : s.textAlign === "justify"
+          ? "justify"
+          : "left";
+  return [
+    {
+      ...blank(),
+      kind: "text",
+      name: value.slice(0, 50),
+      box: {
+        x: bounds.left - left,
+        y: bounds.top - top + (rects[0].height - line) / 2,
+        w: Math.ceil(bounds.width * 100) / 100,
+        h: Math.max(line, bounds.height - rects[0].height + line),
+      },
+      text: {
+        value,
+        size,
+        line,
+        tracking: px(s.letterSpacing),
+        family: s.fontFamily.split(",")[0].replace(/['"]/g, "").trim(),
+        weight: px(s.fontWeight),
+        italic: s.fontStyle !== "normal",
+        color: color(s.color),
+        align,
+      },
+    },
+  ];
+}
+
+export type CaptureOptions = {
+  includeScrollable?: boolean;
+  exploreScroll?: boolean;
+  /** Visible scope: only what intersects the viewport, clipped to viewport coordinates. */
+  visible?: boolean;
+  maxNodes?: number;
+  maxScrollExtent?: number;
+  maxImageDimension?: number;
+  requestId?: string;
+  suppliedFiles?: Map<string, File>;
+  sourceUrlOverride?: string;
+};
+
+export async function capture(
+  root: Element,
+  signal: AbortSignal,
+  progress: (n: number) => void,
+  requestPublicImages = false,
+  options: CaptureOptions = {},
+): Promise<Capture> {
+  return captureSelection(
+    [root],
+    signal,
+    progress,
+    requestPublicImages,
+    options,
+  );
+}
+
+export async function captureSelection(
+  roots: Element[],
+  signal: AbortSignal,
+  progress: (n: number) => void,
+  requestPublicImages = false,
+  options: CaptureOptions = {},
+): Promise<Capture> {
+  const includeScrollable =
+    !options.visible && (options.includeScrollable ?? true);
+  const exploreScroll = !options.visible && (options.exploreScroll ?? true);
+  const maxNodes = options.maxNodes ?? 2500;
+  const maxScrollExtent = options.maxScrollExtent ?? 12000;
+  const maxImageDimension = options.maxImageDimension ?? 4096;
+
+  const targets = roots.filter(
+    (el, i) =>
+      roots.findIndex((other, j) => j < i && other.contains(el)) === -1 &&
+      !roots.some((other) => other !== el && other.contains(el)),
+  );
+  if (!targets.length) throw Error("Select at least one element.");
+  for (const r of targets) {
+    if (!r.isConnected) throw Error("The selected element disappeared.");
+    if (
+      r.closest(excluded) ||
+      (r.parentElement && r.parentElement.isContentEditable)
+    ) {
+      throw Error("Choose a non-private element.");
+    }
+  }
+
+  const ownerDoc = targets[0].ownerDocument || document;
+  const ownerWin = ownerDoc.defaultView || window;
+
+  const warnings = new Set<string>();
+  const truncationReasons = new Set<string>();
+  const assets: string[] = [];
+  const indexes = new Map<string, number>();
+  let count = 0;
+  let nodesOmitted = 0;
+  let scrollClamped = false;
+  let imagesDownscaled = 0;
+  let inaccessibleFrames = 0;
+
+  function encode(
+    source: HTMLImageElement | HTMLCanvasElement | ImageBitmap,
+    w: number,
+    h: number,
+    warn?: (s: string) => void,
+  ) {
+    const scale = Math.min(1, maxImageDimension / Math.max(1, w, h));
+    const tw = Math.max(1, Math.round(w * scale));
+    const th = Math.max(1, Math.round(h * scale));
+    if (scale < 1) {
+      imagesDownscaled++;
+      const msg = `Oversized image downscaled to ${tw}×${th} (${maxImageDimension} px limit)`;
+      warn?.(msg);
+      truncationReasons.add(msg);
+    }
+    const c = ownerDoc.createElement("canvas");
+    c.width = tw;
+    c.height = th;
+    try {
+      c.getContext("2d")!.drawImage(source, 0, 0, tw, th);
+      const data = c.toDataURL("image/png").split(",")[1];
+      if (!data) throw Error();
+      if (!indexes.has(data)) indexes.set(data, assets.push(data) - 1);
+      return indexes.get(data)!;
+    } finally {
+      c.width = 0;
+      c.height = 0;
+    }
+  }
+
+  const fileImages = new Map<string, Promise<number | null>>();
+  function readFileImage(rawUrl: string) {
+    if (
+      ownerWin.location.protocol !== "file:" ||
+      typeof chrome === "undefined" ||
+      typeof chrome.runtime?.sendMessage !== "function"
+    ) {
+      return Promise.resolve(null);
+    }
+    let url: URL;
+    try {
+      url = new URL(rawUrl, ownerDoc.baseURI);
+    } catch {
+      return Promise.resolve(null);
+    }
+    if (url.protocol !== "file:") return Promise.resolve(null);
+    const pending = fileImages.get(url.href);
+    if (pending) return pending;
+    const task = (async () => {
+      try {
+        const supplied = options.suppliedFiles?.get(
+          decodeURIComponent(url.pathname.split("/").pop() || ""),
+        );
+        if (supplied) {
+          const src = URL.createObjectURL(supplied);
+          try {
+            const img = new ownerWin.Image();
+            img.src = src;
+            await bounded(img.decode(), signal);
+            warnings.add(
+              "Used manually supplied local artwork matched by filename. Check each image.",
+            );
+            return encode(img, img.naturalWidth, img.naturalHeight);
+          } finally {
+            URL.revokeObjectURL(src);
+          }
+        }
+        const reply = (await chrome.runtime.sendMessage({
+          type: "read-file-image",
+          url: url.href,
+        })) as { dataUrl?: string } | null;
+        if (!reply?.dataUrl?.startsWith("data:image/")) return null;
+        const local = new ownerWin.Image();
+        local.src = reply.dataUrl;
+        await bounded(local.decode(), signal);
+        if (!local.naturalWidth || !local.naturalHeight) return null;
+        return encode(local, local.naturalWidth, local.naturalHeight);
+      } catch {
+        return null;
+      }
+    })();
+    fileImages.set(url.href, task);
+    return task;
+  }
+
+  const retries = new Map<string, number>();
+  async function image(img: HTMLImageElement, warn: (s: string) => void) {
+    try {
+      if (!img.complete || !img.naturalWidth) throw Error();
+      return encode(img, img.naturalWidth, img.naturalHeight, warn);
+    } catch {
+      if (
+        ownerWin.location.protocol === "file:" &&
+        img.complete &&
+        img.naturalWidth &&
+        img.currentSrc
+      ) {
+        const id = await readFileImage(img.currentSrc);
+        signal.throwIfAborted();
+        if (id !== null) return id;
+      }
+      if (
+        requestPublicImages &&
+        img.complete &&
+        img.naturalWidth &&
+        img.currentSrc
+      ) {
+        try {
+          const url = new URL(img.currentSrc);
+          if (
+            url.protocol !== "https:" ||
+            url.origin === ownerWin.location.origin ||
+            url.username ||
+            url.password ||
+            url.search
+          ) {
+            throw Error();
+          }
+          if (retries.has(url.href)) return retries.get(url.href)!;
+          const result = await ownerWin.fetch(url, {
+            signal,
+            mode: "cors",
+            credentials: "omit",
+            referrerPolicy: "no-referrer",
+            redirect: "error",
+          });
+          if (
+            !result.ok ||
+            !/^image\/(png|jpeg|webp|avif|gif)\b/i.test(
+              result.headers.get("content-type") || "",
+            )
+          ) {
+            throw Error();
+          }
+          const bitmap = await createImageBitmap(await result.blob());
+          try {
+            const id = encode(bitmap, bitmap.width, bitmap.height, warn);
+            retries.set(url.href, id);
+            return id;
+          } finally {
+            bitmap.close();
+          }
+        } catch {
+          signal.throwIfAborted();
+        }
+      }
+      warn("Unreadable or unloaded image. Empty rectangle retained");
+      return null;
+    }
+  }
+
+  const backgrounds = new Map<string, number>();
+  async function background(
+    s: CSSStyleDeclaration,
+    hasLinearGradient: boolean,
+    warn: (s: string) => void,
+  ): Promise<Layer["background"]> {
+    const value = s.backgroundImage;
+    if (value === "none") return;
+    if (hasLinearGradient) return;
+    const match = /^url\("([^"]+)"\)$/.exec(value);
+    if (!match) {
+      warn("Multiple backgrounds or gradient omitted");
+      return;
+    }
+    try {
+      const url = new URL(match[1], ownerDoc.baseURI);
+      const fit = s.backgroundSize === "contain" ? "contain" : "cover";
+      if (
+        !["cover", "contain"].includes(s.backgroundSize) ||
+        s.backgroundPosition !== "50% 50%" ||
+        s.backgroundRepeat !== "no-repeat"
+      ) {
+        warn("Background approximated as a centered " + fit + " fill");
+      }
+      let id = backgrounds.get(url.href);
+      if (id === undefined) {
+        const existing = Array.from(ownerDoc.images).find(
+          (i) =>
+            i.currentSrc === url.href &&
+            i.complete &&
+            i.naturalWidth &&
+            !i.closest(excluded),
+        );
+        if (existing) id = (await image(existing, warn)) ?? undefined;
+        else if (url.protocol === "data:" || url.protocol === "blob:") {
+          const local = new ownerWin.Image();
+          local.src = url.href;
+          await bounded(local.decode(), signal);
+          id = encode(local, local.naturalWidth, local.naturalHeight, warn);
+        } else if (
+          url.origin === ownerWin.location.origin &&
+          /^https?:$/.test(url.protocol) &&
+          !url.username &&
+          !url.password
+        ) {
+          const r = await ownerWin.fetch(url, {
+            signal,
+            mode: "same-origin",
+            cache: "only-if-cached",
+            redirect: "error",
+            referrerPolicy: "no-referrer",
+          });
+          if (!r.ok) throw Error();
+          const blob = await r.blob();
+          if (!blob.type.startsWith("image/")) throw Error();
+          const objectUrl = URL.createObjectURL(blob);
+          try {
+            const local = new ownerWin.Image();
+            local.src = objectUrl;
+            await bounded(local.decode(), signal);
+            id = encode(local, local.naturalWidth, local.naturalHeight, warn);
+          } finally {
+            URL.revokeObjectURL(objectUrl);
+          }
+        } else if (
+          ownerWin.location.protocol === "file:" &&
+          url.protocol === "file:"
+        ) {
+          id = (await readFileImage(url.href)) ?? undefined;
+          signal.throwIfAborted();
+        }
+        if (id === undefined) throw Error();
+        backgrounds.set(url.href, id);
+      }
+      if (isSvg(url.href)) warn("SVG background embedded as image pixels");
+      return { asset: id, fit };
+    } catch {
+      signal.throwIfAborted();
+      warn("Background unavailable from loaded images or local cache");
+    }
+  }
+
+  function isSvg(src: string) {
+    return /^(data:image\/svg\+xml)|\.svg(?:[?#]|$)/i.test(src);
+  }
+  function labelFor(el: Element) {
+    return (
+      el.getAttribute("aria-label") ||
+      el.getAttribute("role") ||
+      el.localName
+    ).slice(0, 80);
+  }
+  function warnFor(el: Element) {
+    const label = labelFor(el);
+    return (m: string) => warnings.add(label + " · " + m);
+  }
+
+  async function revealLazyInScroller(el: Element) {
+    const lazyImgs = Array.from(el.querySelectorAll("img")).filter(
+      (img) =>
+        !img.complete || img.naturalWidth === 0 || img.loading === "lazy",
+    );
+    if (!lazyImgs.length) return;
+    const savedX = el.scrollLeft;
+    const savedY = el.scrollTop;
+    const maxW = Math.min(el.scrollWidth, maxScrollExtent);
+    const maxH = Math.min(el.scrollHeight, maxScrollExtent);
+    const stepY = Math.max(1, el.clientHeight || 400);
+    const stepX = Math.max(1, el.clientWidth || 400);
+    const started = performance.now();
+    let steps = 0;
+    try {
+      scan: for (let y = 0; y < maxH; y += stepY) {
+        for (let x = 0; x < maxW; x += stepX) {
+          signal.throwIfAborted();
+          if (++steps > 80 || performance.now() - started > 3500) {
+            scrollClamped = true;
+            truncationReasons.add(
+              "Lazy scroll budget reached. Capture remaining content separately.",
+            );
+            warnings.add("Lazy scroll budget reached.");
+            break scan;
+          }
+          el.scrollTo({ left: x, top: y, behavior: "instant" });
+          await bounded(new Promise((r) => setTimeout(r, 40)), signal);
+        }
+      }
+      await bounded(
+        Promise.all(lazyImgs.map((img) => img.decode().catch(() => {}))),
+        signal,
+      ).catch(() => {
+        signal.throwIfAborted();
+        warnings.add("Some lazy images did not decode.");
+      });
+    } finally {
+      el.scrollTo({ left: savedX, top: savedY, behavior: "instant" });
+    }
+  }
+
+  async function visit(
+    el: Element,
+    left: number,
+    top: number,
+    isRoot = false,
+    inScroll = false,
+    clip?: ClipRect,
+    parentDoc: Document = ownerDoc,
+    parentWin: Window = ownerWin,
+  ): Promise<Layer[]> {
+    if (count >= maxNodes) {
+      nodesOmitted++;
+      const msg = `Node limit (${maxNodes}) reached; remaining subtree omitted`;
+      warnings.add(msg);
+      truncationReasons.add(msg);
+      return [];
+    }
+    if (++count % 100 === 0) {
+      progress(count);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    signal.throwIfAborted();
+    if (el.matches(excluded)) {
+      if (
+        !el.matches("script,style,noscript,template,[data-to-figma-overlay]")
+      ) {
+        warnings.add("Private or editable field omitted");
+      }
+      return [];
+    }
+    const s = parentWin.getComputedStyle(el);
+    if (
+      s.display === "none" ||
+      s.visibility !== "visible" ||
+      +s.opacity === 0 ||
+      s.contentVisibility === "hidden"
+    ) {
+      return [];
+    }
+    if (
+      el.localName !== "summary" &&
+      el.parentElement?.localName === "details" &&
+      !el.parentElement.hasAttribute("open")
+    ) {
+      return [];
+    }
+    if (s.display === "contents") {
+      const children: Layer[] = [];
+      for (const child of el.childNodes) {
+        if (child.nodeType === 3) {
+          children.push(
+            ...lines(child as Text, s, parentDoc, left, top, warnFor(el), clip),
+          );
+        } else if (child.nodeType === 1) {
+          children.push(
+            ...(await visit(
+              child as Element,
+              left,
+              top,
+              false,
+              inScroll,
+              clip,
+              parentDoc,
+              parentWin,
+            )),
+          );
+        }
+      }
+      return children;
+    }
+    const b = el.getBoundingClientRect();
+    if (!b.width || !b.height) {
+      const collapsedDetails =
+        el.parentElement?.localName === "details" &&
+        !el.parentElement.hasAttribute("open");
+      if (el.childElementCount && !collapsedDetails) {
+        warnings.add("Zero-size wrapper and descendants omitted");
+      }
+      return [];
+    }
+    if (!isRoot && outsideClip(b, clip)) {
+      nodesOmitted++;
+      return [];
+    }
+    const name = labelFor(el);
+    const warn = (m: string) => warnings.add(name + " · " + m);
+    const sizing = (axis: "width" | "height") => {
+      try {
+        const declared = String(el.computedStyleMap?.().get(axis));
+        return /^(auto|fit-content|max-content|min-content)$/.test(declared)
+          ? ("auto" as const)
+          : declared.includes("%")
+            ? ("relative" as const)
+            : ("fixed" as const);
+      } catch {
+        return "fixed" as const;
+      }
+    };
+    const role = el.matches("a,button,[role=button]")
+      ? ("action" as const)
+      : el.matches("h1,h2,h3,h4,h5,h6")
+        ? ("heading" as const)
+        : el.matches("p")
+          ? ("paragraph" as const)
+          : undefined;
+    const appeared = appearance(s, warn);
+    const base = {
+      widthPolicy: sizing("width"),
+      heightPolicy: sizing("height"),
+      role,
+      ...appeared,
+      name,
+      box: { x: b.left - left, y: b.top - top, w: b.width, h: b.height },
+    };
+    // Read style and geometry before waiting for asset decoding.
+    const backdrop = await background(s, !!appeared.gradient, warn);
+    if (el instanceof HTMLCanvasElement || el.localName === "canvas") {
+      let asset: number | null = null;
+      try {
+        const c = el as HTMLCanvasElement;
+        asset = encode(c, c.width, c.height, warn);
+      } catch {
+        warn("Unreadable canvas. Empty rectangle retained");
+      }
+      warn("Canvas captured as a local image layer");
+      return [
+        {
+          ...base,
+          kind: "image",
+          flow: "free",
+          fit: "cover",
+          asset,
+          children: [],
+        },
+      ];
+    }
+    if (el instanceof HTMLImageElement || el.localName === "img") {
+      const imgEl = el as HTMLImageElement;
+      if (isSvg(imgEl.currentSrc)) {
+        warn("SVG image embedded as pixels in a native fill");
+      }
+      if (
+        (!["cover", "contain"].includes(s.objectFit) &&
+          !(
+            s.objectFit === "fill" &&
+            Math.abs(
+              (b.width * imgEl.naturalHeight) /
+                Math.max(1, imgEl.naturalWidth) -
+                b.height,
+            ) < 1
+          )) ||
+        s.objectPosition !== "50% 50%"
+      ) {
+        warn("Image fit approximated");
+      }
+      return [
+        {
+          ...base,
+          kind: "image",
+          flow: "free",
+          asset: await image(imgEl, warn),
+          fit: s.objectFit === "contain" ? "contain" : "cover",
+          children: [],
+        },
+      ];
+    }
+    if (
+      el instanceof SVGSVGElement ||
+      (el.namespaceURI === "http://www.w3.org/2000/svg" &&
+        el.localName === "svg")
+    ) {
+      const svg = serializeSvg(el as SVGSVGElement, b.width, b.height, s, warn);
+      if (svg) {
+        return [
+          {
+            ...base,
+            kind: "svg",
+            flow: "free",
+            svg,
+            children: [],
+          },
+        ];
+      }
+      return [
+        {
+          ...base,
+          background: backdrop,
+          kind: "frame",
+          flow: "free",
+          children: [],
+        },
+      ];
+    }
+
+    const flex = s.display.includes("flex");
+    const flow = flex
+      ? (s.flexWrap === "nowrap" || el.childElementCount <= 1) &&
+        !s.flexDirection.includes("reverse")
+        ? s.flexDirection === "column"
+          ? "column"
+          : "row"
+        : "free"
+      : "infer";
+    const alignment = (value: string) =>
+      value === "center"
+        ? ("center" as const)
+        : value.endsWith("end")
+          ? ("end" as const)
+          : ("start" as const);
+    const node: Layer = {
+      ...base,
+      background: backdrop,
+      kind: "frame",
+      flow,
+      children: [],
+    };
+    if (flex) {
+      node.justify =
+        s.justifyContent === "space-between"
+          ? "between"
+          : alignment(s.justifyContent);
+      node.align = alignment(s.alignItems);
+    }
+
+    if (el.matches("video,object,embed")) {
+      warn("Embedded media host omitted");
+      return [node];
+    }
+
+    if (el.localName === "iframe") {
+      try {
+        const frame = el as HTMLIFrameElement;
+        const subDoc = frame.contentDocument;
+        const subWin = frame.contentWindow;
+        if (subDoc?.body && subWin) {
+          const padL = base.padding[3];
+          const padT = base.padding[0];
+          const bodyRect = subDoc.body.getBoundingClientRect();
+          const subKids = await visit(
+            subDoc.body,
+            bodyRect.left - padL,
+            bodyRect.top - padT,
+            false,
+            inScroll,
+            undefined,
+            subDoc,
+            subWin,
+          );
+          node.children.push(...subKids);
+          return [node];
+        }
+      } catch {
+        /* cross-origin frame blocked */
+      }
+      inaccessibleFrames++;
+      warn("Cross-origin or inaccessible iframe omitted");
+      return [node];
+    }
+
+    for (const pseudo of ["::before", "::after"]) {
+      if (
+        !["none", "normal"].includes(
+          parentWin.getComputedStyle(el, pseudo).content,
+        )
+      ) {
+        warn(pseudo + " omitted");
+      }
+    }
+
+    const scrollingEl =
+      el === parentDoc.body || el === parentDoc.documentElement
+        ? parentDoc.scrollingElement || el
+        : el;
+    const isDocRoot = scrollingEl !== el;
+    const viewW = isDocRoot ? parentWin.innerWidth : el.clientWidth;
+    const viewH = isDocRoot ? parentWin.innerHeight : el.clientHeight;
+    const rawScrollW = scrollingEl.scrollWidth;
+    const rawScrollH = scrollingEl.scrollHeight;
+    const horizontal =
+      rawScrollW > viewW + 1 &&
+      (isDocRoot ? s.overflowX !== "hidden" : /auto|scroll/.test(s.overflowX));
+    const vertical =
+      rawScrollH > viewH + 1 &&
+      (isDocRoot ? s.overflowY !== "hidden" : /auto|scroll/.test(s.overflowY));
+
+    let nextClip = clip;
+    if (includeScrollable && (horizontal || vertical)) {
+      if (exploreScroll) {
+        await revealLazyInScroller(scrollingEl);
+      }
+      const sw = Math.min(rawScrollW, maxScrollExtent);
+      const sh = Math.min(rawScrollH, maxScrollExtent);
+      if (sw < rawScrollW || sh < rawScrollH) {
+        scrollClamped = true;
+        const msg = `Scrollable extent clamped at ${maxScrollExtent} px`;
+        warn(msg);
+        truncationReasons.add(msg);
+      }
+      if (!isDocRoot) {
+        node.scroll = {
+          horizontal,
+          vertical,
+          width: sw,
+          height: sh,
+          x: scrollingEl.scrollLeft,
+          y: scrollingEl.scrollTop,
+        };
+        warn("Mounted content only. Initial scroll resets to origin");
+      }
+    } else if (
+      !includeScrollable &&
+      (horizontal || vertical || s.overflow === "hidden")
+    ) {
+      node.clip = true;
+      nextClip = intersectClip(clip, {
+        left: b.left,
+        top: b.top,
+        right: b.right,
+        bottom: b.bottom,
+      });
+      if (horizontal || vertical) {
+        warn("Offscreen scrollable content excluded by option");
+        truncationReasons.add(
+          "Offscreen scrollable content excluded by includeScrollable=false",
+        );
+      }
+    }
+
+    const x = b.left - (node.scroll?.x ?? 0);
+    const y = b.top - (node.scroll?.y ?? 0);
+    const closedDetails =
+      el.localName === "details" && !el.hasAttribute("open");
+
+    const rawChildNodes: Node[] = el.shadowRoot
+      ? Array.from(el.shadowRoot.childNodes)
+      : Array.from(el.childNodes);
+    const flatNodes: Node[] = [];
+    for (const child of rawChildNodes) {
+      if (child.nodeType === 1 && (child as Element).localName === "slot") {
+        const assigned = (child as HTMLSlotElement).assignedNodes({
+          flatten: true,
+        });
+        flatNodes.push(
+          ...(assigned.length ? assigned : Array.from(child.childNodes)),
+        );
+      } else {
+        flatNodes.push(child);
+      }
+    }
+
+    for (const child of flatNodes) {
+      if (
+        closedDetails &&
+        (child.nodeType !== 1 || (child as Element).localName !== "summary")
+      ) {
+        continue;
+      }
+      if (child.nodeType === 3) {
+        node.children.push(
+          ...lines(child as Text, s, parentDoc, x, y, warn, nextClip),
+        );
+      } else if (child.nodeType === 1) {
+        node.children.push(
+          ...(await visit(
+            child as Element,
+            x,
+            y,
+            false,
+            !!node.scroll || inScroll,
+            nextClip,
+            parentDoc,
+            parentWin,
+          )),
+        );
+      }
+    }
+
+    // Order floating siblings deterministically by CSS z-index where specified.
+    if (node.children.some((c) => c.floating && c.zIndex)) {
+      const flowKids = node.children.filter((c) => !c.floating);
+      const floatKids = node.children
+        .filter((c) => c.floating)
+        .sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
+      node.children = [...flowKids, ...floatKids];
+    }
+
+    if (
+      node.kind === "frame" &&
+      name === "div" &&
+      node.children.some((c) => c.role === "action")
+    ) {
+      node.name = "Actions";
+    }
+    if (
+      node.kind === "frame" &&
+      name === "div" &&
+      node.children.some((c) => c.role === "heading")
+    ) {
+      node.name = "Card content";
+    }
+    if (
+      name === "div" &&
+      node.children.some((c) => c.name === "Card content")
+    ) {
+      node.name = "Product card";
+    }
+
+    const only = node.children[0];
+    if (
+      node.children.length === 1 &&
+      only.kind === "text" &&
+      role !== "action" &&
+      !node.paint.a &&
+      !node.gradient &&
+      !node.background &&
+      !node.stroke.width &&
+      !node.shadows.length &&
+      !node.clip &&
+      !node.padding.some(Boolean) &&
+      Math.abs(only.box.h - b.height) < 1 &&
+      Math.abs(only.box.y) < 1
+    ) {
+      return [
+        {
+          ...only,
+          role: role ?? "label",
+          widthPolicy: base.widthPolicy,
+          heightPolicy: base.heightPolicy,
+          box: node.box,
+          opacity: node.opacity,
+          grow: node.grow,
+          floating: node.floating,
+        },
+      ];
+    }
+    if (
+      !isRoot &&
+      !inScroll &&
+      node.children.length === 1 &&
+      only.kind !== "text" &&
+      !only.floating &&
+      node.name === "div" &&
+      !node.paint.a &&
+      !node.gradient &&
+      !node.background &&
+      !node.stroke.width &&
+      !node.shadows.length &&
+      !node.clip &&
+      !node.scroll &&
+      !node.radii.some(Boolean) &&
+      !node.padding.some(Boolean) &&
+      node.opacity === 1
+    ) {
+      return [
+        {
+          ...only,
+          box: {
+            ...only.box,
+            x: only.box.x + node.box.x,
+            y: only.box.y + node.box.y,
+          },
+          grow: only.grow || node.grow,
+          floating: node.floating,
+        },
+      ];
+    }
+    return [node];
+  }
+
+  const breakpoints = discoverBreakpoints(ownerDoc);
+  const cssTokens = discoverCssTokens(ownerDoc, ownerWin);
+  const initialUrl = ownerWin.location.href;
+  const key = /^(https?|file):/.test(initialUrl)
+    ? await routeKey(initialUrl)
+    : undefined;
+  const viewport = {
+    width: ownerWin.innerWidth,
+    height: ownerWin.innerHeight,
+  };
+  const sourceUrl = sanitizeSourceUrl(
+    options.sourceUrlOverride ?? ownerWin.location.href,
+  );
+  const theme = detectTheme(ownerDoc, ownerWin);
+  const capturedAt = new Date().toISOString();
+  const captureId = makeCaptureId();
+
+  const buildMeta = (
+    scope: "selection" | "multi" | "full" | "visible",
+    mode: "quick" | "multi" | "full",
+    selectionCount: number,
+  ): CaptureMeta => {
+    const truncated =
+      nodesOmitted > 0 ||
+      scrollClamped ||
+      imagesDownscaled > 0 ||
+      inaccessibleFrames > 0;
+    if (ownerWin.location.href !== initialUrl)
+      throw Error("Page changed during capture");
+    return {
+      captureId,
+      routeKey: key,
+      devicePixelRatio: ownerWin.devicePixelRatio,
+      captureType: "live-tab",
+      ...(options.requestId ? { requestId: options.requestId } : {}),
+      ...(sourceUrl ? { sourceUrl } : {}),
+      viewport,
+      capturedAt,
+      scope,
+      options: {
+        includeScrollable,
+        maxNodes,
+        maxScrollExtent,
+        maxImageDimension,
+      },
+      theme,
+      status: truncated ? "truncated" : "complete",
+      ...(truncated
+        ? {
+            truncation: {
+              ...(nodesOmitted ? { nodesOmitted } : {}),
+              ...(scrollClamped ? { scrollClamped } : {}),
+              ...(imagesDownscaled ? { imagesDownscaled } : {}),
+              ...(inaccessibleFrames ? { inaccessibleFrames } : {}),
+              ...(truncationReasons.size
+                ? { reasons: [...truncationReasons].slice(0, 16) }
+                : {}),
+            },
+          }
+        : {}),
+      breakpoints,
+      selectionCount,
+      mode,
+      ...(cssTokens.length ? { cssTokens } : {}),
+    };
+  };
+
+  if (targets.length === 1) {
+    const [root] = targets;
+    const b = root.getBoundingClientRect();
+    const viewportClip = options.visible
+      ? {
+          left: 0,
+          top: 0,
+          right: ownerWin.innerWidth,
+          bottom: ownerWin.innerHeight,
+        }
+      : undefined;
+    const layers = await visit(
+      root,
+      b.left,
+      b.top,
+      true,
+      false,
+      viewportClip,
+      ownerDoc,
+      ownerWin,
+    );
+    signal.throwIfAborted();
+    if (layers.length !== 1 || !root.isConnected) {
+      throw Error("Select a visible, stable element.");
+    }
+    const [layer] = layers;
+    layer.box.x = layer.box.y = 0;
+    const isFull = root === ownerDoc.body || root === ownerDoc.documentElement;
+    if (viewportClip) {
+      // Visible scope: the frame is the viewport, and anything extending past it
+      // is clamped and clipped instead of being captured offscreen.
+      /* Preserve native geometry under a viewport clipping frame. */
+      const content = layer;
+      content.box.x = b.left;
+      content.box.y = b.top;
+      const visibleRoot: Layer = {
+        ...blank(),
+        kind: "frame",
+        name: "Visible viewport",
+        box: { x: 0, y: 0, w: ownerWin.innerWidth, h: ownerWin.innerHeight },
+        clip: true,
+        children: [content],
+      };
+      return {
+        version: 1,
+        root: visibleRoot,
+        assets,
+        warnings: [...warnings, "Visible viewport only"],
+        meta: buildMeta("visible", "full", 1),
+      };
+    }
+    return {
+      version: 1,
+      root: layer,
+      assets,
+      warnings: [...warnings],
+      meta: buildMeta(
+        isFull ? "full" : "selection",
+        isFull ? "full" : "quick",
+        1,
+      ),
+    };
+  }
+
+  const rects = targets.map((r) => r.getBoundingClientRect());
+  const minX = Math.min(...rects.map((r) => r.left));
+  const minY = Math.min(...rects.map((r) => r.top));
+  const maxX = Math.max(...rects.map((r) => r.right));
+  const maxY = Math.max(...rects.map((r) => r.bottom));
+  const items: Layer[] = [];
+  const multiClip = options.visible
+    ? {
+        left: 0,
+        top: 0,
+        right: ownerWin.innerWidth,
+        bottom: ownerWin.innerHeight,
+      }
+    : undefined;
+  for (const r of targets) {
+    items.push(
+      ...(await visit(
+        r,
+        minX,
+        minY,
+        true,
+        false,
+        multiClip,
+        ownerDoc,
+        ownerWin,
+      )),
+    );
+    signal.throwIfAborted();
+  }
+  if (!items.length) throw Error("Select visible, stable elements.");
+  const visible = options.visible
+    ? Math.max(1, Math.min(maxY - minY, ownerWin.innerHeight))
+    : Math.max(1, maxY - minY);
+  if (options.visible) {
+    clipToRect(items, {
+      x: multiClip!.left - minX,
+      y: multiClip!.top - minY,
+      w: ownerWin.innerWidth,
+      h: ownerWin.innerHeight,
+    });
+    warnings.add(
+      "Visible viewport only. Content outside the current viewport is clipped",
+    );
+  }
+  return {
+    version: 1,
+    root: {
+      ...blank(),
+      kind: "frame",
+      name: `Selection (${items.length})`,
+      box: {
+        x: 0,
+        y: 0,
+        w: Math.max(1, maxX - minX),
+        h: visible,
+      },
+      ...(options.visible ? { clip: true } : {}),
+      children: items,
+    },
+    assets,
+    warnings: [...warnings],
+    meta: buildMeta("multi", "multi", targets.length),
+  };
+}

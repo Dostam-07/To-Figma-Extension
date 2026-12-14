@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { inflateRawSync } from "node:zlib";
+
+const { version } = JSON.parse(await readFile("package.json", "utf8"));
+const info = JSON.parse(await readFile("dist/build-info.json", "utf8"));
+assert.equal(info.version, version);
+const manifest = await readFile("dist/extension/manifest.json", "utf8");
+assert.equal(manifest, await readFile("extension/manifest.json", "utf8"));
+assert.equal(JSON.parse(manifest).version, version);
+const folders = new Map([
+  ["To-Figma-Browser-Extension.zip", "extension/"],
+  ["To-Figma-Figma-Plugin.zip", "plugin/"],
+  ["To-Figma-Local-Bridge.zip", "bridge/"],
+  ["To-Figma-Complete.zip", ""],
+]);
+const standalone = new Set();
+const sums = (await readFile("dist/SHA256SUMS.txt", "utf8"))
+  .trim()
+  .split(/\r?\n/);
+assert.equal(sums.length, folders.size);
+for (const line of sums) {
+  const [hash, name] = line.split(/\s+/);
+  assert.ok(folders.has(name), "Unexpected archive name");
+  const folder = folders.get(name);
+  folders.delete(name);
+  const archive = await readFile("dist/" + name);
+  assert.equal(createHash("sha256").update(archive).digest("hex"), hash, name);
+  let offset = 0;
+  const entries = new Set();
+  while (archive.readUInt32LE(offset) === 0x04034b50) {
+    const size = archive.readUInt32LE(offset + 18);
+    const nameSize = archive.readUInt16LE(offset + 26);
+    const extra = archive.readUInt16LE(offset + 28);
+    const member = archive.toString(
+      "utf8",
+      offset + 30,
+      offset + 30 + nameSize,
+    );
+    assert.match(member, /^[\w./ -]+$/);
+    assert.ok(
+      !member.startsWith("/") &&
+        !member.includes("..") &&
+        !member.includes("node_modules"),
+    );
+    const file = folder + member;
+    assert.ok(!entries.has(file));
+    entries.add(file);
+    const start = offset + 30 + nameSize + extra;
+    const actual = inflateRawSync(archive.subarray(start, start + size));
+    assert.deepEqual(
+      actual,
+      await readFile(file === "INSTALL.md" ? file : "dist/" + file),
+      file,
+    );
+    offset = start + size;
+    if (folder) standalone.add(file);
+  }
+  if (!folder)
+    assert.deepEqual(entries, new Set([...standalone, "INSTALL.md"]));
+  else {
+    assert.ok(
+      entries.has(
+        folder + (folder === "bridge/" ? "bridge.mjs" : "manifest.json"),
+      ),
+    );
+  }
+  console.log(name, entries.size, "verified entries");
+}

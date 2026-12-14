@@ -1,0 +1,1409 @@
+<!doctype html>
+<meta charset="utf-8" />
+<style>
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-subtle: #f1f5f9;
+    --ink: #0f172a;
+    --ink-muted: #475569;
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+    --accent: #4f46e5;
+    --accent-hover: #4338ca;
+    --accent-soft: #eef2ff;
+    --accent-ink: #3730a3;
+    --ok: #166534;
+    --ok-bg: #dcfce7;
+    --ok-border: #bbf7d0;
+    --warn: #92400e;
+    --warn-bg: #fef3c7;
+    --warn-border: #fde68a;
+    --err: #991b1b;
+    --err-bg: #fee2e2;
+    --err-border: #fecaca;
+    --radius-sm: 6px;
+    --radius-md: 8px;
+    --radius-lg: 10px;
+    --dur: 150ms;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-subtle: #0f172a;
+      --ink: #f8fafc;
+      --ink-muted: #94a3b8;
+      --border: #334155;
+      --border-strong: #475569;
+      --accent: #6366f1;
+      --accent-hover: #818cf8;
+      --accent-soft: #1e1b4b;
+      --accent-ink: #c7d2fe;
+      --ok: #86efac;
+      --ok-bg: #052e16;
+      --ok-border: #166534;
+      --warn: #fcd34d;
+      --warn-bg: #451a03;
+      --warn-border: #92400e;
+      --err: #fca5a5;
+      --err-bg: #450a0a;
+      --err-border: #991b1b;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+  * {
+    box-sizing: border-box;
+  }
+  [hidden] {
+    display: none !important;
+  }
+  body {
+    font:
+      12.5px/1.5 Inter,
+      system-ui,
+      -apple-system,
+      sans-serif;
+    color: var(--ink);
+    margin: 0;
+    padding: 14px;
+    background: var(--bg);
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .brand svg {
+    color: var(--accent);
+    flex: none;
+  }
+  b {
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .seg {
+    display: inline-flex;
+    padding: 2px;
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    gap: 2px;
+  }
+  .seg button {
+    border: 0;
+    background: transparent;
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: 500;
+    border-radius: var(--radius-sm);
+    color: var(--ink-muted);
+  }
+  .status-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 4px 8px;
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--ink-muted);
+    border: 1px solid var(--border);
+  }
+  .badge.wait {
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    border-color: var(--accent);
+  }
+  .badge.busy,
+  .badge.warn {
+    background: var(--warn-bg);
+    color: var(--warn);
+    border-color: var(--warn-border);
+  }
+  .badge.ok {
+    background: var(--ok-bg);
+    color: var(--ok);
+    border-color: var(--ok-border);
+  }
+  .badge.err {
+    background: var(--err-bg);
+    color: var(--err);
+    border-color: var(--err-border);
+  }
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    padding: 3px;
+    border-radius: var(--radius-lg);
+    margin-bottom: 10px;
+  }
+  .tabs button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    border: 0;
+    background: transparent;
+    padding: 6px 4px;
+    border-radius: var(--radius-md);
+    font-weight: 500;
+    font-size: 11px;
+    color: var(--ink-muted);
+    transition: background var(--dur) ease, color var(--dur) ease;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 10px;
+    margin-bottom: 10px;
+  }
+  .panel {
+    display: none;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .panel.active {
+    display: flex;
+  }
+  input[type="url"],
+  input[type="password"],input[type="text"],
+  input[type="number"],
+  button {
+    font: inherit;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    padding: 6px 9px;
+    color: var(--ink);
+    transition: border-color var(--dur) ease, background var(--dur) ease, transform var(--dur) ease;
+  }
+  input[type="url"],
+  input[type="password"],input[type="text"] {
+    width: 100%;
+    background: var(--bg);
+  }
+  input[type="url"]:focus-visible,
+  input[type="text"]:focus-visible,
+  input[type="number"]:focus-visible,
+  button:focus-visible,
+  textarea:focus-visible,
+  input[type="checkbox"]:focus-visible,
+  summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .group-label {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--ink-muted);
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .checks {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 8px;
+    font-size: 12px;
+  }
+  .checks,
+  .custom-dims {
+    font-variant-numeric: tabular-nums;
+  }
+  label.chk {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    padding: 2px 0;
+  }
+  label.chk input {
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .custom-dims {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .custom-dims input[type="number"] {
+    width: 68px;
+    padding: 4px 6px;
+    background: var(--bg);
+  }
+  .actions {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  button {
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+  }
+  button:hover:not(:disabled) {
+    background: var(--surface-subtle);
+    border-color: var(--border-strong);
+  }
+  .seg button:hover:not(:disabled),
+  .tabs button:hover:not(:disabled) {
+    background: transparent;
+    color: var(--ink);
+  }
+  .seg button[aria-checked="true"],
+  .seg button[aria-checked="true"]:hover,
+  .tabs button[aria-selected="true"],
+  .tabs button[aria-selected="true"]:hover {
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  }
+  button:active:not(:disabled) {
+    transform: translateY(0.5px);
+  }
+  button:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+  }
+  button.primary {
+    background: var(--accent);
+    color: #ffffff;
+    border-color: var(--accent);
+    font-weight: 600;
+  }
+  button.primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+  }
+  .guide {
+    background: var(--accent-soft);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 8px 10px;
+    font-size: 11.5px;
+    color: var(--ink);
+  }
+  .guide.warn {
+    background: var(--warn-bg);
+    border-color: var(--warn-border);
+    color: var(--warn);
+  }
+  .guide strong {
+    display: block;
+    margin-bottom: 3px;
+  }
+  .bridge-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  textarea {
+    font: inherit;
+    resize: none;
+    text-align: center;
+    padding: 13px 8px;
+    width: 100%;
+    border: 1.5px dashed var(--accent);
+    border-radius: var(--radius-lg);
+    background: var(--accent-soft);
+    color: var(--ink);
+  }
+  .drop {
+    border: 1.5px dashed var(--border-strong);
+    border-radius: var(--radius-lg);
+    padding: 14px 10px;
+    text-align: center;
+    background: var(--bg);
+    font-size: 12px;
+    color: var(--ink-muted);
+    transition: border-color var(--dur) ease, background var(--dur) ease;
+  }
+  .drop.over {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--ink);
+  }
+  p[role="status"] {
+    max-height: 105px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--ink-muted);
+    margin: 8px 0 4px;
+    font-size: 12px;
+  }
+  details {
+    margin-top: 8px;
+    border-top: 1px solid var(--border);
+    padding-top: 8px;
+    font-size: 11.5px;
+    color: var(--ink-muted);
+  }
+  summary {
+    cursor: pointer;
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px 10px;
+    margin: 7px 0;
+  }
+  .metrics strong {
+    color: var(--ink);
+  }
+  .history {
+    list-style: none;
+    padding: 0;
+    margin: 4px 0 0;
+    max-height: 76px;
+    overflow: auto;
+  }
+  .history li {
+    padding: 3px 0;
+    border-top: 1px solid var(--border);
+  }
+</style>
+
+<header>
+  <span class="brand">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <rect x="3" y="3" width="18" height="18" rx="4"/>
+      <path d="M9 9h6v6H9z"/>
+    </svg>
+    <b>To Figma __VERSION__</b>
+  </span>
+  <div class="seg" role="radiogroup" aria-label="Layout mode">
+    <button id="mode-smart" type="button" role="radio" aria-checked="true">Smart Auto Layout</button>
+    <button id="mode-fixed" type="button" role="radio" aria-checked="false">Measured</button>
+  </div>
+</header>
+
+<div class="status-row">
+  <span id="conn" class="badge" title="Active-tab capture runs locally in Chrome/Edge or over an authenticated 127.0.0.1 bridge">Browser extension not detected</span>
+  <button id="help-btn" type="button" style="padding: 4px 9px; font-size: 11px">Bridge &amp; Setup</button>
+</div>
+
+<div id="setup-box" class="guide" hidden style="margin-bottom: 10px">
+  <strong>To Figma __VERSION__ · Local bridge</strong>
+  <div>
+    Without a bridge, URL mode runs as a <strong>Guided Browser Capture</strong> queue via clipboard. For automated URL capture across viewports, run <code>npm run bridge</code>, pair the Chrome/Edge extension's <strong>Bridge</strong> control, and connect below:
+  </div>
+  <div class="bridge-form">
+    <input id="bridge-url" type="url" value="http://localhost:4179" aria-label="Bridge URL" placeholder="http://127.0.0.1:4179" />
+    <input id="bridge-token" type="password" autocomplete="off" aria-label="Bridge session token" placeholder="Paste session token from npm run bridge" />
+    <div class="actions">
+      <button id="bridge-connect" class="primary" type="button">Connect / Test</button>
+      <button id="bridge-disconnect" type="button" hidden>Disconnect</button>
+    </div>
+  </div>
+</div>
+
+<div class="tabs" role="tablist">
+  <button id="tab-url" role="tab" aria-selected="true">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+    URL to Figma
+  </button>
+  <button id="tab-clip" role="tab" aria-selected="false">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+    Clipboard
+  </button>
+  <button id="tab-img" role="tab" aria-selected="false" title="Pipeline B: raster image reference">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+    Image Reference
+  </button>
+</div>
+
+<section id="panel-url" class="panel card active">
+  <input
+    id="url-input"
+    type="url"
+    aria-label="Website or localhost URL"
+    placeholder="http://localhost:3000 or https://example.com"
+  />
+  <span class="group-label">Viewports</span>
+  <div class="checks" aria-label="Viewports">
+    <label class="chk"><input type="checkbox" class="vp" value="Current" checked /> Current tab</label>
+    <label class="chk"><input type="checkbox" class="vp" value="Desktop:1440:900" /> Desktop 1440×900</label>
+    <label class="chk"><input type="checkbox" class="vp" value="Tablet:768:1024" /> Tablet 768×1024</label>
+    <label class="chk"><input type="checkbox" class="vp" value="Mobile:390:844" /> Mobile 390×844</label>
+  </div>
+  <div class="custom-dims">
+    <label class="chk"><input type="checkbox" id="vp-custom" /> Custom</label>
+    <input id="custom-w" type="number" min="240" max="3840" value="1280" aria-label="Custom width" />
+    <span>x</span>
+    <input id="custom-h" type="number" min="240" max="3840" value="800" aria-label="Custom height" />
+  </div>
+  <span class="group-label">Extraction</span>
+  <div class="checks" aria-label="Extraction options">
+    <label class="chk" title="If your browser cannot fit a size, load the same URL again in an independent live frame. Unsaved state may differ."><input type="checkbox" id="opt-frame" /> Allow live frame reloads</label>
+    <label class="chk"><input type="checkbox" id="opt-full" checked /> Full page (clear for visible viewport)</label>
+    <label class="chk"><input type="checkbox" id="opt-scroll" checked /> Nested scrollables</label>
+    <label class="chk"><input type="checkbox" id="opt-al" checked /> Intelligent Auto Layout</label>
+    <label class="chk"><input type="checkbox" id="opt-ds" /> Generate design system</label>
+    <label class="chk"><input type="checkbox" id="opt-comp" /> Extract components</label>
+  </div>
+  <div class="actions">
+    <button id="import-url" class="primary" type="button" style="flex: 1">Import</button>
+    <button id="open-url" type="button" hidden>Open URL</button>
+    <button id="cancel-btn" type="button" disabled>Cancel</button>
+  </div>
+  <div id="url-guide" class="guide" hidden></div>
+</section>
+
+<section id="panel-img" class="panel card">
+  <div id="img-drop" class="drop">
+    <strong>Image Reference (Pipeline B)</strong> — Raster reference frame (oversized images &gt;4096 px are resampled locally before import). Drop, paste, or choose a file:
+    <div style="margin-top: 8px">
+      <input id="img-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
+    </div>
+  </div>
+</section>
+
+<textarea
+  id="paste-box"
+  autofocus
+  readonly
+  aria-label="Paste capture"
+  placeholder="Paste a capture here   Ctrl / Cmd + V"
+></textarea>
+
+<div id="clip-viewports" class="card" hidden style="margin-top: 6px; padding: 8px">
+  <span class="group-label">Captured Viewports</span>
+  <div class="checks" id="clip-vp-list" aria-label="Available viewports in clipboard bundle"></div>
+  <div class="actions" style="margin-top: 6px">
+    <button id="clip-select-all" type="button" style="flex: 1">Select All</button>
+    <button id="clip-clear-all" type="button" style="flex: 1">Clear All</button>
+  </div>
+  <div id="clip-vp-status" style="font-size: 11px; color: var(--ink-muted); margin-top: 4px"></div>
+</div>
+
+<div class="row" style="margin-top: 6px">
+  <button id="bundle-open" type="button" title="Load a to-figma-bundle.json saved from the extension">
+    Open bundle file
+  </button>
+  <input id="bundle-file" type="file" accept="application/json,.json,.txt" hidden />
+  <span id="bundle-name" class="muted" style="font-size: 11px"></span>
+</div>
+
+<div id="risk-box" class="guide warn" hidden style="margin-top: 8px">
+  <strong>High complexity warning</strong>
+  <div id="risk-msg"></div>
+  <div class="actions" style="margin-top: 6px">
+    <button id="risk-go" class="primary" type="button">Import anyway</button>
+    <button id="risk-cancel" type="button">Cancel</button>
+  </div>
+</div>
+
+<p role="status">Select a component in Chrome/Edge and choose Copy to Figma, or enter a URL above.</p>
+
+<div class="row">
+  <button id="export" hidden>Export comparison PNG</button>
+</div>
+
+<details id="report" hidden>
+  <summary>Import diagnostics and session history</summary>
+  <div class="metrics" id="metrics"></div>
+  <ul class="history" id="history"></ul>
+</details>
+
+<script>
+  const field = document.querySelector("#paste-box"),
+    info = document.querySelector("p"),
+    save = document.querySelector("#export"),
+    conn = document.querySelector("#conn"),
+    setupBox = document.querySelector("#setup-box"),
+    bridgeUrlInput = document.querySelector("#bridge-url"),
+    bridgeTokenInput = document.querySelector("#bridge-token"),
+    bridgeConnectBtn = document.querySelector("#bridge-connect"),
+    bridgeDisconnectBtn = document.querySelector("#bridge-disconnect"),
+    modeSmart = document.querySelector("#mode-smart"),
+    modeFixed = document.querySelector("#mode-fixed"),
+    urlInput = document.querySelector("#url-input"),
+    urlGuide = document.querySelector("#url-guide"),
+    importBtn = document.querySelector("#import-url"),
+    openUrlBtn = document.querySelector("#open-url"),
+    cancelBtn = document.querySelector("#cancel-btn"),
+    bundleOpen = document.querySelector("#bundle-open"),
+    bundleFile = document.querySelector("#bundle-file"),
+    bundleName = document.querySelector("#bundle-name"),
+    optAl = document.querySelector("#opt-al"),
+    optDs = document.querySelector("#opt-ds"),
+    optComp = document.querySelector("#opt-comp"),
+    optFull = document.querySelector("#opt-full"),
+    optScroll = document.querySelector("#opt-scroll"),
+    reportBox = document.querySelector("#report"),
+    metricsEl = document.querySelector("#metrics"),
+    historyEl = document.querySelector("#history"),
+    riskBox = document.querySelector("#risk-box"),
+    riskMsg = document.querySelector("#risk-msg"),
+    riskGo = document.querySelector("#risk-go"),
+    riskCancel = document.querySelector("#risk-cancel"),
+    imgDrop = document.querySelector("#img-drop"),
+    imgFile = document.querySelector("#img-file"),
+    clipViewports = document.querySelector("#clip-viewports"),
+    clipVpList = document.querySelector("#clip-vp-list"),
+    clipVpStatus = document.querySelector("#clip-vp-status"),
+    clipSelectAll = document.querySelector("#clip-select-all"),
+    clipClearAll = document.querySelector("#clip-clear-all");
+
+  const sessionHistory = [];
+  const seenCaptureIds = new Set();
+  let layoutMode = "smart";
+  let busy = false;
+  let activeTab = "url";
+  let queue = null;
+  let pendingImport = null;
+  let currentRequestId = null;
+  let bridge = null;
+  let extensionConnected = false;
+  let activeBridgeJobId = null;
+  let bridgeTimer = null;
+
+  const channel = Array.from(crypto.getRandomValues(new Uint32Array(4))).join(
+    "-",
+  );
+  function makeId() {
+    return typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+  }
+  function send(message) {
+    message.channel = channel;
+    parent.postMessage({ pluginMessage: message }, "*");
+  }
+  function setLayoutMode(next) {
+    layoutMode = next;
+    modeSmart.setAttribute("aria-checked", String(next === "smart"));
+    modeFixed.setAttribute("aria-checked", String(next === "fixed"));
+    optAl.checked = next === "smart";
+  }
+  modeSmart.onclick = () => setLayoutMode("smart");
+  modeFixed.onclick = () => setLayoutMode("fixed");
+  optAl.onchange = () => setLayoutMode(optAl.checked ? "smart" : "fixed");
+
+  function setStatusBadge(text, cls = "") {
+    conn.textContent = text;
+    conn.className = "badge" + (cls ? " " + cls : "");
+  }
+  function resetIdleBadge() {
+    if (bridge && extensionConnected) {
+      setStatusBadge("Browser extension connected", "ok");
+    } else if (bridge) {
+      setStatusBadge("Bridge ready (activate extension on tab)", "wait");
+    } else {
+      setStatusBadge("Browser extension not detected");
+    }
+  }
+  function switchTab(mode) {
+    activeTab = mode;
+    for (const [id, key] of [
+      ["#tab-url", "url"],
+      ["#tab-clip", "clip"],
+      ["#tab-img", "img"],
+    ]) {
+      document
+        .querySelector(id)
+        .setAttribute("aria-selected", String(key === mode));
+    }
+    document
+      .querySelector("#panel-url")
+      .classList.toggle("active", mode === "url");
+    document
+      .querySelector("#panel-img")
+      .classList.toggle("active", mode === "img");
+    field.hidden = mode === "img";
+    if (mode !== "img" && !(document.activeElement instanceof HTMLInputElement)) {
+      field.focus();
+    }
+  }
+  document.querySelector("#tab-url").onclick = () => switchTab("url");
+  document.querySelector("#tab-clip").onclick = () => switchTab("clip");
+  document.querySelector("#tab-img").onclick = () => switchTab("img");
+  document.querySelector("#help-btn").onclick = () => {
+    setupBox.hidden = !setupBox.hidden;
+  };
+
+  function sanitizeIdentity(raw) {
+    try {
+      const u = new URL(raw.trim());
+      if (u.protocol === "file:") {
+        const name = u.pathname.split("/").filter(Boolean).pop() || "local.html";
+        return `file://local-file/${name}`;
+      }
+      if (!["http:", "https:"].includes(u.protocol)) return "";
+      const port = u.port ? `:${u.port}` : "";
+      return `${u.protocol}//${u.hostname.toLowerCase()}${port}${u.pathname.replace(/\/+$/, "") || "/"}`;
+    } catch {
+      return "";
+    }
+  }
+
+  function validateBridgeAddress(raw){const url=Identity.loopback(raw);return url&&["4179","4180"].includes(new URL(url).port)?url.replace("127.0.0.1","localhost"):""}
+ function describe(h){
+ const tabs=h.activeTabs||[]
+ extensionConnected=!!h.extensionConnected&&tabs.length>0
+ return extensionConnected?tabs.map(t=>t.browser+" · tab "+t.tabId+" · "+t.url).join("\n"):h.extensionConnected?"Activate the paired browser tab.":h.seen?"Extension disconnected. Reopen Bridge on the correct tab.":"Bridge running. Pair the browser extension."
+ }
+ async function bridgeApi(path, method = "GET", body) {
+    if (!bridge) throw Error("Bridge not connected");
+    const res = await fetch(bridge.url + path, {
+      credentials:"omit",redirect:"error",signal:AbortSignal.timeout(12000),
+      method,
+      headers: {
+        "Content-Type": "application/json",
+        "X-To-Figma-Token": bridge.token,"X-Client-Id":channel,
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    const data = await res.json().catch(() => ({}));
+ if(res.ok&&path==="/api/health"&&data.protocol!==2)throw Error("Wrong bridge URL or version.")
+    if (!res.ok) throw Error(data?.error || `Bridge HTTP ${res.status}`);
+    return data;
+  }
+
+  async function refreshBridgeHealth() {
+    if (!bridge) return;
+    try {
+      const health = await bridgeApi("/api/health", "GET");
+      const detail=describe(health)
+ conn.title=detail
+      if (!busy && !queue && !activeBridgeJobId) {
+        resetIdleBadge();
+      }
+    } catch {
+      if(!busy&&!queue)setStatusBadge("Bridge offline · test connection","err")
+      extensionConnected = false;
+    }
+  }
+
+  bridgeConnectBtn.onclick = async () => {
+    if(busy||queue)return
+    const cleanUrl = validateBridgeAddress(bridgeUrlInput.value);
+    const token = bridgeTokenInput.value.trim() || (cleanUrl===bridge?.url?bridge.token:"");
+    if (!cleanUrl || !token) {
+      setStatusBadge("Import failed", "err");
+      info.textContent =
+        "Enter a valid loopback bridge URL (http://127.0.0.1:4179) and session token.";
+      return;
+    }
+    bridge = { url: cleanUrl, token };
+    try {
+      const health = await bridgeApi("/api/health", "GET");
+      info.textContent=describe(health)
+      bridgeTokenInput.value=""
+      bridgeDisconnectBtn.hidden=false
+      resetIdleBadge()
+      if (bridgeTimer) clearInterval(bridgeTimer);
+      bridgeTimer = setInterval(() => void refreshBridgeHealth(), 3000);
+    } catch (e) {
+      bridge = null;
+      extensionConnected = false;
+      setStatusBadge("Import failed", "err");
+      info.textContent = "Check the launcher, port and local network permission. " + String(e);
+    }
+  };
+
+  bridgeDisconnectBtn.onclick = () => {
+    if(queue||busy){cancelBtn.click();return}
+    bridge = null;
+    extensionConnected = false;
+    activeBridgeJobId = null;
+    if (bridgeTimer) {
+      clearInterval(bridgeTimer);
+      bridgeTimer = null;
+    }
+    bridgeDisconnectBtn.hidden = true;
+    resetIdleBadge();
+    info.textContent = "Disconnected from local bridge (using guided clipboard capture).";
+  };
+
+  function selectedViewports() {
+    const list = [];
+    for (const box of document.querySelectorAll(".vp")) {
+      if (!box.checked) continue;
+      if (box.value === "Current") {
+        list.push({ label: "Current viewport", width: 0, height: 0 });
+      } else {
+        const [label, w, h] = box.value.split(":");
+        list.push({ label, width: Number(w), height: Number(h) });
+      }
+    }
+    if (document.querySelector("#vp-custom").checked) {
+      const w = Math.max(
+        240,
+        Math.min(3840, Number(document.querySelector("#custom-w").value) || 1280),
+      );
+      const h = Math.max(
+        240,
+        Math.min(3840, Number(document.querySelector("#custom-h").value) || 800),
+      );
+      list.push({ label: `Custom ${w}x${h}`, width: w, height: h });
+    }
+    return list;
+  }
+
+  function validateUrl(raw) {
+    const trimmed = raw.trim();
+    if (!trimmed) return { error: "Enter a website or localhost URL." };
+    let parsed;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      return {
+        error:
+          "Enter a full URL including http:// or https:// (e.g. http://localhost:3000).",
+      };
+    }
+    if (parsed.protocol === "file:") {
+      return {
+        url: parsed.href,
+        fileWarning:
+          "Local file:// tabs require 'Allow access to file URLs' enabled in extension Details and guided clipboard capture.",
+      };
+    }
+    if (!["http:", "https:"].includes(parsed.protocol)) {
+      return {
+        error: "Only http://, https://, and permitted file:// URLs are supported.",
+      };
+    }
+    return { url: parsed.href };
+  }
+
+  function updateGuide() {
+    if (!queue) {
+      urlGuide.hidden = true;
+      openUrlBtn.hidden = true;
+      cancelBtn.disabled = !busy && !activeBridgeJobId;
+      return;
+    }
+    const next = queue.viewports[queue.done];
+    urlGuide.hidden = false;
+    openUrlBtn.hidden = queue.url.startsWith("file:");
+    cancelBtn.disabled = false;
+    const scope = optFull.checked ? "Full page" : "visible viewport";
+    const scrollNote = optScroll.checked
+      ? "with nested scrollables"
+      : "visible viewport only";
+    const step = next
+      ? `Next viewport (${queue.done + 1}/${queue.viewports.length}): ${next.label}${next.width ? ` (${next.width}x${next.height})` : ""}`
+      : "Queue complete.";
+    urlGuide.replaceChildren();
+    const title = document.createElement("strong");
+    title.textContent = queue.automated
+      ? `Automated bridge capture: ${queue.sourceIdentity}`
+      : `Guided browser capture (clipboard): ${queue.sourceIdentity}`;
+    const body = document.createElement("div");
+    body.textContent = queue.automated
+      ? `Waiting for the exact page. Open it and pair the extension there. Leave that tab active.`
+      : `${step}. No bridge active: switch to Chrome/Edge tab, activate To Figma, capture ${scope} ${scrollNote}, and Ctrl/Cmd+V below.`;
+    urlGuide.append(title, body);
+  }
+
+  async function pollBridgeJob(requestId, myQueue) {
+    while (activeBridgeJobId === requestId) {
+      await new Promise((r) => setTimeout(r, 450));
+      if (activeBridgeJobId !== requestId) return;
+      try {
+        const job = await bridgeApi(`/api/jobs/${requestId}`, "GET");
+        if (activeBridgeJobId !== requestId) return;
+        if (job.status === "cancelled") {
+          activeBridgeJobId = null;
+          queue = null;
+          setStatusBadge("Import cancelled");
+          updateGuide();
+          info.textContent = "URL capture cancelled.";
+          return;
+        }
+        if (job.status === "failed"||job.status==="expired") {
+          activeBridgeJobId = null;
+          queue = null;
+          setStatusBadge("Import failed", "err");
+          updateGuide();
+          info.textContent = job.error || "Browser capture failed.";
+          return;
+        }
+        if(["claimed","capturing","processing"].includes(job.status)){
+ setStatusBadge(job.status==="processing"?"Transferring layers":"Capturing website","busy")
+ info.textContent=job.progressText||"Browser claimed capture."
+ }
+ if(["completed","partial"].includes(job.status)){
+ const chunks=[]
+ for(let i=0;i<job.chunks;i++){
+ if(activeBridgeJobId!==requestId)return
+ chunks.push((await bridgeApi("/api/jobs/"+requestId+"/chunk/"+i)).data)
+ }
+ if(activeBridgeJobId!==requestId||queue!==myQueue)return
+ activeBridgeJobId=null
+ myQueue.partial=job.status==="partial"
+ myQueue.notice=[job.failedViewports?.length?"Failed sizes · "+job.failedViewports.join(", "):"",job.restoration].filter(Boolean).join("\n")
+ myQueue.expected=myQueue.viewports.filter(v=>!job.failedIndices?.includes(myQueue.viewports.indexOf(v)))
+ submit(chunks.join(""),false,{fromBridge:true,partialWarnings:myQueue.notice})
+ return
+ }
+      } catch (e) {
+        activeBridgeJobId = null;
+        queue = null;
+        setStatusBadge("Import failed", "err");
+        updateGuide();
+        info.textContent = "Lost connection to local bridge: " + String(e);
+        return;
+      }
+    }
+  }
+
+  importBtn.onclick = async () => {
+    if(queue||busy)return
+    const check = validateUrl(urlInput.value);
+    if (check.error) {
+      setStatusBadge("Import failed", "err");
+      info.textContent = check.error;
+      return;
+    }
+    const viewports = selectedViewports();
+    if (!viewports.length) {
+      setStatusBadge("Import failed", "err");
+      info.textContent = "Select at least one viewport configuration.";
+      return;
+    }
+    const reqId = makeId();
+    let key
+ try{key=await Identity.routeKey(check.url)}catch(e){info.textContent=String(e);return}
+ if (bridge && !check.url.startsWith("file:")) {
+      try {
+        const created = await bridgeApi("/api/jobs", "POST", {
+          url: check.url,
+          viewports,
+          options: {
+            scope:{mode:optFull.checked?"full":"visible",targets:[]},
+            allowFrame: document.querySelector("#opt-frame").checked,
+            includeScrollable: optScroll.checked,
+          },
+        });
+        queue = {
+          key,requestId: created.requestId,
+          url: check.url,
+          sourceIdentity: sanitizeIdentity(check.url),
+          viewports,
+          done: 0,
+          automated: true,
+        };
+        activeBridgeJobId = created.requestId;
+        setStatusBadge("Waiting for browser capture", "wait");
+        info.textContent = `Requested ${viewports.length} viewport(s) from connected browser extension…`;
+        updateGuide();
+        void pollBridgeJob(created.requestId, queue);
+        return;
+      } catch (e) {
+        setStatusBadge("Import failed", "err");
+        info.textContent = "Bridge job error: " + String(e);
+        return;
+      }
+    }
+
+    queue = {
+      key,requestId: reqId,
+      url: check.url,
+      sourceIdentity: sanitizeIdentity(check.url),
+      viewports,
+      done: 0,
+      automated: false,
+    };
+    setStatusBadge("Waiting for browser capture", "wait");
+    info.textContent =
+      (check.fileWarning ? check.fileWarning + "\n" : "") +
+      `Guided capture armed for ${viewports.length} viewport(s). Capture in Chrome/Edge and paste below.`;
+    updateGuide();
+    field.focus();
+  };
+
+  openUrlBtn.onclick = () => {
+    if (queue?.url) window.open(queue.url, "_blank", "noopener,noreferrer");
+  };
+
+  cancelBtn.onclick = async () => {
+    const bridgeJobToCancel = activeBridgeJobId || (queue?.automated ? queue.requestId : null);
+    activeBridgeJobId = null;
+    if (bridgeJobToCancel && bridge) {
+      void bridgeApi(`/api/jobs/${bridgeJobToCancel}/cancel`, "POST", {}).catch(
+        () => {},
+      );
+    }
+    if (busy) {
+      send({ type: "cancel", requestId: currentRequestId });
+      info.textContent = "Cancelling import...";
+    }
+    queue = null;
+    updateGuide();
+    if (!busy) {
+      setStatusBadge("Import cancelled");
+      info.textContent = "Capture cancelled.";
+    }
+  };
+
+  function renderReport(r) {
+    if (!r) return;
+    reportBox.hidden = false;
+    const rows = [
+      ["Job state", r.jobState || "completed"],
+      [
+        "Succeeded viewports",
+        (r.succeededViewports || r.viewports || [
+          `${r.viewport.width}x${r.viewport.height}`,
+        ]).join(", ") || "None",
+      ],
+      ...(r.failedViewports?.length || r.cancelledViewports?.length
+        ? [
+            [
+              "Failed / Cancelled",
+              [...(r.failedViewports || []), ...(r.cancelledViewports || [])].join(", "),
+            ],
+          ]
+        : []),
+      ["Layers / Text", `${r.layers} / ${r.texts}`],
+      ["Auto Layout", `${r.layouts}/${r.containers} (${r.coverage}%)`],
+      [
+        "Vectors / Assets",
+        `${r.vectors} SVG / ${r.assetsUsed}/${r.assetsTotal}`,
+      ],
+      [
+        "Tokens / Comps",
+        `${r.stylesCreated || 0} styles (${r.variablesCreated || 0} vars), ${r.componentsCreated || 0} comps`,
+      ],
+      ["Scrollables / Drift", `${r.scrolls.length}, ${r.maxError} px`],
+    ];
+    metricsEl.replaceChildren(
+      ...rows.map(([label, value]) => {
+        const div = document.createElement("div");
+        const strong = document.createElement("strong");
+        strong.textContent = label + ": ";
+        div.append(strong, value);
+        return div;
+      }),
+    );
+    sessionHistory.unshift(
+      `${r.name} [${r.jobState || "completed"}] (${(r.succeededViewports || r.viewports || []).join(", ")}) - ${r.layers} layers`,
+    );
+    if (sessionHistory.length > 8) sessionHistory.length = 8;
+    historyEl.replaceChildren(
+      ...sessionHistory.map((item) => {
+        const li = document.createElement("li");
+        li.textContent = item;
+        return li;
+      }),
+    );
+  }
+
+  function validateCaptureForQueue(raw) {
+    let doc;
+    try {
+      doc = JSON.parse(raw.slice("TO-FIGMA/1 ".length));
+    } catch {
+      return { error: "Invalid or incomplete v1 capture JSON." };
+    }
+    const meta = doc?.meta || {};
+    if (meta.captureId && seenCaptureIds.has(meta.captureId)) {
+      return {
+        error:
+          "Duplicate capture rejected: this capture was already imported.",
+      };
+    }
+    if (queue) {
+      if (meta.requestId && meta.requestId !== queue.requestId) {
+        return {
+          error:
+            "Stale or mismatched requestId: capture does not belong to this active import request.",
+        };
+      }
+      if (!meta.sourceUrl) {
+        return {
+          error:
+            "Capture has no source URL metadata for the URL queue. Re-capture with this extension or paste on the Clipboard tab.",
+        };
+      }
+      const remaining=queue.expected||queue.viewports.slice(queue.done)
+ try{
+ Identity.validateViews(doc,doc.variants||queue.automated?remaining:remaining.slice(0,1),queue.key,queue.sourceIdentity,queue.automated?queue.requestId:undefined)
+ }catch(e){return {error:e.message}}
+    }
+    return { ok: true, captureId: meta.captureId || null, isMultiBundle: Array.isArray(doc.variants) && doc.variants.length > 0 };
+  }
+
+  function submit(raw, confirmed = false, extra = {}) {
+    if (busy) return;
+    if (typeof raw !== "string" || !raw.startsWith("TO-FIGMA/1 ")) {
+      setStatusBadge("Import failed", "err");
+      info.textContent = "Paste a To Figma v1 capture.";
+      return;
+    }
+    if(extra.fromFile){queue=null;updateGuide()}
+    if(queue?.automated&&!extra.fromBridge&&!confirmed)return
+    const validation = validateCaptureForQueue(raw);
+    if (validation.error) {
+ if(queue?.automated){queue=null;updateGuide()}
+      setStatusBadge("Import failed", "err");
+      info.textContent = validation.error;
+      return;
+    }
+    // Detect multi-viewport bundle and show viewport selection for clipboard captures
+    let doc;
+    try {
+      doc = JSON.parse(raw.slice("TO-FIGMA/1 ".length));
+    } catch {
+      doc = null;
+    }
+    const isMultiBundle = Array.isArray(doc?.variants) && doc.variants.length > 0;
+    const isClipboardImport = !extra.fromFile && !queue?.automated && !extra.fromBridge;
+
+    if (isMultiBundle && isClipboardImport) {
+      // Show viewport selection UI for clipboard multi-viewport bundles
+      clipViewports.hidden = false;
+      clipVpList.innerHTML = "";
+      const capturedViewports = doc.variants.map((v, i) => ({
+        label: v.label,
+        width: v.viewport?.width || 0,
+        height: v.viewport?.height || 0,
+        index: i,
+        captured: true,
+      }));
+      let selectedCount = 0;
+      for (const vp of capturedViewports) {
+        const label = document.createElement("label");
+        label.className = "chk";
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.value = String(vp.index);
+        checkbox.checked = true;
+        checkbox.dataset.width = String(vp.width);
+        checkbox.dataset.height = String(vp.height);
+        checkbox.onchange = updateClipViewportStatus;
+        label.appendChild(checkbox);
+        const span = document.createElement("span");
+        const dims = vp.width && vp.height ? ` (${vp.width}×${vp.height})` : "";
+        span.textContent = `${vp.label}${dims}`;
+        label.appendChild(span);
+        clipVpList.appendChild(label);
+        selectedCount++;
+      }
+      updateClipViewportStatus();
+    } else {
+      clipViewports.hidden = true;
+    }
+    riskBox.hidden = true;
+    busy = true;
+    save.hidden = true;
+    cancelBtn.disabled = false;
+    currentRequestId = queue?.requestId || makeId();
+    setStatusBadge("Processing design", "busy");
+    info.textContent = extra.partialWarnings
+      ? `${extra.partialWarnings}\nProcessing captured design…`
+      : "Reading capture...";
+    // Include selected viewport indices for clipboard multi-viewport imports
+    let selectedViewportIndices = null;
+    if (isMultiBundle && isClipboardImport) {
+      selectedViewportIndices = Array.from(clipVpList.querySelectorAll("input[type=checkbox]:checked"))
+        .map(cb => parseInt(cb.value, 10));
+    }
+    pendingImport = {
+      type: "import",
+      requestId: currentRequestId,
+      captureId: validation.captureId || null,
+      isMultiBundle: !!validation.isMultiBundle,
+      raw,
+      mode: layoutMode,
+      designSystem: optDs.checked,
+      components: optComp.checked,
+      placeAfter: !!(queue && queue.done > 0),
+      confirmed,
+      selectedViewportIndices,
+    };
+    send(pendingImport);
+  }
+
+  function updateClipViewportStatus() {
+    const checkboxes = clipVpList.querySelectorAll("input[type=checkbox]");
+    let selected = 0;
+    let total = checkboxes.length;
+    for (const cb of checkboxes) {
+      if (cb.checked) selected++;
+    }
+    if (total === 0) {
+      clipVpStatus.textContent = "No viewports available. Capture responsive layouts using the browser extension first.";
+    } else if (selected === 0) {
+      clipVpStatus.textContent = "Select at least one viewport to import.";
+    } else if (selected === total) {
+      clipVpStatus.textContent = `All ${total} captured viewport${total > 1 ? "s" : ""} selected for import.`;
+    } else {
+      clipVpStatus.textContent = `${selected} of ${total} captured viewport${total > 1 ? "s" : ""} selected for import.`;
+    }
+  }
+
+  clipSelectAll.onclick = () => {
+    for (const cb of clipVpList.querySelectorAll("input[type=checkbox]")) {
+      cb.checked = true;
+    }
+    updateClipViewportStatus();
+  };
+
+  clipClearAll.onclick = () => {
+    for (const cb of clipVpList.querySelectorAll("input[type=checkbox]")) {
+      cb.checked = false;
+    }
+    updateClipViewportStatus();
+  };
+
+  bundleOpen.onclick = () => bundleFile.click();
+  bundleFile.onchange = async () => {
+    const file = bundleFile.files?.[0];
+    bundleFile.value = "";
+    if (!file) return;
+    if (file.size > 96 * 1024 * 1024) {
+      info.textContent = "That bundle is larger than 96 MB. Capture fewer viewports at once.";
+      return;
+    }
+    bundleName.textContent = file.name;
+    const text = (await file.text()).trim();
+    if (!text.startsWith("TO-FIGMA/1 ")) {
+      setStatusBadge("Import failed", "err");
+      info.textContent = "That file is not a To Figma bundle.";
+      return;
+    }
+    submit(text, false, { fromFile: true });
+  };
+
+  riskGo.onclick = () => {
+    if (pendingImport) submit(pendingImport.raw, true);
+  };
+  riskCancel.onclick = () => {
+    pendingImport = null;
+    currentRequestId = null;
+    riskBox.hidden = true;
+    resetIdleBadge();
+    info.textContent = "High-complexity import cancelled.";
+  };
+
+  async function submitImageFile(file) {
+    if (busy || !file) return;
+    busy = true;
+    save.hidden = true;
+    currentRequestId = makeId();
+    cancelBtn.disabled = false;
+    setStatusBadge("Importing into Figma", "busy");
+    info.textContent = `Reading ${file.name || "image"}...`;
+    try {
+      const bitmap = await createImageBitmap(file);
+      const origW = bitmap.width;
+      const origH = bitmap.height;
+      const scale = Math.min(1, 4096 / Math.max(1, origW, origH));
+      const tw = Math.max(1, Math.round(origW * scale));
+      const th = Math.max(1, Math.round(origH * scale));
+      const needsResample =
+        scale < 1 ||
+        !["image/png", "image/jpeg", "image/gif"].includes(file.type);
+      let bytes;
+      let resampled = false;
+      if (needsResample) {
+        const canvas = document.createElement("canvas");
+        canvas.width = tw;
+        canvas.height = th;
+        const ctx = canvas.getContext("2d");
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(bitmap, 0, 0, tw, th);
+        bitmap.close();
+        const blob = await new Promise((resolve) =>
+          canvas.toBlob(resolve, "image/png"),
+        );
+        canvas.width = 0;
+        canvas.height = 0;
+        if (!blob) throw Error("Could not encode resampled PNG.");
+        bytes = new Uint8Array(await blob.arrayBuffer());
+        resampled = scale < 1;
+      } else {
+        bitmap.close();
+        bytes = new Uint8Array(await file.arrayBuffer());
+      }
+      send({
+        type: "import-image",
+        requestId: currentRequestId,
+        name: file.name || "Image Reference",
+        bytes,
+        width: tw,
+        height: th,
+        originalWidth: origW,
+        originalHeight: origH,
+        resampled,
+      });
+    } catch {
+      busy = false;
+      currentRequestId = null;
+      cancelBtn.disabled = !queue;
+      setStatusBadge("Import failed", "err");
+      info.textContent = "Could not decode image file.";
+    }
+  }
+
+  imgFile.onchange = () => {
+    const f = imgFile.files?.[0];
+    if (f) void submitImageFile(f);
+    imgFile.value = "";
+  };
+  imgDrop.ondragover = (e) => {
+    e.preventDefault();
+    imgDrop.classList.add("over");
+  };
+  imgDrop.ondragleave = () => imgDrop.classList.remove("over");
+  imgDrop.ondrop = (e) => {
+    e.preventDefault();
+    imgDrop.classList.remove("over");
+    const f = e.dataTransfer?.files?.[0];
+    if (f) void submitImageFile(f);
+  };
+
+  function isEditableInputTarget(node) {
+    if (!(node instanceof Element)) return false;
+    const el = node.closest("input, textarea, [contenteditable]");
+    if (!el || el === field) return false;
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+      return !el.readOnly && !el.disabled;
+    }
+    return true;
+  }
+
+  document.addEventListener("paste", (event) => {
+    // Never hijack normal pasting inside URL inputs, bridge tokens, or numeric controls.
+    if (isEditableInputTarget(event.target) || isEditableInputTarget(document.activeElement)) {
+      return;
+    }
+    if (activeTab === "img") {
+      const file = Array.from(event.clipboardData?.files ?? []).find((f) =>
+        f.type.startsWith("image/"),
+      );
+      if (file) {
+        event.preventDefault();
+        void submitImageFile(file);
+        return;
+      }
+    }
+    const text = event.clipboardData?.getData("text/plain") ?? "";
+    if (!text && activeTab === "img") return;
+    event.preventDefault();
+    submit(text);
+  });
+  save.onclick = () => send({ type: "export" });
+
+  onmessage = (event) => {
+    const pm = event.data?.pluginMessage;
+    if (!pm || pm.channel !== channel || pm.type) return;
+    if (pm.requestId && currentRequestId && pm.requestId !== currentRequestId) {
+      return;
+    }
+    if (pm.png) {
+      const link = document.createElement("a");
+      link.download = "figma.png";
+      link.href = URL.createObjectURL(new Blob([pm.png], { type: "image/png" }));
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+      return;
+    }
+    busy = !!pm.busy;
+    info.textContent = pm.status;
+    if (pm.confirmNeeded && pm.estimate) {
+      busy = false;
+      riskBox.hidden = false;
+      riskMsg.textContent =
+        `${pm.estimate.layers} layers, ~${(pm.estimate.estimatedVramBytes / (1024 * 1024)).toFixed(1)} MB texture memory. ` +
+        pm.estimate.reasons.join("; ");
+      setStatusBadge("Confirmation needed", "wait");
+      cancelBtn.disabled = !queue;
+      return;
+    }
+    if (pm.report) renderReport(pm.report);
+    if (busy) {
+      setStatusBadge("Importing into Figma", "busy");
+      cancelBtn.disabled = false;
+      return;
+    }
+    if (pm.done) {
+      if (pendingImport?.captureId) {
+        seenCaptureIds.add(pendingImport.captureId);
+      }
+      const isPartial = pm.jobState === "partial"||queue?.partial;
+ if(queue?.automated){
+ if(queue.notice)info.textContent+="\n"+queue.notice
+ void bridgeApi("/api/jobs/"+queue.requestId+"/ack","POST",{}).catch(()=>{info.textContent+="\nBridge cleanup pending expiry."})
+ }
+      if (queue) {
+        if (isPartial) {
+          queue = null;
+          setStatusBadge("Partially completed", "warn");
+          updateGuide();
+        } else if (pendingImport?.isMultiBundle || queue.automated) {
+          queue = null;
+          setStatusBadge("Import completed", "ok");
+          updateGuide();
+        } else {
+          queue.done++;
+          if (queue.done < queue.viewports.length) {
+            setStatusBadge("Waiting for browser capture", "wait");
+            updateGuide();
+          } else {
+            queue = null;
+            setStatusBadge("Import completed", "ok");
+            updateGuide();
+          }
+        }
+      } else {
+        setStatusBadge(
+          isPartial ? "Partially completed" : "Import completed",
+          isPartial ? "warn" : "ok",
+        );
+      }
+    } else if (pm.jobState === "cancelled") {
+      setStatusBadge("Import cancelled");
+      cancelBtn.disabled = !queue;
+    } else {
+      setStatusBadge("Import failed", "err");
+      cancelBtn.disabled = !queue;
+    }
+    if(!pm.done&&queue?.automated){queue=null;updateGuide();info.textContent="Figma import failed. "+pm.status}
+    pendingImport = null;
+    currentRequestId = null;
+    save.hidden = !pm.done;
+    if (activeTab !== "img" && !(document.activeElement instanceof HTMLInputElement)) {
+      field.focus();
+    }
+  };
+</script>
