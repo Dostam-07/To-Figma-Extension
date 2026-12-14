@@ -7,17 +7,15 @@
 <p align="center"><strong>Turn real websites into editable Figma designs.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/<owner>/To-Figma/releases/latest"><img alt="Version" src="https://img.shields.io/github/v/release/<owner>/To-Figma?label=version&color=00A86B"></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/<owner>/To-Figma?color=00A86B"></a>
+  <a href="https://github.com/Dostam-07/To-Figma-Extension/releases/latest"><img alt="Version" src="https://img.shields.io/github/v/release/Dostam-07/To-Figma-Extension?label=version&color=00A86B"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/Dostam-07/To-Figma-Extension?color=00A86B"></a>
   <a href="https://www.typescriptlang.org/"><img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white"></a>
   <a href="https://developer.chrome.com/docs/extensions/mv3/"><img alt="Chrome" src="https://img.shields.io/badge/Chrome-MV3-4285F4?logo=googlechrome&logoColor=white"></a>
   <a href="https://developer.microsoft.com/en-us/microsoft-edge/extensions/"><img alt="Edge" src="https://img.shields.io/badge/Edge-MV3-0078D7?logo=microsoftedge&logoColor=white"></a>
   <a href="https://developers.figma.com/"><img alt="Figma" src="https://img.shields.io/badge/Figma-Plugin-F24E1E?logo=figma&logoColor=white"></a>
-  <a href="https://github.com/<owner>/To-Figma/actions/workflows/ci.yml"><img alt="Build" src="https://github.com/<owner>/To-Figma/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/Dostam-07/To-Figma-Extension/actions/workflows/ci.yml"><img alt="Build" src="https://github.com/Dostam-07/To-Figma-Extension/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Local-first" src="https://img.shields.io/badge/Local--first-Yes-00A86B">
 </p>
-
-> **Note**: Replace `<owner>` in badge URLs and links with your GitHub username/organization before publishing.
 
 ---
 
@@ -41,7 +39,7 @@ To Figma converts **rendered websites and locally hosted applications** into **n
 
 ## Features
 
-### ✅ Implemented (v0.3.1)
+### Implemented (v0.3.1)
 
 | Capability | Description |
 |------------|-------------|
@@ -56,7 +54,7 @@ To Figma converts **rendered websites and locally hosted applications** into **n
 | **Chrome & Edge support** | Same MV3 extension package loads in both browsers |
 | **Local bridge (optional)** | Loopback server for automated multi-viewport URL import without manual copy/paste |
 
-### 🔄 Partially Implemented
+### Partially Implemented
 
 | Capability | Status | Gap |
 |------------|--------|-----|
@@ -66,7 +64,7 @@ To Figma converts **rendered websites and locally hosted applications** into **n
 | **Cross-origin images** | CORS rules apply | Opt-in retry for eligible public images only |
 | **Virtualized lists** | Mounted rows only | Bounded exploration planned |
 
-### 📋 Planned
+### Planned
 
 - CDP device emulation (opt-in `chrome.debugger`)
 - Interactive state capture (`:hover`, `:focus`, theme modes)
@@ -80,7 +78,7 @@ To Figma converts **rendered websites and locally hosted applications** into **n
 
 ### 1. Install Browser Extension
 
-**From [GitHub Releases](https://github.com/<owner>/To-Figma/releases/latest):**
+**From [GitHub Releases](https://github.com/Dostam-07/To-Figma-Extension/releases/latest):**
 1. Download `To-Figma-Browser-Extension.zip`
 2. Extract → open `chrome://extensions` or `edge://extensions`
 3. Enable **Developer mode** → **Load unpacked** → select extracted `extension` folder
@@ -221,7 +219,7 @@ See [Architecture Deep Dive](docs/architecture.md).
 
 ## Roadmap
 
-### ✅ Foundation (v0.3.1)
+### Foundation (v0.3.1)
 - [x] Chrome MV3 extension
 - [x] Microsoft Edge MV3 extension
 - [x] Figma development plugin
@@ -233,7 +231,7 @@ See [Architecture Deep Dive](docs/architecture.md).
 - [x] Local-first architecture
 - [x] Distribution packages + SHA-256
 
-### 🔄 Website Capture
+### Website Capture
 - [x] Full-page capture
 - [x] Visible viewport capture
 - [x] Hover-based element selection
@@ -251,7 +249,7 @@ See [Architecture Deep Dive](docs/architecture.md).
 - [ ] Interactive state capture (hover/focus/active)
 - [ ] Multi-page website capture
 
-### 🔄 Responsive Capture
+### Responsive Capture
 - [x] Current viewport capture
 - [x] Desktop / Tablet / Mobile presets
 - [x] Custom viewport dimensions
@@ -265,7 +263,7 @@ See [Architecture Deep Dive](docs/architecture.md).
 - [ ] CDP device emulation (opt-in)
 - [ ] Actual responsive rendering verification
 
-### 🔄 Native Figma Reconstruction
+### Native Figma Reconstruction
 - [x] Editable text
 - [x] Editable frames
 - [x] Smart Auto Layout (Flexbox)
@@ -283,7 +281,7 @@ See [Architecture Deep Dive](docs/architecture.md).
 - [ ] Complex gradient/effect support
 - [ ] Better nested Auto Layout
 
-### 📋 Design Systems
+### Design Systems
 - [ ] CSS custom property extraction
 - [ ] Figma Variables (collections/modes)
 - [ ] Spacing / radius / effect tokens
@@ -294,7 +292,7 @@ See [Architecture Deep Dive](docs/architecture.md).
 - [ ] Theme modes (light/dark)
 - [ ] Design system-only import
 
-### 📋 Reliability & Distribution
+### Reliability & Distribution
 - [x] Production builds
 - [x] Separate installation packages
 - [x] Manifest validation
@@ -354,7 +352,7 @@ We welcome contributions! See [CONTRIBUTING.md](CONTRIBUTING.md) for:
 - Testing workflow (`npm test`, Playwright integration, API recorder)
 - Pull request process
 
-**Security issues**: Report via [GitHub Security Advisories](https://github.com/<owner>/To-Figma/security/advisories/new).
+**Security issues**: Report via [GitHub Security Advisories](https://github.com/Dostam-07/To-Figma-Extension/security/advisories/new).
 
 ---
 
@@ -367,5 +365,5 @@ We welcome contributions! See [CONTRIBUTING.md](CONTRIBUTING.md) for:
 ---
 
 <p align="center">
-  <sub>Built with TypeScript, esbuild, Playwright, Zod, and ❤️ for designers who code.</sub>
-</p>#
+  <sub>Built with TypeScript, esbuild, Playwright, Zod, and care for designers who code.</sub>
+</p>
