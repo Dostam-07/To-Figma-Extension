@@ -416,8 +416,13 @@
 
 <div id="setup-box" class="guide" hidden style="margin-bottom: 10px">
   <strong>To Figma __VERSION__ · Local bridge</strong>
-  <div>
-    Without a bridge, URL mode runs as a <strong>Guided Browser Capture</strong> queue via clipboard. For automated URL capture across viewports, run <code>npm run bridge</code>, pair the Chrome/Edge extension's <strong>Bridge</strong> control, and connect below:
+  <div style="font-size: 11.5px; margin-bottom: 6px;">
+    For automated URL capture across viewports, run <code>npm run bridge</code> and follow this two-step setup:
+    <ol style="margin: 6px 0 0 18px; padding: 0;">
+      <li>Connect this plugin to the bridge using the URL and token below.</li>
+      <li>Open the target page in Chrome/Edge, click the extension's <strong>Bridge</strong> button, enter the same bridge URL and token, and click <strong>Pair this page</strong>.</li>
+    </ol>
+    Without the bridge, URL mode uses <strong>Guided Browser Capture</strong> via clipboard.
   </div>
   <div class="bridge-form">
     <input id="bridge-url" type="url" value="http://localhost:4179" aria-label="Bridge URL" placeholder="http://127.0.0.1:4179" />
@@ -619,11 +624,17 @@
   function resetIdleBadge() {
     if (bridge && extensionConnected) {
       setStatusBadge("Browser extension connected", "ok");
-    } else if (bridge) {
-      setStatusBadge("Bridge ready (activate extension on tab)", "wait");
+    } else if (bridge && bridge.url) {
+      setStatusBadge("Bridge connected — pair extension on target tab", "wait");
     } else {
       setStatusBadge("Browser extension not detected");
     }
+    updatePasteBoxVisibility();
+  }
+
+  function updatePasteBoxVisibility() {
+    // Hide paste box on Image tab OR when bridge queue is active (automated capture)
+    field.hidden = activeTab === "img" || (queue && queue.automated);
   }
   function switchTab(mode) {
     activeTab = mode;
@@ -642,8 +653,8 @@
     document
       .querySelector("#panel-img")
       .classList.toggle("active", mode === "img");
-    field.hidden = mode === "img";
-    if (mode !== "img" && !(document.activeElement instanceof HTMLInputElement)) {
+    updatePasteBoxVisibility();
+    if (mode !== "img" && !(document.activeElement instanceof HTMLInputElement) && !field.hidden) {
       field.focus();
     }
   }
@@ -673,7 +684,7 @@
  function describe(h){
  const tabs=h.activeTabs||[]
  extensionConnected=!!h.extensionConnected&&tabs.length>0
- return extensionConnected?tabs.map(t=>t.browser+" · tab "+t.tabId+" · "+t.url).join("\n"):h.extensionConnected?"Activate the paired browser tab.":h.seen?"Extension disconnected. Reopen Bridge on the correct tab.":"Bridge running. Pair the browser extension."
+ return extensionConnected?tabs.map(t=>t.browser+" · tab "+t.tabId+" · "+t.url).join("\n"):h.extensionConnected?"Activate the paired browser tab.":h.seen?"Extension disconnected. Reopen Bridge on the correct tab.":"Bridge running — pair the browser extension."
  }
  async function bridgeApi(path, method = "GET", body) {
     if (!bridge) throw Error("Bridge not connected");
@@ -805,6 +816,7 @@
       urlGuide.hidden = true;
       openUrlBtn.hidden = true;
       cancelBtn.disabled = !busy && !activeBridgeJobId;
+      updatePasteBoxVisibility();
       return;
     }
     const next = queue.viewports[queue.done];
@@ -1399,7 +1411,8 @@
     pendingImport = null;
     currentRequestId = null;
     save.hidden = !pm.done;
-    if (activeTab !== "img" && !(document.activeElement instanceof HTMLInputElement)) {
+    // Only focus paste box if visible (not on Image tab, not in automated bridge queue)
+    if (activeTab !== "img" && !(document.activeElement instanceof HTMLInputElement) && !field.hidden) {
       field.focus();
     }
   };
