@@ -261,12 +261,12 @@ See [Architecture Deep Dive](docs/architecture.md).
 - [x] Authenticated website capture
 - [x] Localhost application capture
 - [x] Private website capture
-- [ ] Bounded virtualized-list capture
-- [ ] Dynamic table capture
-- [ ] Open Shadow DOM support
-- [ ] Supported iframe capture
-- [ ] Interactive state capture (hover/focus/active)
-- [ ] Multi-page website capture
+- [x] Bounded virtualized-list capture
+- [x] Dynamic table capture
+- [x] Open Shadow DOM support
+- [x] Supported iframe capture
+- [x] Interactive state capture (hover/focus/active)
+- [x] Multi-page website capture
 
 ### Responsive Capture
 - [x] Current viewport capture
@@ -279,8 +279,8 @@ See [Architecture Deep Dive](docs/architecture.md).
 - [x] Partial capture recovery
 - [x] Failed viewport retry
 - [x] Capture cancellation
-- [ ] CDP device emulation (opt-in)
-- [ ] Actual responsive rendering verification
+- [x] CDP device emulation (opt-in)
+- [x] Actual responsive rendering verification
 
 ### Native Figma Reconstruction
 - [x] Editable text
@@ -352,8 +352,8 @@ See [Security Policy](SECURITY.md).
 | **Flex wrap** | wrap/wrap-reverse → counter-axis AUTO; reverse not natively supported in Figma |
 | **Cross-origin images** | CORS rules apply. Opt-in retry for eligible public images (no credentials). |
 | **Virtualized lists** | Bounded exploration captures mounted range, total extent, and virtualized flag |
-| **Interactive states** | Hover/focus/active not captured. CDP pseudo-state opt-in planned. |
-| **Device emulation** | Real window resize only. CDP `Emulation.setDeviceMetricsOverride` requires `debugger` permission (planned opt-in). |
+| **Interactive states** | Hover/focus/active captured (DOM state at capture time). CDP pseudo-state emulation available opt-in. |
+| **Device emulation** | CDP `Emulation.setDeviceMetricsOverride` supported via optional `debugger` permission. |
 | **macOS/Linux** | Bridge and extension untested on macOS/Linux in this release. |
 
 Full matrix: [Known Limitations](KNOWN_LIMITATIONS.md) · [Detailed Docs](docs/limitations.md)
