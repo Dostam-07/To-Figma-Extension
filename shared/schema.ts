@@ -78,6 +78,17 @@ const base = z.object({
       height: size,
       horizontal: z.boolean(),
       vertical: z.boolean(),
+      totalWidth: size.optional(),
+      totalHeight: size.optional(),
+      virtualized: z.boolean().optional(),
+      mountedRange: z
+        .object({
+          x: z.number(),
+          y: z.number(),
+          width: z.number(),
+          height: z.number(),
+        })
+        .optional(),
     })
     .optional(),
   flexWrap: z.enum(["nowrap", "wrap", "wrap-reverse"]).optional(),

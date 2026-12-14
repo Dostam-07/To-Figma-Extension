@@ -1074,6 +1074,27 @@ export async function captureSelection(
         truncationReasons.add(msg);
       }
       if (!isDocRoot) {
+        // Detect virtualized lists: scrollable containers with many similar children
+        const isVirtualized = horizontal || vertical;
+        let virtualized = false;
+        let mountedRange: { x: number; y: number; width: number; height: number } | undefined;
+
+        if (isVirtualized) {
+          const children = Array.from(el.children).filter((c) => c.nodeType === 1);
+          if (children.length > 20) {
+            // Many children suggests virtualization
+            const first = children[0].getBoundingClientRect();
+            const last = children[children.length - 1].getBoundingClientRect();
+            virtualized = true;
+            mountedRange = {
+              x: first.left - b.left,
+              y: first.top - b.top,
+              width: last.right - first.left,
+              height: last.bottom - first.top,
+            };
+          }
+        }
+
         node.scroll = {
           horizontal,
           vertical,
@@ -1081,8 +1102,15 @@ export async function captureSelection(
           height: sh,
           x: scrollingEl.scrollLeft,
           y: scrollingEl.scrollTop,
+          totalWidth: rawScrollW,
+          totalHeight: rawScrollH,
+          virtualized,
+          mountedRange,
         };
         warn("Mounted content only. Initial scroll resets to origin");
+        if (virtualized) {
+          warn("Virtualized list detected — only mounted range captured");
+        }
       }
     } else if (
       !includeScrollable &&
