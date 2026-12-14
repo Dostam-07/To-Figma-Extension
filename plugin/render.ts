@@ -140,6 +140,7 @@ export type RenderOptions = {
   components?: boolean;
   cancel?: () => boolean;
   selectedViewportIndices?: number[];
+  designSystemOnly?: boolean; // import tokens/styles/components without layout frames
 };
 
 export type JobState =
@@ -176,7 +177,11 @@ export async function render(
   let layouts = 0,
     containers = 0,
     vectors = 0,
-    maxError = 0;
+    maxError = 0,
+    stylesCreated = 0,
+    variablesCreated = 0,
+    componentsCreated = 0,
+    instancesCreated = 0;
 
   async function font(t: Extract<Layer, { kind: "text" }>["text"]) {
     if (options.cancel?.()) throw Error("Import cancelled.");
@@ -425,6 +430,94 @@ export async function render(
   }
 
   try {
+    // Design System Only mode: skip layout building, just extract tokens/styles/components
+    if (options.designSystemOnly) {
+      progress("Extracting design system from all viewports…");
+      const allNodes: Output[] = [];
+      for (const variant of data.variants ?? []) {
+        const built = await build(variant.root);
+        allNodes.push(built);
+      }
+      survivingMade.push(...allNodes);
+
+      if (options.designSystem) {
+        progress("Generating design system tokens & styles…");
+        const allCssTokenModes: NonNullable<CaptureMeta["cssTokenModes"]> = [];
+        if (data.meta?.cssTokenModes) {
+          allCssTokenModes.push(...data.meta.cssTokenModes);
+        }
+        for (const variant of data.variants ?? []) {
+          if (variant.meta?.cssTokenModes) {
+            allCssTokenModes.push(...variant.meta.cssTokenModes);
+          }
+        }
+        const ds = await applyDesignSystem(
+          survivingMade.filter((n) => !n.removed),
+          warnings,
+          {
+            tx,
+            cancel: options.cancel,
+            cssTokens: data.meta?.cssTokens,
+            cssTokenModes: allCssTokenModes.length > 0 ? allCssTokenModes : undefined,
+          },
+        );
+        stylesCreated = ds.stylesCreated;
+        variablesCreated = ds.variablesCreated;
+      }
+
+      if (options.components) {
+        progress("Extracting reusable components…");
+        const frameRoots = survivingMade.filter((n): n is FrameNode => !n.removed && n.type === "FRAME");
+        if (frameRoots.length > 0) {
+          const comp = await extractComponentsAcrossRoots(frameRoots, warnings, {
+            tx,
+            cancel: options.cancel,
+          });
+          componentsCreated += comp.componentsCreated;
+          instancesCreated += comp.instancesCreated;
+        }
+      }
+
+      // Skip layout positioning for design system only
+      const liveNodes = survivingMade.filter((n) => !n.removed);
+      const liveTexts = liveNodes.filter((n) => n.type === "TEXT").length;
+
+      const summary = [
+        `${stylesCreated ? `${stylesCreated} styles` : ""}${variablesCreated ? ` · ${variablesCreated} variables` : ""}${componentsCreated ? ` · ${componentsCreated} components` : ""}`,
+        ...warnings,
+      ].join("\n") || "Design system extracted";
+
+      const report = {
+        jobState: "completed" as JobState,
+        name: "Design System",
+        requestedViewports: [],
+        viewports: [],
+        succeededViewports: [],
+        failedViewports: [],
+        cancelledViewports: [],
+        skippedViewports: [],
+        viewport: { width: 0, height: 0 },
+        breakpoints: data.meta?.breakpoints ?? [],
+        layers: liveNodes.length,
+        texts: liveTexts,
+        layouts: 0,
+        containers: 0,
+        coverage: 0,
+        vectors: 0,
+        stylesCreated,
+        variablesCreated,
+        componentsCreated,
+        instancesCreated,
+        assetsUsed: 0,
+        assetsTotal: data.assets.length,
+        maxError: 0,
+        scrolls: [],
+        substitutions: [],
+        warnings: [...warnings],
+      };
+      return { root: figma.createFrame(), roots: [], summary, report, jobState: "completed" };
+    }
+
     // Filter variants if specific viewport indices are selected
     let variantsToImport: typeof data.variants = data.variants;
     if (options.selectedViewportIndices && options.selectedViewportIndices.length > 0) {
@@ -532,11 +625,6 @@ export async function render(
         );
       }
     }
-
-    let stylesCreated = 0;
-    let variablesCreated = 0;
-    let componentsCreated = 0;
-    let instancesCreated = 0;
 
     // Aggregate cssTokenModes from all variants (including main capture) for multi-mode design system
     const allCssTokenModes: NonNullable<CaptureMeta["cssTokenModes"]> = [];

@@ -155,6 +155,36 @@ figma.ui.onmessage = async (message) => {
       return;
     }
 
+    if (message.type === "import-ds") {
+      const capture = unpack(message.raw);
+      const estimate = estimateComplexity(capture);
+      if (estimate.risk === "high" && !message.confirmed && !message.test) {
+        reply({
+          confirmNeeded: true,
+          estimate,
+          status:
+            "High complexity capture detected (may slow rendering or WebGL):\n" +
+            estimate.reasons.join("\n"),
+        });
+        return;
+      }
+      progress("Extracting design system…");
+      const result = await render(capture, false, progress, {
+        designSystem: !!message.options?.designSystem,
+        components: !!message.options?.components,
+        designSystemOnly: true,
+        cancel: () => cancelled,
+        selectedViewportIndices: undefined, // use all viewports for DS
+      });
+      reply({
+        done: true,
+        jobState: result.jobState,
+        status: result.summary,
+        report: "report" in result ? result.report : undefined,
+      });
+      return;
+    }
+
     if (message.type === "export") {
       if (!last || last.removed) throw Error("Import a component first.");
       const png = await last.exportAsync({

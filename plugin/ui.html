@@ -447,6 +447,10 @@
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
     Image Reference
   </button>
+  <button id="tab-ds" role="tab" aria-selected="false" title="Design System Only — import tokens, styles & components without layout">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="2"/></svg>
+    Design System
+  </button>
 </div>
 
 <section id="panel-url" class="panel card active">
@@ -493,6 +497,27 @@
       <input id="img-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
     </div>
   </div>
+</section>
+
+<section id="panel-ds" class="panel card">
+  <div style="text-align: center; padding: 20px;">
+    <strong>Design System Only Import</strong>
+    <p style="margin: 8px 0; color: var(--ink-muted); font-size: 12px;">
+      Import a multi-viewport capture bundle to extract a unified design system:<br>
+      tokens, styles, and reusable components — without layout frames.
+    </p>
+  </div>
+  <div class="checks" aria-label="Extraction options">
+    <label class="chk"><input type="checkbox" id="ds-tokens" checked /> Design tokens (colors, spacing, radius)</label>
+    <label class="chk"><input type="checkbox" id="ds-styles" checked /> Paint, text & effect styles</label>
+    <label class="chk"><input type="checkbox" id="ds-vars" checked /> Figma Variables (with light/dark modes)</label>
+    <label class="chk"><input type="checkbox" id="ds-comps" /> Reusable components (with variants)</label>
+  </div>
+  <div class="actions">
+    <button id="import-ds" class="primary" type="button" style="flex: 1">Import Design System</button>
+    <button id="cancel-btn-ds" type="button" disabled>Cancel</button>
+  </div>
+  <div id="ds-guide" class="guide" hidden></div>
 </section>
 
 <textarea
@@ -642,6 +667,7 @@
       ["#tab-url", "url"],
       ["#tab-clip", "clip"],
       ["#tab-img", "img"],
+      ["#tab-ds", "ds"],
     ]) {
       document
         .querySelector(id)
@@ -653,14 +679,18 @@
     document
       .querySelector("#panel-img")
       .classList.toggle("active", mode === "img");
+    document
+      .querySelector("#panel-ds")
+      .classList.toggle("active", mode === "ds");
     updatePasteBoxVisibility();
-    if (mode !== "img" && !(document.activeElement instanceof HTMLInputElement) && !field.hidden) {
+    if (mode !== "img" && mode !== "ds" && !(document.activeElement instanceof HTMLInputElement) && !field.hidden) {
       field.focus();
     }
   }
   document.querySelector("#tab-url").onclick = () => switchTab("url");
   document.querySelector("#tab-clip").onclick = () => switchTab("clip");
   document.querySelector("#tab-img").onclick = () => switchTab("img");
+  document.querySelector("#tab-ds").onclick = () => switchTab("ds");
   document.querySelector("#help-btn").onclick = () => {
     setupBox.hidden = !setupBox.hidden;
   };
@@ -1299,6 +1329,65 @@
     imgDrop.classList.remove("over");
     const f = e.dataTransfer?.files?.[0];
     if (f) void submitImageFile(f);
+  };
+
+  // Design System Only import handler
+  const dsTokensEl = document.querySelector("#ds-tokens") as HTMLInputElement;
+  const dsStylesEl = document.querySelector("#ds-styles") as HTMLInputElement;
+  const dsVarsEl = document.querySelector("#ds-vars") as HTMLInputElement;
+  const dsCompsEl = document.querySelector("#ds-comps") as HTMLInputElement;
+  const importDsBtn = document.querySelector("#import-ds") as HTMLButtonElement;
+  const cancelDsBtn = document.querySelector("#cancel-btn-ds") as HTMLButtonElement;
+
+  importDsBtn.onclick = async () => {
+    if (busy) return;
+    // For Design System Only, we need a multi-viewport bundle (from file or clipboard)
+    const raw = field.value.trim();
+    if (!raw.startsWith("TO-FIGMA/1 ")) {
+      setStatusBadge("Import failed", "err");
+      info.textContent = "Paste a multi-viewport To Figma bundle or load a bundle file.";
+      return;
+    }
+    const doc = JSON.parse(raw.slice("TO-FIGMA/1 ".length));
+    if (!Array.isArray(doc.variants) || doc.variants.length === 0) {
+      setStatusBadge("Import failed", "err");
+      info.textContent = "Design System Only requires a multi-viewport bundle. Capture multiple viewports first.";
+      return;
+    }
+    submitDsBundle(doc);
+  };
+
+  function submitDsBundle(doc: any) {
+    busy = true;
+    save.hidden = true;
+    cancelDsBtn.disabled = false;
+    currentRequestId = makeId();
+    setStatusBadge("Processing design system", "busy");
+    info.textContent = "Extracting tokens, styles & components…";
+    const options = {
+      designSystem: dsTokensEl.checked || dsStylesEl.checked || dsVarsEl.checked,
+      components: dsCompsEl.checked,
+      cancel: () => false,
+    };
+    const tx = new ImportTransaction(); // Need to access from plugin side
+    pendingImport = {
+      type: "import-ds",
+      requestId: currentRequestId,
+      raw: JSON.stringify(doc),
+      options,
+    };
+    send(pendingImport);
+  }
+
+  cancelDsBtn.onclick = () => {
+    if (busy) {
+      send({ type: "cancel", requestId: currentRequestId });
+      info.textContent = "Cancelling…";
+    }
+    busy = false;
+    cancelDsBtn.disabled = true;
+    save.hidden = true;
+    resetIdleBadge();
   };
 
   function isEditableInputTarget(node) {
