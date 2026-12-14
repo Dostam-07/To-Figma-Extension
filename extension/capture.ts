@@ -1189,9 +1189,24 @@ export async function captureSelection(
     const closedDetails =
       el.localName === "details" && !el.hasAttribute("open");
 
-    const rawChildNodes: Node[] = el.shadowRoot
-      ? Array.from(el.shadowRoot.childNodes)
-      : Array.from(el.childNodes);
+    // Collect child nodes including shadow DOM
+    const rawChildNodes: Node[] = [];
+    if (el.shadowRoot) {
+      rawChildNodes.push(...Array.from(el.shadowRoot.childNodes));
+    }
+    rawChildNodes.push(...Array.from(el.childNodes));
+
+    // Also traverse into shadow roots of child elements
+    const shadowHosts: Element[] = [];
+    for (const child of rawChildNodes) {
+      if (child.nodeType === 1) {
+        const childEl = child as Element;
+        if (childEl.shadowRoot) {
+          shadowHosts.push(childEl);
+        }
+      }
+    }
+
     const flatNodes: Node[] = [];
     for (const child of rawChildNodes) {
       if (child.nodeType === 1 && (child as Element).localName === "slot") {
@@ -1204,6 +1219,11 @@ export async function captureSelection(
       } else {
         flatNodes.push(child);
       }
+    }
+
+    // Add shadow DOM children from shadow hosts
+    for (const host of shadowHosts) {
+      flatNodes.push(...Array.from(host.shadowRoot!.childNodes));
     }
 
     for (const child of flatNodes) {
@@ -1238,6 +1258,13 @@ export async function captureSelection(
           }
           if (childGridRow && childGridRow !== "auto") {
             childNode.gridRow = childGridRow;
+          }
+          // Mark if element is in shadow DOM
+          const rootNode = childEl.getRootNode();
+          const isShadow = rootNode instanceof ShadowRoot;
+          childNode.inShadowDom = isShadow;
+          if (isShadow) {
+            childNode.shadowHostTag = rootNode.host?.tagName?.toLowerCase() || "";
           }
         }
         node.children.push(...childResult);

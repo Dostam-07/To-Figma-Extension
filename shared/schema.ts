@@ -109,6 +109,8 @@ const base = z.object({
   tableColumns: z.number().optional(),
   interactiveState: z.enum(["normal", "hover", "focus", "active"]).optional(),
   containerName: z.string().optional(),
+  inShadowDom: z.boolean().optional(),
+  shadowHostTag: z.string().optional(),
   containerType: z.string().optional(),
   wrapperScore: z.number().optional(),
 });
