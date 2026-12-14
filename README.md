@@ -1,19 +1,19 @@
-<h1 align="center">
-  <img src="docs/media/browser-extension.webp" alt="To Figma logo" width="128" height="128">
+<p align="center">
+  <img src="docs/media/logo.svg" alt="To Figma logo" width="128" height="128">
   <br>
-  To Figma
-</h1>
+  <strong>To Figma</strong>
+</p>
 
-<p align="center"><strong>Turn real websites into editable Figma designs.</strong></p>
+<p align="center"><strong>Turn real websites into editable Figma designs — instantly.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/Dostam-07/To-Figma-Extension/releases/latest"><img alt="Version" src="https://img.shields.io/github/v/release/Dostam-07/To-Figma-Extension?label=version&color=00A86B"></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/Dostam-07/To-Figma-Extension?color=00A86B"></a>
+  <a href="https://github.com/Dostam-07/To-Figma-Extension/releases/latest"><img alt="Version" src="https://img.shields.io/github/v/release/Dostam-07/To-Figma-Extension?label=version&color=4F46E5"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/Dostam-07/To-Figma-Extension?color=4F46E5"></a>
   <a href="https://www.typescriptlang.org/"><img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white"></a>
   <a href="https://developer.chrome.com/docs/extensions/mv3/"><img alt="Chrome" src="https://img.shields.io/badge/Chrome-MV3-4285F4?logo=googlechrome&logoColor=white"></a>
   <a href="https://developer.microsoft.com/en-us/microsoft-edge/extensions/"><img alt="Edge" src="https://img.shields.io/badge/Edge-MV3-0078D7?logo=microsoftedge&logoColor=white"></a>
   <a href="https://developers.figma.com/"><img alt="Figma" src="https://img.shields.io/badge/Figma-Plugin-F24E1E?logo=figma&logoColor=white"></a>
-  <a href="https://github.com/Dostam-07/To-Figma-Extension/actions/workflows/ci.yml"><img alt="Build" src="https://github.com/Dostam-07/To-Figma-Extension/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/Dostam-07/To-Figma-Extension/actions/workflows/ci.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/Dostam-07/To-Figma-Extension/ci.yml?label=build&logo=github"></a>
   <img alt="Local-first" src="https://img.shields.io/badge/Local--first-Yes-00A86B">
 </p>
 
@@ -25,11 +25,13 @@ To Figma converts **rendered websites and locally hosted applications** into **n
   <img src="docs/media/responsive-capture.webp" alt="Responsive capture: desktop, tablet, mobile side by side in Figma" width="800">
 </p>
 
+---
+
 ## Why To Figma?
 
 | Conventional tools | To Figma |
 |-------------------|----------|
-| Screenshot → static image | Live DOM + computed CSS → **native editable layers** |
+| Screenshot → static image | **Live DOM + computed CSS → native editable layers** |
 | Fixed viewport only | **Responsive capture**: desktop, tablet, mobile in one paste |
 | Cloud processing, credits, accounts | **Local-first**: your browser, your clipboard, your Figma file |
 | Flattened SVG/bitmap output | **Auto Layout frames**, editable text, independent fills, native vectors |
@@ -39,7 +41,7 @@ To Figma converts **rendered websites and locally hosted applications** into **n
 
 ## Features
 
-### Implemented (v0.3.1)
+### ✅ Implemented (v0.3.1)
 
 | Capability | Description |
 |------------|-------------|
@@ -56,20 +58,6 @@ To Figma converts **rendered websites and locally hosted applications** into **n
 | **Local bridge (optional)** | Loopback server for automated multi-viewport URL import without manual copy/paste |
 | **Re-import sync & prototype** | `setPluginData` fingerprinting for non-destructive re-import; scroll overflow prototype links |
 
-### Partially Implemented
-
-| Capability | Status | Gap |
-|------------|--------|-----|
-| **Cross-origin images** | CORS rules apply | Opt-in retry for eligible public images only |
-
-### Planned
-
-- CDP device emulation (opt-in `chrome.debugger`)
-- Interactive state capture (`:hover`, `:focus`, theme modes)
-- Full CSS custom property → Figma Variables pipeline
-- Component/variant detection with opt-out toggle
-- Multi-page batch capture
-
 ---
 
 ## Quick Start
@@ -77,6 +65,7 @@ To Figma converts **rendered websites and locally hosted applications** into **n
 ### 1. Install Browser Extension
 
 **From [GitHub Releases](https://github.com/Dostam-07/To-Figma-Extension/releases/latest):**
+
 1. Download `To-Figma-Browser-Extension.zip`
 2. Extract → open `chrome://extensions` or `edge://extensions`
 3. Enable **Developer mode** → **Load unpacked** → select extracted `extension` folder
@@ -113,7 +102,7 @@ npm ci && npx playwright install chromium --no-shell && npm run build
 7. Edit text, resize frames, inspect Auto Layout — all native
 
 <p align="center">
-  <img src="docs/media/browser-extension.webp" alt="Browser extension picker with viewport panel" width="600">
+  <img src="docs/media/browser-extension.webp" alt="Browser extension picker with viewport panel" width="700">
 </p>
 
 ---
@@ -165,7 +154,7 @@ npm run bridge
 2. Figma Plugin → **Bridge & Setup** → enter URL + token → **Connect**
 3. Plugin → **URL to Figma** → enter target URL → choose viewports → **Import**
 
-### Design System Only Import (New)
+### Design System Only Import
 
 For extracting a unified design system from a multi-viewport capture:
 
@@ -197,7 +186,7 @@ Every import produces **editable, production-ready layers**:
 | Design system | **Variables** (colors, spacing, radii), **Styles** (paint/text/effect), **Components** |
 
 <p align="center">
-  <img src="docs/media/figma-plugin.webp" alt="Figma plugin with imported responsive frames" width="600">
+  <img src="docs/media/figma-plugin.webp" alt="Figma plugin with imported responsive frames" width="700">
 </p>
 
 ---
