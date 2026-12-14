@@ -98,6 +98,7 @@ const base = z.object({
   gridAutoColumns: z.string().optional(),
   containerName: z.string().optional(),
   containerType: z.string().optional(),
+  wrapperScore: z.number().optional(),
 });
 const leaf = z.discriminatedUnion("kind", [
   base.extend({ kind: z.literal("text"), text }),

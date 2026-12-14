@@ -856,6 +856,25 @@ export async function captureSelection(
           ? ("paragraph" as const)
           : undefined;
     const appeared = appearance(s, warn);
+    const wrapperScore = (() => {
+      let score = 0;
+      if (el.localName === "div" || el.localName === "section" || el.localName === "span") score += 2;
+      if (el.childElementCount === 1) score += 3;
+      else if (el.childElementCount === 0) score += 1;
+      if (!s.backgroundColor || s.backgroundColor === "rgba(0, 0, 0, 0)") score += 2;
+      if (!s.border || s.border === "none") score += 1;
+      if (!s.boxShadow || s.boxShadow === "none") score += 1;
+      if (!s.borderRadius || s.borderRadius === "0px") score += 1;
+      if (!s.padding || s.padding === "0px") score += 1;
+      if (!s.margin || s.margin === "0px") score += 1;
+      if (s.display === "flex" || s.display === "grid" || s.display === "block") score -= 3;
+      if (el.classList.length > 0) score -= 2;
+      if (el.id) score -= 3;
+      if (el.getAttribute("role")) score -= 2;
+      if (el.getAttribute("aria-label")) score -= 2;
+      if (el.querySelector("[data-private], [role=button], a, button, input, textarea, select")) score -= 5;
+      return score;
+    })();
     const base = {
       widthPolicy: sizing("width"),
       heightPolicy: sizing("height"),
@@ -863,6 +882,7 @@ export async function captureSelection(
       ...appeared,
       name,
       box: { x: b.left - left, y: b.top - top, w: b.width, h: b.height },
+      wrapperScore,
     };
     // Read style and geometry before waiting for asset decoding.
     const backdrop = await background(s, !!appeared.gradient, warn);
