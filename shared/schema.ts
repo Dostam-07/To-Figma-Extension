@@ -106,6 +106,7 @@ const cssToken = z.object({
   name: z.string().min(1).max(120),
   value: z.string().min(1).max(200),
   kind: z.enum(["color", "number", "other"]),
+  mode: z.enum(["light", "dark", "custom"]).optional(),
 });
 
 const truncationInfo = z.object({
@@ -149,6 +150,16 @@ const meta = z
     selectionCount: z.number().int().positive().optional(),
     mode: z.enum(["quick", "full", "multi"]).optional(),
     cssTokens: z.array(cssToken).max(256).optional(),
+    cssTokenModes: z
+      .array(
+        z.object({
+          mode: z.enum(["light", "dark", "custom"]),
+          tokens: z.array(cssToken).max(256),
+          viewport: z.object({ width: size, height: size }),
+        }),
+      )
+      .max(8)
+      .optional(),
   })
   .optional();
 

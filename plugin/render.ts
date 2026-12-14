@@ -1,4 +1,4 @@
-import type { Capture, Layer, Color, Gradient } from "../shared/schema";
+import type { Capture, Layer, Color, Gradient, CaptureMeta } from "../shared/schema";
 import { applySizing, type Mapping } from "./responsive";
 import { inferStack } from "../shared/layout";
 import {
@@ -537,6 +537,17 @@ export async function render(
     let componentsCreated = 0;
     let instancesCreated = 0;
 
+    // Aggregate cssTokenModes from all variants (including main capture) for multi-mode design system
+    const allCssTokenModes: NonNullable<CaptureMeta["cssTokenModes"]> = [];
+    if (data.meta?.cssTokenModes) {
+      allCssTokenModes.push(...data.meta.cssTokenModes);
+    }
+    for (const variant of data.variants ?? []) {
+      if (variant.meta?.cssTokenModes) {
+        allCssTokenModes.push(...variant.meta.cssTokenModes);
+      }
+    }
+
     if (options.designSystem) {
       progress("Generating design system tokens & styles…");
       const ds = await applyDesignSystem(
@@ -546,6 +557,7 @@ export async function render(
           tx,
           cancel: options.cancel,
           cssTokens: data.meta?.cssTokens,
+          cssTokenModes: allCssTokenModes.length > 0 ? allCssTokenModes : undefined,
         },
       );
       stylesCreated = ds.stylesCreated;

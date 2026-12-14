@@ -95,6 +95,25 @@ function discoverCssTokens(
   return tokens;
 }
 
+function discoverCssTokensByMode(
+  doc: Document,
+  win: Window,
+): NonNullable<CaptureMeta["cssTokenModes"]> {
+  const tokens = discoverCssTokens(doc, win);
+  if (!tokens.length) return [];
+  const theme = detectTheme(doc, win);
+  return [
+    {
+      mode: theme,
+      tokens: tokens.map((t) => ({ ...t, mode: theme })),
+      viewport: {
+        width: win.innerWidth,
+        height: win.innerHeight,
+      },
+    },
+  ];
+}
+
 function detectTheme(doc: Document, win: Window): "light" | "dark" | "custom" {
   const root = doc.documentElement;
   const body = doc.body;
@@ -1172,6 +1191,7 @@ export async function captureSelection(
 
   const breakpoints = discoverBreakpoints(ownerDoc);
   const cssTokens = discoverCssTokens(ownerDoc, ownerWin);
+  const cssTokenModes = discoverCssTokensByMode(ownerDoc, ownerWin);
   const initialUrl = ownerWin.location.href;
   const key = /^(https?|file):/.test(initialUrl)
     ? await routeKey(initialUrl)
@@ -1234,6 +1254,7 @@ export async function captureSelection(
       selectionCount,
       mode,
       ...(cssTokens.length ? { cssTokens } : {}),
+      ...(cssTokenModes.length ? { cssTokenModes } : {}),
     };
   };
 

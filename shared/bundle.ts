@@ -1,5 +1,44 @@
-import type { Capture, Layer } from "./schema";
+import type { Capture, Layer, CaptureMeta } from "./schema";
 import { prefix } from "./transfer";
+
+type CssTokenModeEntry = {
+  mode: "light" | "dark" | "custom";
+  tokens: Array<{ name: string; value: string; kind: "color" | "number" | "other"; mode?: "light" | "dark" | "custom" }>;
+  viewport: { width: number; height: number };
+};
+
+function mergeCssTokenModes(
+  modes: CssTokenModeEntry[],
+): CssTokenModeEntry[] {
+  const byMode = new Map<
+    "light" | "dark" | "custom",
+    Map<string, { value: string; kind: "color" | "number" | "other"; viewport: { width: number; height: number } }>
+  >();
+  for (const entry of modes) {
+    const modeMap = byMode.get(entry.mode) ?? new Map();
+    for (const token of entry.tokens) {
+      const existing = modeMap.get(token.name);
+      if (!existing) {
+        modeMap.set(token.name, { value: token.value, kind: token.kind, viewport: entry.viewport });
+      }
+    }
+    byMode.set(entry.mode, modeMap);
+  }
+  const result: CssTokenModeEntry[] = [];
+  for (const [mode, tokens] of byMode) {
+    result.push({
+      mode,
+      tokens: Array.from(tokens.entries()).map(([name, data]) => ({
+        name,
+        value: data.value,
+        kind: data.kind,
+        mode,
+      })),
+      viewport: tokens.values().next().value?.viewport ?? { width: 0, height: 0 },
+    });
+  }
+  return result;
+}
 
 export function bundleCaptures(
   captures: Array<{ label?: string; capture: Capture }>,
@@ -15,6 +54,7 @@ export function bundleCaptures(
   const mergedAssets: string[] = [];
   const assetIndex = new Map<string, number>();
   const warnings = new Set<string>();
+  const allCssTokenModes: CssTokenModeEntry[] = [];
   function remapLayer(node: Layer, assets: string[]): Layer {
     const next: Layer = {
       ...node,
@@ -54,6 +94,9 @@ export function bundleCaptures(
           : vp.width <= 480
             ? "Mobile"
             : `Viewport ${idx + 1}`);
+    if (cap.meta?.cssTokenModes) {
+      allCssTokenModes.push(...cap.meta.cssTokenModes);
+    }
     return {
       label,
       viewport: vp,
@@ -62,6 +105,7 @@ export function bundleCaptures(
     };
   });
   const baseMeta = captures[captures.length - 1].capture.meta;
+  const mergedCssTokenModes = mergeCssTokenModes(allCssTokenModes as CssTokenModeEntry[]);
   return (
     prefix +
     JSON.stringify({
@@ -73,6 +117,7 @@ export function bundleCaptures(
         ...baseMeta,
         ...(requestId ? { requestId } : {}),
         viewport: variants[0].viewport,
+        ...(mergedCssTokenModes.length ? { cssTokenModes: mergedCssTokenModes } : {}),
       },
       variants,
     } satisfies Capture)

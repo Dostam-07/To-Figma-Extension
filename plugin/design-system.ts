@@ -109,6 +109,7 @@ export async function applyDesignSystem(
     tx?: ImportTransaction;
     cancel?: () => boolean;
     cssTokens?: CaptureMeta["cssTokens"];
+    cssTokenModes?: CaptureMeta["cssTokenModes"];
   } = {},
 ): Promise<{ stylesCreated: number; variablesCreated: number }> {
   let stylesCreated = 0;
@@ -151,17 +152,52 @@ export async function applyDesignSystem(
     /* Older plugin hosts omit async local style enumeration. */
   }
 
+  // Build token map by mode from cssTokenModes (preferred) or fall back to cssTokens
+  const tokensByMode = new Map<"light" | "dark" | "custom", Map<string, { value: string; kind: "color" | "number" | "other" }>>();
+  const modesPresent = new Set<"light" | "dark" | "custom">();
+
+  if (opts.cssTokenModes && opts.cssTokenModes.length > 0) {
+    for (const entry of opts.cssTokenModes) {
+      const modeMap = tokensByMode.get(entry.mode) ?? new Map();
+      for (const tok of entry.tokens) {
+        modeMap.set(tok.name, { value: tok.value, kind: tok.kind });
+      }
+      tokensByMode.set(entry.mode, modeMap);
+      modesPresent.add(entry.mode);
+    }
+  } else if (opts.cssTokens && opts.cssTokens.length > 0) {
+    // Backward compatibility: treat legacy cssTokens as "light" mode
+    const modeMap = new Map<string, { value: string; kind: "color" | "number" | "other" }>();
+    for (const tok of opts.cssTokens) {
+      modeMap.set(tok.name, { value: tok.value, kind: tok.kind });
+    }
+    tokensByMode.set("light", modeMap);
+    modesPresent.add("light");
+  }
+
   // Index explicit CSS custom property color names (provenance-preserving).
   const cssColorNames = new Map<string, string>();
-  for (const tok of opts.cssTokens ?? []) {
-    if (tok.kind === "color") {
-      const k = cssColorToKey(tok.value);
-      if (k && !cssColorNames.has(k)) cssColorNames.set(k, tok.name);
+  for (const modeMap of tokensByMode.values()) {
+    for (const [, tok] of modeMap) {
+      if (tok.kind === "color") {
+        const k = cssColorToKey(tok.value);
+        if (k && !cssColorNames.has(k)) {
+          // Find the original token name from any mode
+          for (const entry of opts.cssTokenModes ?? []) {
+            const found = entry.tokens.find(t => t.value === tok.value && t.kind === "color");
+            if (found) {
+              cssColorNames.set(k, found.name);
+              break;
+            }
+          }
+        }
+      }
     }
   }
 
   let colorCollection: VariableCollection | undefined;
   const colorVars = new Map<string, Variable>();
+  const modeIds = new Map<"light" | "dark" | "custom", string>();
   try {
     if (typeof figma.variables?.createVariableCollection === "function") {
       const existing = await figma.variables.getLocalVariableCollectionsAsync();
@@ -172,19 +208,44 @@ export async function applyDesignSystem(
         colorCollection = figma.variables.createVariableCollection("To Figma · Tokens");
         opts.tx?.createdCollections.push(colorCollection);
       }
-      if (
-        colorCollection &&
-        typeof figma.variables.getLocalVariablesAsync === "function"
-      ) {
-        const existingVars = await figma.variables.getLocalVariablesAsync("COLOR");
-        for (const v of existingVars) {
-          if (v.variableCollectionId === colorCollection.id) {
-            const val = v.valuesByMode?.[colorCollection.defaultModeId] as
-              | RGBA
-              | undefined;
-            if (val && typeof val.r === "number") {
-              const k=JSON.stringify([val.r,val.g,val.b,val.a??1]);
-              colorVars.set(k, v);
+      // Ensure Light and Dark modes exist
+      if (colorCollection) {
+        const existingModes = new Set(colorCollection.modes.map(m => m.name));
+        if (!existingModes.has("Light")) {
+          colorCollection.addMode("Light");
+        }
+        if (!existingModes.has("Dark")) {
+          colorCollection.addMode("Dark");
+        }
+        // Add custom modes if present
+        for (const mode of modesPresent) {
+          if (mode === "custom" && !existingModes.has("Custom")) {
+            colorCollection.addMode("Custom");
+          }
+        }
+        // Map mode names to mode IDs
+        for (const mode of colorCollection.modes) {
+          if (mode.name === "Light") modeIds.set("light", mode.modeId);
+          else if (mode.name === "Dark") modeIds.set("dark", mode.modeId);
+          else if (mode.name === "Custom") modeIds.set("custom", mode.modeId);
+        }
+        if (
+          typeof figma.variables.getLocalVariablesAsync === "function"
+        ) {
+          const existingVars = await figma.variables.getLocalVariablesAsync("COLOR");
+          for (const v of existingVars) {
+            if (v.variableCollectionId === colorCollection.id) {
+              // Use first mode for indexing
+              const firstModeId = colorCollection.modes[0]?.modeId;
+              if (firstModeId) {
+                const val = v.valuesByMode?.[firstModeId] as
+                  | RGBA
+                  | undefined;
+                if (val && typeof val.r === "number") {
+                  const k = JSON.stringify([val.r, val.g, val.b, val.a ?? 1]);
+                  colorVars.set(k, v);
+                }
+              }
             }
           }
         }
@@ -198,12 +259,21 @@ export async function applyDesignSystem(
     );
   }
 
-  const dimensions=new Map<string,Variable>()
-  if(colorCollection&&figma.variables?.getLocalVariablesAsync){
-    try{
-    const mode=colorCollection.defaultModeId
-    for(const v of await figma.variables.getLocalVariablesAsync("FLOAT"))if(v.variableCollectionId===colorCollection.id)dimensions.set(v.name+"="+v.valuesByMode[mode],v)
-    }catch{warnings.add("Could not inspect existing dimensions.")}
+  const dimensions = new Map<string, Variable>();
+  if (colorCollection && figma.variables?.getLocalVariablesAsync) {
+    try {
+      for (const v of await figma.variables.getLocalVariablesAsync("FLOAT")) {
+        if (v.variableCollectionId === colorCollection.id) {
+          // Index by name+value for first mode
+          const firstModeId = colorCollection.modes[0]?.modeId;
+          if (firstModeId) {
+            dimensions.set(v.name + "=" + v.valuesByMode[firstModeId], v);
+          }
+        }
+      }
+    } catch {
+      warnings.add("Could not inspect existing dimensions.");
+    }
   }
   for (let idx = 0; idx < nodes.length; idx++) {
     if (opts.cancel?.()) throw Error("Import cancelled.");
@@ -218,19 +288,31 @@ export async function applyDesignSystem(
        const value=node[field]
        if(!Number.isFinite(value)||value<=0)continue
        const kind=field.endsWith("Radius")?"radius":"space"
-       const explicit=opts.cssTokens?.filter(t=>t.kind==="number"&&t.value===value+"px"&&(kind==="radius"?/radius|round/i:/gap|space|padding/i).test(t.name))
-       const name=explicit?.length===1?"css/"+explicit[0].name.slice(2):"inferred/"+kind+"/"+value
-       const key=name+"="+value
-       try{
-       let v=dimensions.get(key)
-       if(!v){
-        v=figma.variables.createVariable(name,colorCollection,"FLOAT")
-        opts.tx?.variables.push(v)
-        v.setValueForMode(colorCollection.defaultModeId,value)
-        dimensions.set(key,v);variablesCreated++
+       // Check all modes for explicit token match - the key IS the token name
+       let explicitName: string | undefined;
+       for (const modeMap of tokensByMode.values()) {
+         const found = Array.from(modeMap.entries()).find(
+           ([name, tok]) => tok.kind === "number" && tok.value === value + "px" &&
+             (kind === "radius" ? /radius|round/i.test(name) : /gap|space|padding/i.test(name))
+         );
+         if (found) { explicitName = found[0]; break; }
        }
-       node.setBoundVariable(field,v)
-       }catch{warnings.add("Could not bind all spacing and radius values.")}
+       const name = explicitName ? "css/" + explicitName.slice(2) : "inferred/" + kind + "/" + value;
+       const key = name + "=" + value;
+       try {
+       let v = dimensions.get(key);
+       if (!v) {
+        v = figma.variables.createVariable(name, colorCollection, "FLOAT");
+        opts.tx?.variables.push(v);
+        // Set value for all modes (same value for spacing/radius across themes)
+        for (const modeId of modeIds.values()) {
+          v.setValueForMode(modeId, value);
+        }
+        dimensions.set(key, v);
+        variablesCreated++;
+       }
+       node.setBoundVariable(field, v);
+       } catch { warnings.add("Could not bind all spacing and radius values."); }
       }
     }
 
@@ -266,12 +348,32 @@ export async function applyDesignSystem(
                   "COLOR",
                 );
                 opts.tx?.variables.push(v);
-                v.setValueForMode(colorCollection.defaultModeId, {
+                // Set values for each mode from captured tokens; fall back to the current fill for modes without a token.
+                const currentRgba = {
                   r: fill.color.r,
                   g: fill.color.g,
                   b: fill.color.b,
                   a: fill.opacity ?? 1,
-                });
+                };
+                if (modeIds.size > 0) {
+                  for (const [mode, modeId] of modeIds) {
+                    const modeMap = tokensByMode.get(mode);
+                    let modeValue = currentRgba;
+                    if (modeMap && cssVarName) {
+                      const token = modeMap.get(cssVarName);
+                      if (token) {
+                        const parsed = cssColorToKey(token.value);
+                        if (parsed) {
+                          const [r, g, b, aPct] = parsed.split("-").map(Number);
+                          modeValue = { r: r / 255, g: g / 255, b: b / 255, a: aPct / 100 };
+                        }
+                      }
+                    }
+                    v.setValueForMode(modeId, modeValue);
+                  }
+                } else {
+                  v.setValueForMode(colorCollection.defaultModeId, currentRgba);
+                }
                 colorVars.set(key, v);
                 variablesCreated++;
                 paint = figma.variables.setBoundVariableForPaint(
