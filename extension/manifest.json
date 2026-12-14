@@ -18,5 +18,6 @@
   },
   
 "permissions": ["activeTab", "scripting","storage","alarms"],
+  "optional_permissions": ["debugger"],
   "background": { "service_worker": "worker.js" }
 }

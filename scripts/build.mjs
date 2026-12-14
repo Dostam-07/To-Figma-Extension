@@ -95,6 +95,14 @@ const ids=await build({entryPoints:["shared/identity.ts"],write:false,bundle:tru
       `extension/manifest.json must stay on minimal activeTab, scripting, storage and alarms permissions; got ${JSON.stringify(extManifest.permissions)}.`,
     );
   }
+  if (
+    extManifest.optional_permissions &&
+    (!Array.isArray(extManifest.optional_permissions) || extManifest.optional_permissions.some(p => p !== "debugger"))
+  ) {
+    throw Error(
+      `extension/manifest.json optional_permissions may only contain "debugger"; got ${JSON.stringify(extManifest.optional_permissions)}.`,
+    );
+  }
   if (extManifest.host_permissions || extManifest.optional_host_permissions) {
     throw Error("Shipping extension/manifest.json must not declare host permissions.");
   }

@@ -48,7 +48,7 @@ export type CaptureConfig = {
   viewports: ViewportSpec[];
 };
 
-export type CaptureMethod = "live-tab" | "live-iframe";
+export type CaptureMethod = "live-tab" | "live-iframe" | "cdp";
 export type ViewportState =
   "pending" | "capturing" | "captured" | "failed" | "cancelled";
 

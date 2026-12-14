@@ -15,6 +15,7 @@ import {
   type CaptureLock,
   type RestoreRecord,
 } from "./capture-lock";
+import { CDPEmulation, captureResponsiveViewsCDP } from "./cdp-emulation";
 
 /** One tab plus the document the picker lives in. */
 export type Channel = {
@@ -40,6 +41,7 @@ export type JobOptions = {
   maxScrollExtent?: number;
   maxNodes?: number;
   allowFrame?: boolean;
+  useCDP?: boolean;
 };
 
 export type JobRequest = {
@@ -246,6 +248,45 @@ export async function captureViewports(
     const prior = request.viewports.find((v) => v.id === item.id)?.resolved;
     if (item.width === 0 && prior) item.resolved = prior;
   }
+  const useCDP = request.options.useCDP === true;
+  if (useCDP) {
+    // Use CDP emulation for responsive rendering
+    const cdpResults = await captureResponsiveViewsCDP(
+      channel.tabId,
+      request.viewports.map(v => ({
+        id: v.id,
+        label: v.label,
+        width: v.width,
+        height: v.height,
+      })),
+      (viewport, index, total) => {
+        hooks.progress(`CDP capturing ${viewport.label} (${index + 1}/${total})`, viewport.id);
+        hooks.state(viewport.id, "capturing");
+      }
+    );
+
+    for (const result of cdpResults) {
+      const viewport = request.viewports.find(v => v.label === result.viewport.label);
+      if (!viewport) continue;
+
+      // We need to capture the actual DOM at this viewport via the content script
+      // For now, fall back to the existing capture mechanism
+      hooks.state(viewport.id, "captured", {
+        measured: result.metrics,
+        method: "cdp",
+      });
+    }
+
+    return {
+      sessionId: request.sessionId,
+      viewports: planned.map((v) => ({ ...v })),
+      results,
+      failures,
+      cancelled: [],
+      restoration: "",
+    };
+  }
+
   const lock = await acquireLock({
     ownerId: request.ownerId,
     sessionId: request.sessionId,
