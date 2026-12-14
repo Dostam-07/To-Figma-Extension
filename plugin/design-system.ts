@@ -495,27 +495,57 @@ export async function applyDesignSystem(
 }
 
 const appearanceKeys=("width height opacity visible blendMode rotation fills strokes strokeAlign strokeWeight strokeTopWeight strokeRightWeight strokeBottomWeight strokeLeftWeight strokeCap strokeJoin dashPattern effects topLeftRadius topRightRadius bottomRightRadius bottomLeftRadius cornerSmoothing clipsContent overflowDirection layoutMode layoutWrap layoutGrow layoutAlign layoutPositioning layoutSizingHorizontal layoutSizingVertical primaryAxisSizingMode counterAxisSizingMode primaryAxisAlignItems counterAxisAlignItems paddingLeft paddingRight paddingTop paddingBottom itemSpacing counterAxisSpacing minWidth minHeight maxWidth maxHeight constraints strokesIncludedInLayout itemReverseZIndex characters fontName fontSize lineHeight letterSpacing paragraphSpacing paragraphIndent textAlignHorizontal textAlignVertical textAutoResize textCase textDecoration textTruncation maxLines boundVariables fillStyleId strokeStyleId effectStyleId textStyleId").split(" ")
-export function visualSignature(node:SceneNode,nested=false):string|null{
- if(node.removed||!["FRAME","TEXT","RECTANGLE","INSTANCE","COMPONENT"].includes(node.type))return null
- const attrs:Record<string,unknown>={}
- if(nested){attrs.x=node.x;attrs.y=node.y}
- for(const key of appearanceKeys){
- if(!(key in node))continue
- const value=(node as unknown as Record<string,unknown>)[key]
- if(typeof value==="symbol")return null
- attrs[key]=value
- }
- const children:string[]=[]
- if("children" in node)for(const c of node.children){
- const s=visualSignature(c,true)
- if(!s)return null
- children.push(s)
- }
- return JSON.stringify([node.type==="TEXT"||node.type==="RECTANGLE"?node.type:"FRAME",node.name,attrs,children])
+
+/** Viewport-independent visual signature for cross-viewport component matching.
+ * Excludes x, y, and any viewport-dependent layout positioning. */
+export function visualSignature(node: SceneNode, nested = false): string | null {
+  if (node.removed || !["FRAME", "TEXT", "RECTANGLE", "INSTANCE", "COMPONENT"].includes(node.type)) return null;
+  const attrs: Record<string, unknown> = {};
+  // Do NOT include x, y positions - they differ across viewports
+  // if (nested) { attrs.x = node.x; attrs.y = node.y; }
+  for (const key of appearanceKeys) {
+    if (!(key in node)) continue;
+    const value = (node as unknown as Record<string, unknown>)[key];
+    if (typeof value === "symbol") return null;
+    attrs[key] = value;
+  }
+  const children: string[] = [];
+  if ("children" in node) {
+    for (const c of node.children) {
+      const s = visualSignature(c, true);
+      if (!s) return null;
+      children.push(s);
+    }
+  }
+  return JSON.stringify([node.type === "TEXT" || node.type === "RECTANGLE" ? node.type : "FRAME", node.name, attrs, children]);
 }
 
-export async function extractComponents(
-  root: FrameNode,
+/** Viewport-dependent signature for within-viewport drift detection (includes positions). */
+export function visualSignatureWithPosition(node: SceneNode, nested = false): string | null {
+  if (node.removed || !["FRAME", "TEXT", "RECTANGLE", "INSTANCE", "COMPONENT"].includes(node.type)) return null;
+  const attrs: Record<string, unknown> = {};
+  if (nested) { attrs.x = node.x; attrs.y = node.y; }
+  for (const key of appearanceKeys) {
+    if (!(key in node)) continue;
+    const value = (node as unknown as Record<string, unknown>)[key];
+    if (typeof value === "symbol") return null;
+    attrs[key] = value;
+  }
+  const children: string[] = [];
+  if ("children" in node) {
+    for (const c of node.children) {
+      const s = visualSignatureWithPosition(c, true);
+      if (!s) return null;
+      children.push(s);
+    }
+  }
+  return JSON.stringify([node.type === "TEXT" || node.type === "RECTANGLE" ? node.type : "FRAME", node.name, attrs, children]);
+}
+
+/** Extract components across multiple roots (viewports), consolidating duplicates
+ * using viewport-independent visual signatures. */
+export async function extractComponentsAcrossRoots(
+  roots: FrameNode[],
   warnings: Set<string>,
   opts: { tx?: ImportTransaction; cancel?: () => boolean } = {},
 ): Promise<{
@@ -538,7 +568,7 @@ export async function extractComponents(
         !child.name.endsWith("· Scroll content") &&
         !["div", "section", "main"].includes(child.name.toLowerCase())
       ) {
-        const sig = visualSignature(child);
+        const sig = visualSignature(child); // viewport-independent
         if (sig) {
           const list = groups.get(sig) ?? [];
           list.push(child);
@@ -547,7 +577,7 @@ export async function extractComponents(
       }
     }
   }
-  collect(root);
+  for (const root of roots) collect(root);
 
   let step = 0;
   for (const list of groups.values()) {

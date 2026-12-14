@@ -3,8 +3,9 @@ import { applySizing, type Mapping } from "./responsive";
 import { inferStack } from "../shared/layout";
 import {
   applyDesignSystem,
-  extractComponents,
+  extractComponentsAcrossRoots,
   ImportTransaction,
+  visualSignatureWithPosition,
 } from "./design-system";
 
 const rgb = ({ r, g, b }: Color) => ({ r, g, b });
@@ -566,16 +567,14 @@ export async function render(
 
     if (options.components) {
       progress("Extracting reusable components…");
-      for (const r of roots) {
-        if (options.cancel?.()) throw Error("Import cancelled.");
-        if (!r.removed && r.type === "FRAME") {
-          const comp = await extractComponents(r, warnings, {
-            tx,
-            cancel: options.cancel,
-          });
-          componentsCreated += comp.componentsCreated;
-          instancesCreated += comp.instancesCreated;
-        }
+      const frameRoots = roots.filter((r): r is FrameNode => !r.removed && r.type === "FRAME");
+      if (frameRoots.length > 0) {
+        const comp = await extractComponentsAcrossRoots(frameRoots, warnings, {
+          tx,
+          cancel: options.cancel,
+        });
+        componentsCreated += comp.componentsCreated;
+        instancesCreated += comp.instancesCreated;
       }
     }
 
