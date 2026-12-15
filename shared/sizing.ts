@@ -20,6 +20,10 @@ export function sizing(
       end = horizontal ? 1 : 2;
     const dimension = horizontal ? "x" : "y";
     if (node.scroll || node.floating) return "FIXED";
+    if (horizontal && node.kind === "text" && node.text.metrics?.sizing === "intrinsic")
+      return "HUG";
+    if (!horizontal && node.kind === "text" && node.text.metrics)
+      return node.text.metrics.sizing === "clipped" ? "FIXED" : "HUG";
     if (parent && parent.size[dimension] !== "HUG") {
       const p = parent.node;
       const main = (parent.stack.axis === "row") === horizontal;
@@ -42,6 +46,7 @@ export function sizing(
         return "FILL";
     }
     if (node.kind === "text") {
+      if (horizontal && node.text.metrics?.sizing === "wrap") return "FIXED";
       // Outside Auto Layout, the measured width carries CSS block and grid alignment.
       if (horizontal && !parent) return "FIXED";
       // A percentage column reserves its share even if the text is short.

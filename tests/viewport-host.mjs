@@ -6,12 +6,12 @@ import { activate, args } from "./toolbar.mjs";
  * user does happens through the real toolbar action, the real closed shadow
  * overlay and real mouse clicks.
  */
-export async function openPicker(channel, url) {
+export async function openPicker(channel, url, { realWindow = false, viewport = { width: 1280, height: 800 } } = {}) {
   const ctx = await chromium.launchPersistentContext("", {
     channel,
-    headless: !process.env.VIEWPORT_HEADED,
-    viewport: { width: 1280, height: 800 },
-    deviceScaleFactor: 1,
+    headless: !realWindow && !process.env.VIEWPORT_HEADED,
+    viewport: realWindow ? null : viewport,
+    deviceScaleFactor: realWindow ? undefined : 1,
     args: ["--force-device-scale-factor=1", ...args],
   });
   const worker =

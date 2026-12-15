@@ -2,6 +2,9 @@ import { z } from "zod";
 import { sanitizeSvgText } from "./svg.ts";
 import { prefix } from "./transfer.ts";
 
+// The extension and plugin use restrictive script policies.
+z.config({ jitless: true });
+
 export const MAX_RAW_CAPTURE_CHARS = 128 * 1024 * 1024;
 export const MAX_TREE_DEPTH = 256;
 
@@ -35,17 +38,52 @@ const gradient = z.object({
     .min(2)
     .max(16),
 });
-const text = z.object({
-  value: z.string(),
+const textStyle = z.object({
   family: z.string(),
+  localFonts: z.array(z.string().min(1).max(128)).max(4).optional(),
   weight: number,
   italic: z.boolean(),
   size: number.positive(),
   line: number.positive(),
   tracking: number,
   color,
-  align: z.enum(["left", "center", "right", "justify"]),
+  decoration: z.enum(["UNDERLINE", "STRIKETHROUGH"]).optional(),
+  href: z.string().max(4096).regex(/^https?:\/\//).optional(),
 });
+const textRun = textStyle.extend({
+  start: size.int(),
+  end: size.int(),
+});
+const text = textStyle.extend({
+  value: z.string(),
+  align: z.enum(["left", "center", "right", "justify"]),
+  runs: z.array(textRun).max(2048).optional(),
+  metrics: z.object({
+    owner: z.string().max(96).optional(),
+    segments: size.int().positive(),
+    rects: z.array(box).max(2048),
+    content: box,
+    direction: z.enum(["ltr", "rtl"]),
+    whiteSpace: z.string().max(64),
+    wordSpacing: number,
+    wordBreak: z.string().max(64),
+    overflowWrap: z.string().max(64),
+    writingMode: z.string().max(64),
+    sizing: z.enum(["wrap", "intrinsic", "clipped"]),
+  }).optional(),
+}).superRefine(({ value, runs }, ctx) => {
+  let end = 0;
+  for (const run of runs ?? []) {
+    if (run.start !== end || run.end <= run.start || run.end > value.length) {
+      ctx.addIssue({ code: "custom", message: "Invalid or overlapping text range" });
+      return;
+    }
+    end = run.end;
+  }
+  if (runs?.length && end !== value.length)
+    ctx.addIssue({ code: "custom", message: "Incomplete text ranges" });
+});
+export type CapturedTextStyle = z.infer<typeof textStyle>;
 const base = z.object({
   name: z.string(),
   box,
@@ -73,6 +111,7 @@ const base = z.object({
   justify: z.enum(["start", "end", "between", "center"]).optional(),
   align: z.enum(["start", "center", "end"]).optional(),
   flow: z.enum(["row", "column", "infer", "free"]),
+  documentFlow: z.literal(true).optional(),
   padding: edges,
   scroll: z
     .object({

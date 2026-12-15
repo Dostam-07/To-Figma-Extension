@@ -37,6 +37,10 @@ The recorder has no Figma layout engine, so this is evidence for the bundle and 
 
 ## Verify the desktop import
 
+For the IANA inline-text regression, run `node scripts/iana-native-check.mjs msedge`. The shipping picker captures **Current viewport** in three independent, deliberately sized browser sessions. The script verifies two source paragraphs, the three Further Reading entries and their hyperlink ranges, then writes real browser screenshots, single captures and a combined bundle under `artifacts/iana-native`. The script needs network access to IANA. It does not verify Figma typesetting.
+
+Open the responsive bundle in the distributed plugin in Figma Desktop. For each variant, inspect the Example Domains article at 100%, follow the link ranges in the Further Reading list, and verify the matching RFC suffixes. Resize the article content frame and verify automatic wrapping, displacement of following text, and editable spacing. Read the integrity diagnostics before calling the import acceptable. Use the three individual bundle files for separate comparison PNG exports.
+
 1. Record the OS, Figma version, source browser, viewport, device pixel ratio, zoom, and installed fonts. Begin with 100% zoom, DPR 1, and a new blank Design file. Capture a real page element with the shipping extension (the synthetic test fixture from `npm test` is also acceptable for a controlled rerun, and is labeled as such).
 2. Import once in each mode. Move the first result aside before the second import. Check the layer tree, image fill, accessibility-based names, warning list, and undo behavior.
 3. Before editing, click **Export comparison PNG** in the plugin. It requests [exportAsync](https://developers.figma.com/docs/plugins/api/properties/nodes-exportasync/) at 1× with absolute bounds. If host downloads fail, export the frame manually at 1× and verify the crop. Save the result to `artifacts/figma.png`.

@@ -55,7 +55,7 @@ export type MultiPageConfig = {
   continueOnError?: boolean;
 };
 
-export type CaptureMethod = "live-tab" | "live-iframe" | "cdp";
+export type CaptureMethod = "live-tab" | "live-iframe";
 export type ViewportState =
   "pending" | "capturing" | "captured" | "failed" | "cancelled";
 

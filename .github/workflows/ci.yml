@@ -30,11 +30,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: TypeScript check (extension)
+      - name: TypeScript check
         run: npm run check
-
-      - name: TypeScript check (plugin)
-        run: npx tsc -p plugin
 
   test:
     name: Tests
@@ -54,10 +51,7 @@ jobs:
         run: npm ci
 
       - name: Install Playwright Chromium
-        run: npx playwright install chromium --no-shell
-
-      - name: Build
-        run: npm run build
+        run: npx playwright install --with-deps chromium --no-shell
 
       - name: Run tests
         run: npm test
@@ -99,6 +93,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: dist-packages
+          if-no-files-found: error
           path: |
             dist/To-Figma-Browser-Extension.zip
             dist/To-Figma-Figma-Plugin.zip

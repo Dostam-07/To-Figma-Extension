@@ -5,7 +5,7 @@ import { chromium } from "playwright";
 import { readFile, writeFile, mkdir, cp } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { dashboard, resources, standalone } from "../scripts/dashboard.mjs";
+import { dashboard, resources, standalone } from "./dashboard-fixture.mjs";
 import { plugin } from "./contract.mjs";
 
 const base = "artifacts/local/";
@@ -30,15 +30,15 @@ async function verify(raw, variant) {
     "layers",
     data.warnings,
   );
-  assert.equal(data.root.name, "Orbit studio");
+  assert.equal(data.root.name, "Scroll and asset fixture");
   assert.equal(
     nodes.filter(
-      (n) => n.name.startsWith("Task ") && /^Task [0-9]+$/.test(n.name),
+      (n) => n.name.startsWith("Row ") && /^Row [0-9]+$/.test(n.name),
     ).length,
     14,
   );
-  assert.ok(nodes.some((n) => n.text?.value === "Send brand guidelines"));
-  assert.ok(nodes.some((n) => n.text?.value === "Mono radio"));
+  assert.ok(nodes.some((n) => n.text?.value === "Cell A14"));
+  assert.ok(nodes.some((n) => n.text?.value === "Media 6"));
   const scrolls = nodes.filter((n) => n.scroll);
   assert.ok(scrolls.some((n) => n.scroll.height === 672 && n.scroll.vertical));
   assert.ok(
@@ -48,7 +48,7 @@ async function verify(raw, variant) {
     nodes.filter((n) => n.text).every((n) => n.text.family === "Inter"),
   );
   assert.equal(data.assets.length, 7);
-  assert.ok(nodes.find((n) => n.name === "Echo systems artwork").background);
+  assert.ok(nodes.find((n) => n.name === "Media 2 artwork").background);
   const bodyWithoutSourceUrl = JSON.stringify({
     ...data,
     meta: { ...data.meta, sourceUrl: undefined },
@@ -84,7 +84,7 @@ async function verify(raw, variant) {
   console.log("Recorder", m.status.split("\n").slice(0, 2));
   return nodes;
 }
-test("active-tab local dashboard", async (t) => {
+test("active-tab local regression fixture", async (t) => {
   const files = await resources();
   await standalone(files);
   const ctx = await chromium.launchPersistentContext("", {
@@ -242,7 +242,7 @@ test("active-tab local dashboard", async (t) => {
         await select(page, "mobile");
         const nodes = await verify(await paste(), "mobile");
         assert.equal(nodes[0].box.w, 390);
-        assert.ok(nodes.some((n) => n.name === "New project" && n.box.w > 300));
+        assert.ok(nodes.some((n) => n.name === "Test dialog" && n.box.w > 300));
         assert.ok(nodes.some((n) => n.text?.value === "Light mode"));
         await page.close();
       } finally {

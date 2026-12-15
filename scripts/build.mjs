@@ -10,6 +10,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { resolve } from "node:path";
+import { Script } from "node:vm";
 
 async function readUtf8Json(path) {
   const raw = await readFile(path, "utf8");
@@ -49,7 +50,13 @@ try {
 
   await copyFile("plugin/manifest.json", `${stagePlugin}/manifest.json`);
 const ids=await build({entryPoints:["shared/identity.ts"],write:false,bundle:true,format:"iife",globalName:"Identity"})
-  await writeFile(stagePlugin+"/ui.html",(await readFile("plugin/ui.html","utf8")).replace("<script>",()=>"<script>"+ids.outputFiles[0].text+"\n").replaceAll("__VERSION__",pkg.version))
+  const pluginUi = (await readFile("plugin/ui.html", "utf8"))
+    .replace("<script>", () => "<script>" + ids.outputFiles[0].text + "\n")
+    .replaceAll("__VERSION__", pkg.version);
+  for (const [, inlineScript] of pluginUi.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+    new Script(inlineScript, { filename: "plugin/ui.html" });
+  }
+  await writeFile(stagePlugin + "/ui.html", pluginUi);
   await copyFile("extension/pair.html",stageExt+"/pair.html")
   await copyFile("node_modules/zod/LICENSE",stageExt+"/ZOD-LICENSE.txt")
   await copyFile("node_modules/zod/LICENSE", `${stagePlugin}/ZOD-LICENSE.txt`);
@@ -95,13 +102,8 @@ const ids=await build({entryPoints:["shared/identity.ts"],write:false,bundle:tru
       `extension/manifest.json must stay on minimal activeTab, scripting, storage and alarms permissions; got ${JSON.stringify(extManifest.permissions)}.`,
     );
   }
-  if (
-    extManifest.optional_permissions &&
-    (!Array.isArray(extManifest.optional_permissions) || extManifest.optional_permissions.some(p => p !== "debugger"))
-  ) {
-    throw Error(
-      `extension/manifest.json optional_permissions may only contain "debugger"; got ${JSON.stringify(extManifest.optional_permissions)}.`,
-    );
+  if (extManifest.optional_permissions) {
+    throw Error("The distributed extension does not request optional API permissions.");
   }
   if (extManifest.host_permissions || extManifest.optional_host_permissions) {
     throw Error("Shipping extension/manifest.json must not declare host permissions.");

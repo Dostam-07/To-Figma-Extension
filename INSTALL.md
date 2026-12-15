@@ -1,8 +1,8 @@
-# Install To Figma 0.3.1
+# Install To Figma 0.3.3
 
 Use these three packages or unpack **To-Figma-Complete.zip** once. Keep the extracted folders in place. A browser or Figma development registration points at the folder you choose.
 
-Download the archives from [the releases page](https://github.com/Dostam-07/To-Figma-Extension/releases/latest), not from the repository tree: build output is not committed. Each archive already contains its own folder, so extracting it anywhere gives you `extension/`, `plugin/` or `bridge/` ready to load. `SHA256SUMS.txt` on the same release covers all four files.
+For this build, use the supplied archives or run `npm ci` and `npm run package` to create them under `dist/`. Published versions are listed on the [releases page](https://github.com/Dostam-07/To-Figma-Extension/releases/latest). Each archive contains its own `extension/`, `plugin/` or `bridge/` folder. The matching `SHA256SUMS.txt` covers all four files.
 
 | Package | Contains | Select |
 | --- | --- | --- |
@@ -12,7 +12,7 @@ Download the archives from [the releases page](https://github.com/Dostam-07/To-F
 
 For an existing source checkout the equivalent folders are `dist/extension`, `dist/plugin` and `dist/bridge`. Never load the source folder named `extension` or a test build under artifacts.
 
-Check the build you loaded: the extension's **Details** and the plugin footer both show the version. This release is **0.3.1** and includes the **Capture viewports** panel. If the picker has only a **+ Viewport** button, an older build is loaded: run `npm.cmd run package`, remove the old folder from `chrome://extensions` (or `edge://extensions`), and load the new one.
+Check the build you loaded: the extension's **Details** and the plugin footer both show the version. This release is **0.3.3** and includes the **Capture viewports** panel. If the picker has only a **+ Viewport** button, an older build is loaded: run `npm.cmd run package`, remove the old folder from `chrome://extensions` (or `edge://extensions`), and load the new one.
 
 ## Windows
 
@@ -27,7 +27,7 @@ Extract the ZIPs in Finder. Use the browser and Figma steps above. Install Node.
 
 ## Pair and import localhost
 
-1. Start your app and open its **exact URL** in Chrome or Edge. Keep that tab active in its browser window. You can include a port, query and hash route. Do not use a URL containing passwords or access keys. From the source checkout, `npm run acceptance` starts a synthetic app at `http://localhost:4175/`.
+1. Start your app and open its **exact URL** in Chrome or Edge. Keep that tab active in its browser window. You can include a port, query and hash route. Keep passwords and access keys out of the URL.
 2. Click the **To Figma** toolbar icon on the target page, then **Bridge**. In the separate extension window enter the printed address and token. In the launcher, type **u** then Enter for the address or **t** then Enter for the token. You can also select and copy them manually. Keep tokens private. Clipboard history can sync. Choose **Pair this page**. Close the small pairing window. Keep the picker open.
 3. Run **To Figma · Local** in Figma Desktop. Open **Bridge & Setup**, enter `http://localhost:4179` and the same token, then **Connect / Test**. Check the browser and tab. The service binds only to IPv4 loopback. The plugin uses the equivalent localhost address because Figma rejects numeric dev domains in this build.
 4. In **URL to Figma**, enter the tab URL including path, query and hash. Leave **Current tab** selected for the original state. For three sizes, clear **Current tab** and select **Desktop** (1440 × 900), **Tablet** (768 × 1024) and **Mobile** (390 × 844). Leave nested scrollables and Auto Layout checked. Design system generation and component extraction are optional. Keep components off unless testing.

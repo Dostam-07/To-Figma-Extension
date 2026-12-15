@@ -9,6 +9,7 @@ import {
 import { sanitizeSvgText } from "../shared/svg";
 import { parseMediaBreakpoints } from "../shared/viewports";
 import { appearance, clear, color, px } from "./style";
+import { alignment as textAlignment, inlineText, localFontHints, measuredLine, textStyle } from "./inline-text";
 
 export function discoverBreakpoints(doc: Document = document): number[] {
   const conditions: string[] = [];
@@ -321,6 +322,14 @@ function intersectClip(a: ClipRect | undefined, b: ClipRect): ClipRect {
   };
 }
 
+function composedChildren(el: Element): Node[] {
+  return Array.from((el.shadowRoot ?? el).childNodes).flatMap(child => {
+    if (child.nodeType !== 1 || (child as Element).localName !== "slot") return [child];
+    const assigned = (child as HTMLSlotElement).assignedNodes({ flatten: true });
+    return assigned.length ? assigned : Array.from(child.childNodes);
+  });
+}
+
 function lines(
   n: Text,
   s: CSSStyleDeclaration,
@@ -329,6 +338,7 @@ function lines(
   top: number,
   warn: (msg: string) => void,
   clip?: ClipRect,
+  fonts?: ReturnType<typeof localFontHints>,
 ): Layer[] {
   if (
     !n.data.trim() ||
@@ -342,50 +352,58 @@ function lines(
   const bounds = range.getBoundingClientRect();
   if (!bounds.width || !bounds.height) return [];
   if (outsideClip(bounds, clip)) return [];
-  const size = px(s.fontSize);
-  const rects = Array.from(range.getClientRects());
-  const line =
-    px(s.lineHeight) ||
-    (rects.length > 1 ? rects[1].top - rects[0].top : 0) ||
-    size * 1.2;
-  const value = s.whiteSpace.startsWith("pre")
-    ? n.data
-    : n.data.trim().replace(/\s+/g, " ");
-  if (rects.length > 1 || s.textTransform !== "none") {
-    warn("Text wrapping or case may differ");
+  const rects = Array.from(range.getClientRects()).filter(r => r.width > 0 && r.height > 0);
+  if (!rects.length) return [];
+  const line = measuredLine(s, rects);
+  if (s.textTransform !== "none") warn("CSS text case may differ");
+  const fragments: { value: string; rect: DOMRect }[] = [];
+  if (rects.length === 1) {
+    fragments.push({ value: n.data, rect: rects[0] });
+  } else {
+    // A union box cannot represent a text segment starting mid-line. Locate
+    // each rendered fragment with a bounded search over its UTF-16 offsets.
+    let start = 0;
+    const normalize = (i: number) => {
+      const code = n.data.charCodeAt(i);
+      return code >= 0xdc00 && code <= 0xdfff ? i + 1 : i;
+    };
+    for (let i = 0; i < rects.length && start < n.length; i++) {
+      const rect = rects[i];
+      let lo = start + 1, hi = n.length;
+      if (i < rects.length - 1) {
+        while (lo < hi) {
+          const mid = Math.floor((lo + hi + 1) / 2);
+          range.setStart(n, start);
+          range.setEnd(n, normalize(mid));
+          const spans = Array.from(range.getClientRects()).filter(r => r.width > 0 && r.height > 0).length > 1;
+          if (spans) hi = mid - 1;
+          else lo = mid;
+        }
+      } else lo = n.length;
+      const end = normalize(lo);
+      fragments.push({ value: n.data.slice(start, end), rect });
+      start = end;
+    }
+    warn("Inline flow kept as individual rendered text fragments");
   }
-  const align =
-    s.textAlign === "center"
-      ? "center"
-      : ["right", "end"].includes(s.textAlign)
-        ? "right"
-        : s.textAlign === "justify"
-          ? "justify"
-          : "left";
-  return [
-    {
+  return fragments.flatMap(({ value, rect }) => {
+    value = /^(pre|pre-wrap|break-spaces)$/.test(s.whiteSpace)
+      ? value.replace(/[\r\n]+$/, "")
+      : value.trim().replace(/[\t\n\f\r ]+/g, " ");
+    if (!value || outsideClip(rect, clip)) return [];
+    return [{
       ...blank(),
       kind: "text",
       name: value.slice(0, 50),
       box: {
-        x: bounds.left - left,
-        y: bounds.top - top + (rects[0].height - line) / 2,
-        w: Math.ceil(bounds.width * 100) / 100,
-        h: Math.max(line, bounds.height - rects[0].height + line),
+        x: rect.left - left,
+        y: rect.top - top + (rect.height - line) / 2,
+        w: Math.ceil(rect.width * 100) / 100,
+        h: line,
       },
-      text: {
-        value,
-        size,
-        line,
-        tracking: px(s.letterSpacing),
-        family: s.fontFamily.split(",")[0].replace(/['"]/g, "").trim(),
-        weight: px(s.fontWeight),
-        italic: s.fontStyle !== "normal",
-        color: color(s.color),
-        align,
-      },
-    },
-  ];
+      text: { ...textStyle(s, line, fonts), value, align: textAlignment(s) },
+    }];
+  });
 }
 
 export type CaptureOptions = {
@@ -707,6 +725,15 @@ export async function captureSelection(
     const label = labelFor(el);
     return (m: string) => warnings.add(label + " · " + m);
   }
+  const fontHintCache = new WeakMap<Document, ReturnType<typeof localFontHints>>();
+  function fontHints(doc: Document) {
+    let fonts = fontHintCache.get(doc);
+    if (!fonts) {
+      fonts = localFontHints(doc);
+      fontHintCache.set(doc, fonts);
+    }
+    return fonts;
+  }
 
   async function revealLazyInScroller(el: Element) {
     const lazyImgs = Array.from(el.querySelectorAll("img")).filter(
@@ -767,7 +794,8 @@ export async function captureSelection(
       truncationReasons.add(msg);
       return [];
     }
-    if (++count % 100 === 0) {
+    const sourceIndex = ++count;
+    if (sourceIndex % 100 === 0) {
       progress(count);
       await new Promise((r) => setTimeout(r, 0));
     }
@@ -796,12 +824,22 @@ export async function captureSelection(
     ) {
       return [];
     }
-    if (s.display === "contents") {
+    const b = el.getBoundingClientRect();
+    if (s.display === "contents" || !b.width || !b.height) {
+      const hasBox = s.display !== "contents";
+      // Floats can paint outside a zero-height list. A zero-size border box
+      // does not imply zero visible descendants unless that axis clips.
+      if (hasBox && (
+        !b.width && s.overflowX !== "visible" ||
+        !b.height && s.overflowY !== "visible" ||
+        /\b(paint|strict|content)\b/.test(s.contain)
+      )) return [];
       const children: Layer[] = [];
-      for (const child of el.childNodes) {
+      for (const child of composedChildren(el)) {
         if (child.nodeType === 3) {
           children.push(
-            ...lines(child as Text, s, parentDoc, left, top, warnFor(el), clip),
+            ...lines(child as Text, parentWin.getComputedStyle((child as Text).parentElement ?? el),
+              parentDoc, left, top, warnFor(el), clip, fontHints(parentDoc)),
           );
         } else if (child.nodeType === 1) {
           children.push(
@@ -818,17 +856,24 @@ export async function captureSelection(
           );
         }
       }
-      return children;
-    }
-    const b = el.getBoundingClientRect();
-    if (!b.width || !b.height) {
-      const collapsedDetails =
-        el.parentElement?.localName === "details" &&
-        !el.parentElement.hasAttribute("open");
-      if (el.childElementCount && !collapsedDetails) {
-        warnings.add("Zero-size wrapper and descendants omitted");
-      }
-      return [];
+      if (!hasBox || !children.length) return children;
+      const x = Math.min(b.left - left, ...children.map(n => n.box.x));
+      const y = Math.min(b.top - top, ...children.map(n => n.box.y));
+      const w = Math.max(b.right - left, ...children.map(n => n.box.x + n.box.w)) - x;
+      const h = Math.max(b.bottom - top, ...children.map(n => n.box.y + n.box.h)) - y;
+      return [{
+        ...blank(),
+        kind: "frame",
+        name: labelFor(el),
+        box: { x, y, w, h },
+        opacity: Number(s.opacity),
+        floating: ["absolute", "fixed", "sticky"].includes(s.position),
+        flow: "infer",
+        children: children.map(child => ({
+          ...child,
+          box: { ...child.box, x: child.box.x - x, y: child.box.y - y },
+        })),
+      }];
     }
     if (!isRoot && outsideClip(b, clip)) {
       nodesOmitted++;
@@ -1013,6 +1058,8 @@ export async function captureSelection(
       background: backdrop,
       kind: "frame",
       flow,
+      documentFlow: !flex && !grid && !isTable && /^(block|flow-root|list-item)$/.test(s.display) &&
+        s.writingMode === "horizontal-tb" ? true : undefined,
       children: [],
     };
     if (flex) {
@@ -1206,44 +1253,21 @@ export async function captureSelection(
     const closedDetails =
       el.localName === "details" && !el.hasAttribute("open");
 
-    // Collect child nodes including shadow DOM
-    const rawChildNodes: Node[] = [];
-    if (el.shadowRoot) {
-      rawChildNodes.push(...Array.from(el.shadowRoot.childNodes));
-    }
-    rawChildNodes.push(...Array.from(el.childNodes));
-
-    // Also traverse into shadow roots of child elements
-    const shadowHosts: Element[] = [];
-    for (const child of rawChildNodes) {
-      if (child.nodeType === 1) {
-        const childEl = child as Element;
-        if (childEl.shadowRoot) {
-          shadowHosts.push(childEl);
-        }
-      }
+    const ownedText = !closedDetails && !node.scroll
+      ? inlineText(el, b, s, node.padding, parentWin, excluded, warn, fontHints(parentDoc))
+      : undefined;
+    if (ownedText) {
+      ownedText.text.metrics!.owner = el.localName + "[" + sourceIndex + "]";
+      node.children.push({
+        ...blank(),
+        kind: "text",
+        name: ownedText.text.value.slice(0, 50),
+        ...ownedText,
+      });
     }
 
-    const flatNodes: Node[] = [];
-    for (const child of rawChildNodes) {
-      if (child.nodeType === 1 && (child as Element).localName === "slot") {
-        const assigned = (child as HTMLSlotElement).assignedNodes({
-          flatten: true,
-        });
-        flatNodes.push(
-          ...(assigned.length ? assigned : Array.from(child.childNodes)),
-        );
-      } else {
-        flatNodes.push(child);
-      }
-    }
-
-    // Add shadow DOM children from shadow hosts
-    for (const host of shadowHosts) {
-      flatNodes.push(...Array.from(host.shadowRoot!.childNodes));
-    }
-
-    for (const child of flatNodes) {
+    // A shadow root owns the rendered children; light DOM is visited through its slots.
+    for (const child of ownedText ? [] : composedChildren(el)) {
       if (
         closedDetails &&
         (child.nodeType !== 1 || (child as Element).localName !== "summary")
@@ -1252,7 +1276,7 @@ export async function captureSelection(
       }
       if (child.nodeType === 3) {
         node.children.push(
-          ...lines(child as Text, s, parentDoc, x, y, warn, nextClip),
+          ...lines(child as Text, parentWin.getComputedStyle((child as Text).parentElement ?? el), parentDoc, x, y, warn, nextClip, fontHints(parentDoc)),
         );
       } else if (child.nodeType === 1) {
         const childEl = child as Element;
@@ -1322,7 +1346,7 @@ export async function captureSelection(
     if (
       node.children.length === 1 &&
       only.kind === "text" &&
-      role !== "action" &&
+      (role !== "action" || (el.matches("a") && !!ownedText)) &&
       !node.paint.a &&
       !node.gradient &&
       !node.background &&

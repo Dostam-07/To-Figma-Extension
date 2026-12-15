@@ -2,6 +2,12 @@
 
 All notable changes to To Figma are documented here.
 
+## [0.3.3] — 2026-12-15
+
+- Reconstruct compatible paragraphs as editable text with styled ranges and hyperlink targets. Keep visible floated links inside zero-height CSS wrappers.
+- Apply measured normal-flow spacing through native vertical Auto Layout. Use font aliases from readable CSS and size compact labels to their text.
+- Audit imported geometry, text ownership, overlap, overflow, and font substitutions. The verified IANA structural results and open visual discrepancies are in [the progress record](PROGRESS.md).
+
 ## [0.3.1] — 2026-12-14
 
 ### Added

@@ -1,6 +1,6 @@
 {
   "name": "To Figma · Local",
-  "version": "0.3.1",
+  "version": "0.3.3",
   "manifest_version": 3,
   "description": "Select a rendered component or page and copy it as editable Figma layers.",
   "icons": {
@@ -18,6 +18,5 @@
   },
   
 "permissions": ["activeTab", "scripting","storage","alarms"],
-  "optional_permissions": ["debugger"],
   "background": { "service_worker": "worker.js" }
 }

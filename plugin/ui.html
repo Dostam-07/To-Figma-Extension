@@ -509,14 +509,11 @@
     </p>
   </div>
   <div class="checks" aria-label="Extraction options">
-    <label class="chk"><input type="checkbox" id="ds-tokens" checked /> Design tokens (colors, spacing, radius)</label>
-    <label class="chk"><input type="checkbox" id="ds-styles" checked /> Paint, text & effect styles</label>
-    <label class="chk"><input type="checkbox" id="ds-vars" checked /> Figma Variables (with light/dark modes)</label>
-    <label class="chk"><input type="checkbox" id="ds-comps" /> Reusable components (with variants)</label>
+    <label class="chk"><input type="checkbox" id="ds-tokens" checked /> Figma variables and styles</label>
+    <label class="chk"><input type="checkbox" id="ds-comps" /> Reusable components</label>
   </div>
   <div class="actions">
-    <button id="import-ds" class="primary" type="button" style="flex: 1">Import Design System</button>
-    <button id="cancel-btn-ds" type="button" disabled>Cancel</button>
+    <button id="import-ds" class="primary" type="button" style="flex: 1" disabled>Import Design System</button>
   </div>
   <div id="ds-guide" class="guide" hidden></div>
 </section>
@@ -573,7 +570,7 @@
 
 <script>
   const field = document.querySelector("#paste-box"),
-    info = document.querySelector("p"),
+    info = document.querySelector('p[role="status"]'),
     save = document.querySelector("#export"),
     conn = document.querySelector("#conn"),
     setupBox = document.querySelector("#setup-box"),
@@ -608,6 +605,7 @@
     clipViewports = document.querySelector("#clip-viewports"),
     clipVpList = document.querySelector("#clip-vp-list"),
     clipVpStatus = document.querySelector("#clip-vp-status"),
+    clipImport = document.querySelector("#clip-import"),
     clipSelectAll = document.querySelector("#clip-select-all"),
     clipClearAll = document.querySelector("#clip-clear-all");
 
@@ -1047,6 +1045,13 @@
         `${r.stylesCreated || 0} styles (${r.variablesCreated || 0} vars), ${r.componentsCreated || 0} comps`,
       ],
       ["Scrollables / Drift", `${r.scrolls.length}, ${r.maxError} px`],
+      ...(r.integrity ? [
+        ["Text source segments / duplicate owners", `${r.integrity.sourceTextSegments} / ${r.integrity.duplicateOwners}`],
+        ["Unexpected overlaps / text overflow", `${r.integrity.overlaps} / ${r.integrity.overflow}`],
+        ["Clipped text / order discrepancies", `${r.integrity.unexpectedClipping} / ${r.integrity.outOfOrder}`],
+        ["Absolute layers / measured block groups", `${r.integrity.absolute} / ${r.integrity.measuredBlocks}`],
+        ["Font substitutions", String(r.substitutions?.length ?? 0)],
+      ] : []),
     ];
     metricsEl.replaceChildren(
       ...rows.map(([label, value]) => {
@@ -1102,7 +1107,11 @@
  Identity.validateViews(doc,doc.variants||queue.automated?remaining:remaining.slice(0,1),queue.key,queue.sourceIdentity,queue.automated?queue.requestId:undefined)
  }catch(e){return {error:e.message}}
     }
-    return { ok: true, captureId: meta.captureId || null, isMultiBundle: Array.isArray(doc.variants) && doc.variants.length > 0 };
+    const variants = Array.isArray(doc?.variants) ? doc.variants : [];
+    if (variants.some(v => !v || typeof v.label !== "string")) {
+      return { error: "Invalid viewport data in this capture." };
+    }
+    return { captureId: meta.captureId || null, variants, isMultiBundle: variants.length > 0 };
   }
 
   function submit(raw, confirmed = false, extra = {}) {
@@ -1121,28 +1130,20 @@
       info.textContent = validation.error;
       return;
     }
-    // Detect multi-viewport bundle and show viewport selection for clipboard captures
-    let doc;
-    try {
-      doc = JSON.parse(raw.slice("TO-FIGMA/1 ".length));
-    } catch {
-      doc = null;
-    }
-    const isMultiBundle = Array.isArray(doc?.variants) && doc.variants.length > 0;
-    const isClipboardImport = !extra.fromFile && !queue?.automated && !extra.fromBridge;
+    const needsReview = validation.isMultiBundle && !queue && !extra.fromBridge;
+    if (needsReview) switchTab("clip");
 
-    if (isMultiBundle && isClipboardImport) {
+    if (needsReview) {
       // Show viewport selection UI for clipboard multi-viewport bundles
       clipViewports.hidden = false;
       clipVpList.innerHTML = "";
-      const capturedViewports = doc.variants.map((v, i) => ({
+      const capturedViewports = validation.variants.map((v, i) => ({
         label: v.label,
         width: v.viewport?.width || 0,
         height: v.viewport?.height || 0,
         index: i,
         captured: true,
       }));
-      let selectedCount = 0;
       for (const vp of capturedViewports) {
         const label = document.createElement("label");
         label.className = "chk";
@@ -1159,27 +1160,22 @@
         span.textContent = `${vp.label}${dims}`;
         label.appendChild(span);
         clipVpList.appendChild(label);
-        selectedCount++;
       }
       updateClipViewportStatus();
     } else {
       clipViewports.hidden = true;
     }
     riskBox.hidden = true;
-    busy = true;
+    busy = !needsReview;
     save.hidden = true;
-    cancelBtn.disabled = false;
+    cancelBtn.disabled = needsReview;
     currentRequestId = queue?.requestId || makeId();
-    setStatusBadge("Processing design", "busy");
+    setStatusBadge(needsReview ? "Review captured viewports" : "Processing design", needsReview ? "wait" : "busy");
     info.textContent = extra.partialWarnings
       ? `${extra.partialWarnings}\nProcessing captured design…`
-      : "Reading capture...";
+      : needsReview ? "Choose the viewports to import." : "Reading capture...";
     // Include selected viewport indices for multi-viewport bundles (clipboard or file)
-    let selectedViewportIndices = null;
-    if (isMultiBundle) {
-      // Keep the viewport selection UI visible for user to review
-      // Import will be triggered by explicit "Import selected" button click
-    }
+    const selectedViewportIndices = null;
     pendingImport = {
       type: "import",
       requestId: currentRequestId,
@@ -1194,7 +1190,7 @@
       selectedViewportIndices,
     };
     // Don't send yet for multi-viewport bundles - wait for user to click Import
-    if (!isMultiBundle) {
+    if (!needsReview) {
       send(pendingImport);
     }
   }
@@ -1206,6 +1202,7 @@
     for (const cb of checkboxes) {
       if (cb.checked) selected++;
     }
+    clipImport.disabled = selected === 0 || busy;
     if (total === 0) {
       clipVpStatus.textContent = "No viewports available. Capture responsive layouts using the browser extension first.";
     } else if (selected === 0) {
@@ -1232,7 +1229,7 @@
   };
 
   clipImport.onclick = () => {
-    if (!pendingImport || pendingImport.type !== "import") return;
+    if (busy || !pendingImport || pendingImport.type !== "import") return;
     const selectedIndices = Array.from(clipVpList.querySelectorAll("input[type=checkbox]:checked"))
       .map(cb => parseInt(cb.value, 10));
     if (selectedIndices.length === 0) {
@@ -1240,6 +1237,13 @@
       return;
     }
     pendingImport.selectedViewportIndices = selectedIndices;
+    pendingImport.mode = layoutMode;
+    pendingImport.designSystem = optDs.checked;
+    pendingImport.components = optComp.checked;
+    busy = true;
+    clipViewports.hidden = true;
+    cancelBtn.disabled = false;
+    info.textContent = "Reading selected viewports…";
     send(pendingImport);
   };
 
@@ -1260,11 +1264,16 @@
       return;
     }
     // For file imports, we also need to show the viewport selection for multi-viewport bundles
-    submit(text, false, { fromFile: true });
+    if (activeTab === "ds") stageDesignSystem(text);
+    else submit(text, false, { fromFile: true });
   };
 
   riskGo.onclick = () => {
-    if (pendingImport) submit(pendingImport.raw, true);
+    if (!pendingImport || busy) return;
+    pendingImport.confirmed = true;
+    riskBox.hidden = true;
+    busy = true;
+    send(pendingImport);
   };
   riskCancel.onclick = () => {
     pendingImport = null;
@@ -1351,63 +1360,58 @@
     if (f) void submitImageFile(f);
   };
 
-  // Design System Only import handler
-  const dsTokensEl = document.querySelector("#ds-tokens") as HTMLInputElement;
-  const dsStylesEl = document.querySelector("#ds-styles") as HTMLInputElement;
-  const dsVarsEl = document.querySelector("#ds-vars") as HTMLInputElement;
-  const dsCompsEl = document.querySelector("#ds-comps") as HTMLInputElement;
-  const importDsBtn = document.querySelector("#import-ds") as HTMLButtonElement;
-  const cancelDsBtn = document.querySelector("#cancel-btn-ds") as HTMLButtonElement;
+  const dsTokensEl = document.querySelector("#ds-tokens");
+  const dsCompsEl = document.querySelector("#ds-comps");
+  const importDsBtn = document.querySelector("#import-ds");
+  let designSystemBundle;
 
-  importDsBtn.onclick = async () => {
+  function stageDesignSystem(raw) {
     if (busy) return;
-    // For Design System Only, we need a multi-viewport bundle (from file or clipboard)
-    const raw = field.value.trim();
-    if (!raw.startsWith("TO-FIGMA/1 ")) {
+    designSystemBundle = undefined;
+    importDsBtn.disabled = true;
+    let variants;
+    if (raw.startsWith("TO-FIGMA/1 ")) {
+      try {
+        variants = JSON.parse(raw.slice("TO-FIGMA/1 ".length))?.variants;
+      } catch {
+        // Report malformed data alongside other invalid bundle inputs.
+      }
+    }
+    if (!Array.isArray(variants) || variants.length === 0) {
       setStatusBadge("Import failed", "err");
-      info.textContent = "Paste a multi-viewport To Figma bundle or load a bundle file.";
+      info.textContent = "Paste or open a valid multi-viewport bundle.";
       return;
     }
-    const doc = JSON.parse(raw.slice("TO-FIGMA/1 ".length));
-    if (!Array.isArray(doc.variants) || doc.variants.length === 0) {
-      setStatusBadge("Import failed", "err");
-      info.textContent = "Design System Only requires a multi-viewport bundle. Capture multiple viewports first.";
-      return;
-    }
-    submitDsBundle(doc);
-  };
+    designSystemBundle = raw;
+    importDsBtn.disabled = false;
+    setStatusBadge("Design system bundle ready", "wait");
+    info.textContent = "Choose what to extract, then import the design system.";
+  }
 
-  function submitDsBundle(doc: any) {
+  importDsBtn.onclick = () => {
+    if (busy || !designSystemBundle || queue) return;
+    if (!dsTokensEl.checked && !dsCompsEl.checked) {
+      info.textContent = "Choose at least one extraction option.";
+      return;
+    }
     busy = true;
     save.hidden = true;
-    cancelDsBtn.disabled = false;
+    cancelBtn.disabled = false;
+    riskBox.hidden = true;
     currentRequestId = makeId();
     setStatusBadge("Processing design system", "busy");
     info.textContent = "Extracting tokens, styles & components…";
     const options = {
-      designSystem: dsTokensEl.checked || dsStylesEl.checked || dsVarsEl.checked,
+      designSystem: dsTokensEl.checked,
       components: dsCompsEl.checked,
-      cancel: () => false,
     };
-    const tx = new ImportTransaction(); // Need to access from plugin side
     pendingImport = {
       type: "import-ds",
       requestId: currentRequestId,
-      raw: JSON.stringify(doc),
+      raw: designSystemBundle,
       options,
     };
     send(pendingImport);
-  }
-
-  cancelDsBtn.onclick = () => {
-    if (busy) {
-      send({ type: "cancel", requestId: currentRequestId });
-      info.textContent = "Cancelling…";
-    }
-    busy = false;
-    cancelDsBtn.disabled = true;
-    save.hidden = true;
-    resetIdleBadge();
   };
 
   function isEditableInputTarget(node) {
@@ -1438,7 +1442,8 @@
     const text = event.clipboardData?.getData("text/plain") ?? "";
     if (!text && activeTab === "img") return;
     event.preventDefault();
-    submit(text);
+    if (activeTab === "ds") stageDesignSystem(text);
+    else submit(text);
   });
   save.onclick = () => send({ type: "export" });
 

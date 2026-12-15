@@ -156,7 +156,7 @@ export async function startBridge({port=4179,token=random(),leaseMs=15000,waitMs
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{
  const b=await startBridge({port:Number(process.argv[2]||4179)})
- console.log("To Figma · Bridge 0.3.1   |   Session expires in 8 hours\nBridge URL   "+b.url+"\nPairing token   "+b.token+"\nSelect and copy each value. Keep this window open. Ctrl+C stops the bridge and clears all jobs.")
+ console.log("To Figma · Bridge   |   Session expires in 8 hours\nBridge URL   "+b.url+"\nPairing token   "+b.token+"\nSelect and copy each value. Keep this window open. Ctrl+C stops the bridge and clears all jobs.")
  if(process.stdin.isTTY){
  console.log("Enter u to copy the URL or t to copy the token. Your OS clipboard may sync.")
  const cli=createInterface({input:process.stdin,output:process.stdout})
