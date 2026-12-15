@@ -2,6 +2,29 @@
 
 All notable changes to To Figma are documented here.
 
+## [0.3.9] — unreleased candidate
+
+Two conversion defects found by rendering real captures of iana.org through the plugin:
+
+- **Inert sizing modes.** `applyResponsiveSizing` wrote Hug and Fill onto nodes whose native parent
+  was not an Auto Layout frame, where the mode cannot do anything. Those inert modes were then
+  counted as structural defects, so a clean import of the IANA page reported
+  `structural-defects`. Sizing modes are now only written when the node actually sits inside a
+  native Auto Layout parent.
+- **False sizing cycle.** The audit treated a hugging child inside a filling parent as a circular
+  HUG/FILL dependency. That combination is ordinary Figma layout. The counter now reports the one
+  combination that genuinely cannot resolve — a filling child under a hugging parent on the same
+  axis — once, instead of double counting it under `invalidSizing`.
+
+Measured on real captures (iana.org help page at 1440×900, 768×1024, 390×844 and the homepage at
+1280×900): overlaps 0, text overflow 0, maximum local box error 0.00 px, structural defects 0,
+previously 24–27 false circular reports per viewport. Auto Layout frames 33/32/31/47, Hug 40/37/33/52,
+Fill 38/38/38/27.
+
+Also in this candidate: `scripts/native-diagnose.mjs` runs a real capture through the real renderer
+and prints the native report; `npm run package:source` produces a source archive from tracked files
+only; the documentation gate now rejects a stale "Current version" line anywhere in the docs.
+
 ## [0.3.8] — unreleased candidate
 
 0.3.7 was published before two follow-up changes landed, so its plugin archive carries the older

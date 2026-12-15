@@ -422,3 +422,49 @@ test("reflow growth keeps Hug parents honest and introduces no new overlap", asy
   assert.equal(after.overlaps, 0, "growth must not create a text overlap");
   assert.equal(after.ancestorOverflow, 0, "text must stay inside the card");
 });
+
+test("the audit counts a fill-in-hug cycle once and accepts a hug-in-fill child", async () => {
+  const { auditLayout } = await module("plugin/layout-audit.ts");
+  const build = (childMode, parentMode) => {
+    const kid = { kind: "frame", name: "Kid", box: { x: 0, y: 0, w: 50, h: 20 }, children: [] };
+    const parent = { kind: "frame", name: "Parent", box: { x: 0, y: 0, w: 100, h: 20 }, children: [kid] };
+    const parentNode = {
+      type: "FRAME",
+      layoutMode: "VERTICAL",
+      layoutSizingHorizontal: parentMode,
+      layoutSizingVertical: parentMode,
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 20,
+      absoluteTransform: [[1, 0, 0], [0, 1, 0]],
+    };
+    const kidNode = {
+      type: "FRAME",
+      layoutMode: "HORIZONTAL",
+      layoutSizingHorizontal: childMode,
+      layoutSizingVertical: childMode,
+      x: 0,
+      y: 0,
+      width: 50,
+      height: 20,
+      absoluteTransform: [[1, 0, 0], [0, 1, 0]],
+    };
+    kidNode.parent = parentNode;
+    parentNode.children = [kidNode];
+    const map = new Map([
+      [parent, { source: parent, node: parentNode, stack: null }],
+      [kid, { source: kid, node: kidNode, stack: null }],
+    ]);
+    return auditLayout([map], new Set(), false);
+  };
+
+  const cycle = build("FILL", "HUG");
+  assert.equal(cycle.circularSizing, 1, "fill under hug is the real cycle");
+  assert.equal(cycle.invalidSizing, 0, "and must not be counted twice");
+
+  // A hugging child inside a filling parent is ordinary Figma layout, not a cycle.
+  const healthy = build("HUG", "FILL");
+  assert.equal(healthy.circularSizing, 0);
+  assert.equal(healthy.invalidSizing, 0);
+});

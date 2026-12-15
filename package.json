@@ -1,7 +1,7 @@
 {
   "name": "to-figma-local",
   "private": true,
-  "version": "0.3.8",
+  "version": "0.3.9",
   "type": "module",
   "scripts": {
     "package": "npm run check && npm run build && npm run verify:plugin && node scripts/package.mjs && node scripts/verify-release.mjs",
@@ -19,7 +19,9 @@
     "verify:plugin": "node scripts/verify-plugin-bundle.mjs",
     "verify:docs": "node scripts/verify-docs.mjs",
     "verify:release": "node scripts/verify-release.mjs",
-    "media": "node scripts/media.mjs"
+    "media": "node scripts/media.mjs",
+    "native:diagnose": "node scripts/native-diagnose.mjs",
+    "package:source": "node scripts/package-source.mjs"
   },
   "devDependencies": {
     "@figma/plugin-typings": "1.143.0",

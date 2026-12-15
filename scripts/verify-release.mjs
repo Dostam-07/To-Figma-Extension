@@ -66,7 +66,12 @@ for (const line of sums) {
     assert.ok(
       !member.startsWith("/") &&
         !member.includes("..") &&
-        !member.includes("node_modules"),
+        !/(^|\/)(node_modules|\.git|\.claude|\.cache|\.browser|artifacts|fixtures|dist|coverage)\//.test(
+          member,
+        ) &&
+        !/\.(local\.json|log|zip)$/.test(member) &&
+        !/^\.env/.test(member),
+      `${name} must not contain generated, private or fixture paths: ${member}`,
     );
     // Members carry their own folder ("extension/manifest.json"), so they map
     // to dist/ unchanged; INSTALL.md lives at the repository root.

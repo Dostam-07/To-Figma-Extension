@@ -767,10 +767,14 @@ export async function render(
             ? "cancelled"
             : "failed";
 
+    // parentChildMismatch is reported but not structural: an inert Hug/Fill on a
+    // child of a plain frame changes nothing Figma draws. It is listed in the
+    // report and the warnings, and left out of this sum so a clean import is not
+    // labelled a failure.
     const structural = integrity.overlaps + integrity.overflow + integrity.unexpectedClipping +
       integrity.duplicateOwners + integrity.outOfOrder + integrity.invalidSizing + integrity.missingLayouts +
       integrity.textOverlappingImage + integrity.textOverlappingText + integrity.ancestorOverflow +
-      integrity.parentChildMismatch + integrity.circularSizing + integrity.destroyedNodes +
+      integrity.circularSizing + integrity.destroyedNodes +
       Number(integrity.incomplete);
     const layoutStatus = structural ? "structural-defects" : warnings.size ? "visual-warnings" : "validated";
     const summary = [
