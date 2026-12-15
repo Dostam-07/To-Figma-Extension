@@ -1,5 +1,11 @@
 # Engineering evidence
 
+## Further desktop checks on the published v0.3.10 plugin
+
+- Re-importing the same Desktop bundle in the same plugin session is rejected: status Import failed, message "Duplicate capture rejected: this capture was already imported." Restarting the plugin (Ctrl+Alt+P, Run last plugin) resets the history and the import then succeeds in Smart Auto Layout mode.
+- Frame resize with the fresh import selected: exported PNG measured 1440 x 910 before, 1200 x 910 after setting W to 1200. The root frame is W Fixed and H Hug, but the captured article is a fixed 1100 px column, so no re-wrap occurs at that width and the Hug height stays 909.59. Undo restored W 1440, H 909 Hug.
+- Text editing, adding and removing children, reflow-driven Hug growth and import cancellation could not be driven through Windows UI Automation this round (double-click and Ctrl-click at a paragraph kept the Frame selected). They stay open.
+
 ## Desktop acceptance of the 0.3.10 candidate
 
 - Figma Desktop 126.13.5 loaded the plugin from the published v0.3.10 archive. A real multi-viewport capture of iana.org imported as three independent frames: 297 layers, 106 text, 129 Auto Layout, 3 SVG (one per viewport), 0 assets, 4.19 px maximum local box error, 138 source text segments with 0 unexpected overlaps and 0 overflowing text boxes, status Imported with visual warnings. The API recorder reports the same layer, text and Auto Layout totals for the same bundle.

@@ -81,6 +81,21 @@ Run on the same machine with the plugin taken from the **published v0.3.10 archi
   and a three-viewport import through the browser-extension clipboard flow (the bundle was opened from
   file).
 
+#### Further editing checks on 0.3.10 (same session)
+
+- **Duplicate capture rejection.** Re-importing the same Desktop bundle in one plugin session is refused
+  with status **Import failed** and the line `Duplicate capture rejected: this capture was already
+  imported.`; closing and re-running the plugin (Run last plugin) clears the history and the bundle
+  imports again.
+- **Frame resize and undo.** With the fresh Smart import selected, setting the content width to 1200 in
+  the properties panel changed the exported PNG from **1440 x 910** to **1200 x 910**: the root frame is
+  `W Fixed` with `H Hug`, but the captured article inside is a fixed 1100 px column, so nothing re-wraps
+  at that width and the Hug height stays at 909.59. Undo returned the panel to **W 1440, H 909 Hug**.
+- **Deep selection.** With Windows UI Automation the text layers could not be reached: double-click and
+  Ctrl-click at a visible paragraph left the Frame selected, so text editing, typing longer and shorter
+  content, adding or removing children, Hug growth from reflowed text, and import cancellation with
+  rollback were **not exercised** on 0.3.10.
+
 1. Record the OS, Figma version, source browser, viewport, device pixel ratio, zoom, and installed fonts. Begin with 100% zoom, DPR 1, and a new blank Design file. Capture a real page element with the shipping extension (the synthetic test fixture from `npm test` is also acceptable for a controlled rerun, and is labeled as such).
 2. Import once in each mode. Move the first result aside before the second import. Check the layer tree, image fill, accessibility-based names, warning list, and undo behavior.
 3. Before editing, click **Export comparison PNG** in the plugin. It requests [exportAsync](https://developers.figma.com/docs/plugins/api/properties/nodes-exportasync/) at 1× with absolute bounds. If host downloads fail, export the frame manually at 1× and verify the crop. Save the result to `artifacts/figma.png`.
