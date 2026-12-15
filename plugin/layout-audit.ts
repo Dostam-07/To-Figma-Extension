@@ -105,7 +105,9 @@ function auditViewport(root: Layer, mappings: Map<Layer, Mapping>, warnings: Set
       if (parentNode && hasLayout(parentNode) &&
           (node.layoutSizingHorizontal === "FILL" && parentNode.layoutSizingHorizontal === "HUG" ||
            node.layoutSizingVertical === "FILL" && parentNode.layoutSizingVertical === "HUG") ) {
-        result.invalidSizing++;
+        // A child that fills an axis its parent hugs cannot be resolved. This is
+        // the only genuine sizing cycle, so it counts once, here.
+        result.circularSizing++;
         warnings.add(label(source) + " · Fill child under a Hug parent on the same axis");
       }
       // An Auto Layout sizing mode on a child whose parent has no layout at all
@@ -182,21 +184,6 @@ function auditViewport(root: Layer, mappings: Map<Layer, Mapping>, warnings: Set
           warnings.add(label(child) + " · Unexpected order in Auto Layout");
         }
         previous = current;
-      }
-    }
-
-    // Check for circular Hug/Fill dependencies
-    if (hasLayout(node) && ancestors.length) {
-      const parentNode = mappings.get(ancestors[ancestors.length - 1].source)?.node;
-      if (parentNode && hasLayout(parentNode)) {
-        const childHug = node.layoutSizingHorizontal === "HUG" || node.layoutSizingVertical === "HUG";
-        const parentHug = parentNode.layoutSizingHorizontal === "HUG" || parentNode.layoutSizingVertical === "HUG";
-        const childFill = node.layoutSizingHorizontal === "FILL" || node.layoutSizingVertical === "FILL";
-        const parentFill = parentNode.layoutSizingHorizontal === "FILL" || parentNode.layoutSizingVertical === "FILL";
-        if (childHug && parentFill && parentNode.layoutSizingHorizontal === node.layoutSizingHorizontal) {
-          result.circularSizing++;
-          warnings.add(label(source) + " · Circular HUG/FILL dependency with parent");
-        }
       }
     }
 

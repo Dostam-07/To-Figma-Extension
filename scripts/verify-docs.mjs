@@ -80,8 +80,24 @@ if (pkg.version !== manifest.version)
   errors.push(
     `version mismatch: package.json ${pkg.version} vs extension/manifest.json ${manifest.version}`,
   );
-// CHANGELOG legitimately lists past releases, so only the user-facing docs are
-// held to the current version.
+// Every document that declares a current version must declare the packaged one.
+// ROADMAP.md carried a stale 0.3.5 line through two releases because nothing
+// checked it; historical files (CHANGELOG, docs/progress.md, docs/audits/) are
+// allowed to cite old versions and are not scanned here.
+for (const file of files) {
+  const text = await readFile(resolve(ROOT, file), "utf8");
+  for (const match of text.matchAll(
+    /current version[^\n\d]{0,16}(\d+\.\d+\.\d+)/gi,
+  ))
+    if (match[1] !== pkg.version)
+      errors.push(
+        `${file}: declares current version ${match[1]}, package is ${pkg.version}`,
+      );
+}
+// CHANGELOG, ROADMAP and the historical records legitimately cite past releases
+// in prose, so only the two user-facing documents are held to the current
+// version everywhere in the text. The "Current version" rule above still covers
+// the rest of the docs.
 for (const file of ["README.md", "INSTALL.md"]) {
   const text = await readFile(resolve(ROOT, file), "utf8");
   // Lookarounds, not \b: "127.0.0.1" in prose must not read as a release.

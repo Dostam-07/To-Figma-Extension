@@ -37,7 +37,7 @@ extension reads the tab you point it at, the plugin builds the nodes locally, an
 between them through your clipboard or a file. Figma itself is still Figma: the plugin runs in Figma
 Desktop and your file syncs under your own plan and network.
 
-**Current version: 0.3.8** — extension and plugin are versioned together.
+**Current version: 0.3.9** — extension and plugin are versioned together.
 
 ## See it
 
