@@ -84,3 +84,9 @@ The gate runs inside `npm run build`, in CI, and as `tests/plugin-bundle.test.mj
 feeds it the exact 0.3.1 comment and message that broke startup. This is a static
 compatibility check: it proves the bundle is not rejected by Figma's loader, not that a
 plugin session started. Record a real Figma Desktop launch separately.
+
+`tests/plugin-startup.test.mjs` goes one step further without leaving the machine: it
+evaluates the shipped bundle in a real SES compartment with the plugin API supplied as a
+global, and asserts that execution reaches `figma.showUI(...)` with the UI HTML and wires
+`figma.ui.onmessage`. That catches syntax vetoes, a broken entry point and startup throws.
+It is still a simulation of the sandbox, not Figma Desktop, and it is reported as such.
