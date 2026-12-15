@@ -96,6 +96,23 @@ Run on the same machine with the plugin taken from the **published v0.3.10 archi
   content, adding or removing children, Hug growth from reflowed text, and import cancellation with
   rollback were **not exercised** on 0.3.10.
 
+### Desktop acceptance status for 0.3.11
+
+Run with Figma Desktop 126.13.5 and the plugin taken from the **published v0.3.11 archive**
+(`To-Figma-Figma-Plugin.zip`); the plugin header read **To Figma 0.3.11**.
+
+- The homepage capture `artifacts/real-sites/homepage-0310.json` (real iana.org at 1280x900, taken
+  with the 0.3.10 extension, including the negative horizontal margin that 0.3.10 rejected) imported
+  in Smart Auto Layout mode: **123 layers, 45 text, 60 Auto Layout, 2 SVG**, 0/0 unique assets,
+  **22.00 px max local box error**, text integrity **45 source segments, 3 unexpected overlaps,
+  0 overflowing text boxes**, status **Imported with structural defects**
+  ([screenshot](media/figma-desktop-0311-homepage.png)). The layer and vector totals match the
+  recorder run for the same bundle; the overlaps and the 22 px error do not, and come from real
+  Figma text metrics after font substitution.
+- So 0.3.11 fixes the capture rejection on that page and brings both SVG backdrops in as vectors, but
+  the homepage still shows 3 text overlaps in desktop, which the recorder does not predict. That is
+  the next fidelity item and is not claimed as fixed.
+
 1. Record the OS, Figma version, source browser, viewport, device pixel ratio, zoom, and installed fonts. Begin with 100% zoom, DPR 1, and a new blank Design file. Capture a real page element with the shipping extension (the synthetic test fixture from `npm test` is also acceptable for a controlled rerun, and is labeled as such).
 2. Import once in each mode. Move the first result aside before the second import. Check the layer tree, image fill, accessibility-based names, warning list, and undo behavior.
 3. Before editing, click **Export comparison PNG** in the plugin. It requests [exportAsync](https://developers.figma.com/docs/plugins/api/properties/nodes-exportasync/) at 1× with absolute bounds. If host downloads fail, export the frame manually at 1× and verify the crop. Save the result to `artifacts/figma.png`.
