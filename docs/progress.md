@@ -1,5 +1,13 @@
 # Engineering evidence
 
+## Integrity signal on real pages · v0.3.9
+
+- Rendering real iana.org captures through the real plugin renderer (`scripts/native-diagnose.mjs`, added here) showed the audit counting ordinary layout as failure: a hugging child inside a filling parent was reported as a circular HUG/FILL dependency 24-27 times per viewport, and an inert Hug/Fill on a child of a plain frame was counted as structural. Both made a clean import report `structural-defects`.
+- `plugin/layout-audit.ts` now counts only the combination that cannot resolve, a filling child under a hugging parent on the same axis, once. `plugin/render.ts` keeps reporting parent/child mismatch but no longer treats it as structural, because Figma ignores the mode.
+- After the change, the IANA help page at 1440x900, 768x1024 and 390x844 and the homepage at 1280x900 report zero overlaps, zero text overflow, zero duplicate text owners, zero circular sizing, 0.00 px maximum local box error, and 31-47 Auto Layout frames per capture, with status `visual-warnings`.
+- Release tooling: `npm run package:source` builds a source archive from tracked files only and `verify:release` rejects fixture, generated and private paths in every archive; `verify:docs` rejects any doc whose "Current version" line disagrees with `package.json`; `fixtures/README.md` lists each fixture and the test that reads it.
+- Merged in PR #7. The Figma Desktop pass for this version has not been run; see [desktop acceptance status](testing.md#desktop-acceptance-status-for-039) for what blocked it and the steps that remain.
+
 ## Native reconstruction stabilization · v0.3.4
 
 - The previous renderer checked geometry before enabling native text reflow and dropped whole layouts on a one-pixel discrepancy. It also removed live children during wrap-reverse, and used CSS grid-auto-flow to switch the inferred axis. The renderer now resolves fonts first, applies range typography, establishes text widths, measures native text, constructs compatible layout, applies Fill and Hug, and runs up to two bottom-up repair passes. It audits the finished hierarchy after optional style and component work.
