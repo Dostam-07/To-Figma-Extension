@@ -1,6 +1,6 @@
 # Native Figma card trial
 
-Use this report to evaluate editing and fidelity independently. The test captured a [live daisyUI card](https://daisyui.com/components/card/) on 2026-12-13 and reconstructed it in Figma Desktop on Windows. Open **To Figma - Native Card Trial** in Drafts for the original and edited frames. The [browser reference](../../artifacts/card/aligned.png), [original frame export](../../artifacts/card/figma.png), [edited frame export](../../artifacts/card/edited.png), and [difference map](../../artifacts/card/diff.png) are local evidence. The PNGs were only used for validation.
+Use this report to evaluate editing and fidelity independently. The test captured a [live daisyUI card](https://daisyui.com/components/card/) on 2026-12-13 and reconstructed it in Figma Desktop on Windows. Open **To Figma - Native Card Trial** in Drafts for the original and edited frames. The `browser reference`, `original frame export`, `edited frame export`, and `difference map` are local evidence. The PNGs were only used for validation.
 
 ## What went through the clipboard
 
@@ -29,7 +29,7 @@ The scroll check inspected native properties and bounds. It did not play the pro
 
 ## Pixel comparison
 
-**The visual gate remains open.** Chrome’s element screenshot rounded outward to 384 × 413 because the top edge was at 293.984375 px. The first panel comparison reported 5.56% difference. Capturing Chrome at the nearest integer origin and rounding up the measured dimensions yielded a 384 × 412 reference matching the native export. Neither image was scaled. The [bounds record](../../artifacts/card/bounds.json) preserves the coordinates.
+**The visual gate remains open.** Chrome’s element screenshot rounded outward to 384 × 413 because the top edge was at 293.984375 px. The first panel comparison reported 5.56% difference. Capturing Chrome at the nearest integer origin and rounding up the measured dimensions yielded a 384 × 412 reference matching the native export. Neither image was scaled. The `bounds record` preserves the coordinates.
 
 The file comparison counted **5,751 of 158,208 pixels** at threshold 0.1 with antialiasing included, or **3.64%**. The plugin panel reported 3.48% after compositing both PNGs on white. Use the file comparison for the 2% gate. Run it from the project root. A nonzero exit is expected for this trial.
 

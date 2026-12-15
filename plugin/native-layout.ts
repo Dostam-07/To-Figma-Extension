@@ -96,8 +96,9 @@ export function repairReflow(mappings: Mappings) {
         const items = (stack.order ?? source.children).filter(child => !child.floating);
         // An intrinsic label can exceed the usable row after font substitution.
         // Keep that text editable and constrain only the offending label.
-        if (items.length < 2 || items.reduce((w, child) => w + mappings.get(child)!.node.width, 0) +
-          stack.gap * (items.length - 1) <= node.width - node.paddingLeft - node.paddingRight + 1)
+        const measured = items.filter(child => mappings.get(child)?.node);
+        if (measured.length < 2 || measured.reduce((w, child) => w + mappings.get(child)!.node.width, 0) +
+          stack.gap * (measured.length - 1) <= node.width - node.paddingLeft - node.paddingRight + 1)
           continue;
         for (const child of items) {
           const native = mappings.get(child)!.node;
@@ -116,7 +117,9 @@ export function repairReflow(mappings: Mappings) {
         continue;
       let growth = 0;
       for (const child of items) {
-        const native = mappings.get(child)!.node;
+        const mapping = mappings.get(child);
+        if (!mapping?.node) continue;
+        const native = mapping.node;
         const y = child.box.y + growth;
         if (Math.abs(native.y - y) > 0.01) {
           native.y = y;
@@ -137,7 +140,9 @@ export function repairReflow(mappings: Mappings) {
         // Check if any text child has grown beyond its allocated space
         let maxChildBottom = 0;
         for (const child of items) {
-          const native = mappings.get(child)!.node;
+          const mapping = mappings.get(child);
+          if (!mapping?.node) continue;
+          const native = mapping.node;
           if (native.type === "TEXT" && native.height > child.box.h + 0.5) {
             maxChildBottom = Math.max(maxChildBottom, native.y + native.height);
           } else {

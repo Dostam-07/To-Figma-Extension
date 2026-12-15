@@ -4,7 +4,7 @@
   "version": "0.3.7",
   "type": "module",
   "scripts": {
-    "package": "npm run check && npm run build && node scripts/package.mjs && node scripts/verify-release.mjs",
+    "package": "npm run check && npm run build && npm run verify:plugin && node scripts/package.mjs && node scripts/verify-release.mjs",
     "build": "node scripts/build.mjs",
     "format": "prettier --write extension shared plugin scripts tests",
     "check": "tsc -p extension && tsc -p plugin && node scripts/verify-docs.mjs",
