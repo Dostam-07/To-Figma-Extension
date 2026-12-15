@@ -1,5 +1,11 @@
 # Engineering evidence
 
+## Homepage capture on 0.3.10 - margin schema defect and SVG backgrounds
+
+- Capturing https://www.iana.org/ at 1280x900 with the published 0.3.10 extension produced a payload that 0.3.10's own `unpack` rejected: the homepage has an element with a negative horizontal margin and the margin field reused the non-negative padding schema. Margins now use a signed tuple with a regression test.
+- With the schema fixed the same capture unpacks: 95 layers, 45 text, 2 SVG backgrounds, 0 raster assets, 0 raster backgrounds; the SVG-background and background-fit warnings are gone.
+- An SVG CSS background is now read and sanitized like inline SVG and imported as an absolutely positioned vector child. Rendering the homepage capture through the plugin renderer gives 123 layers, 45 text, 60 Auto Layout, 80 Hug, 27 Fill, 0 overlaps, 0 text overflow, 0 image fills, max local box error 0.00 px; both backdrops arrive as `createNodeFromSvg` children (h1 450x175, td 582x56).
+
 ## Further desktop checks on the published v0.3.10 plugin
 
 - Re-importing the same Desktop bundle in the same plugin session is rejected: status Import failed, message "Duplicate capture rejected: this capture was already imported." Restarting the plugin (Ctrl+Alt+P, Run last plugin) resets the history and the import then succeeds in Smart Auto Layout mode.

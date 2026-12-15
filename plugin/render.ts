@@ -247,6 +247,37 @@ export async function render(
     return fonts.get(key)!;
   }
 
+  /**
+   * An element whose CSS background is an SVG arrives with vector markup
+   * instead of a raster asset. It is placed as an absolutely positioned first
+   * child so Auto Layout ignores it and the element's content stays on top.
+   */
+  function applyVectorBackdrops(map: Map<Layer, Mapping>, warn: Set<string>) {
+    for (const { node, source } of [...map.values()].reverse()) {
+      const bg = source.background;
+      if (!bg?.svg || node.removed) continue;
+      if (node.type !== "FRAME") {
+        warn.add(source.name + " · SVG background on a non-frame layer kept as pixels");
+        continue;
+      }
+      try {
+        const vector = figma.createNodeFromSvg(bg.svg);
+        vectors++;
+        vector.name = source.name + " · Background vector";
+        vector.resize(
+          clampDim(source.box.w, (m) => warn.add(source.name + " · " + m)),
+          clampDim(source.box.h, (m) => warn.add(source.name + " · " + m)),
+        );
+        vector.x = 0;
+        vector.y = 0;
+        if (node.layoutMode !== "NONE") vector.layoutPositioning = "ABSOLUTE";
+        node.insertChild(0, vector);
+      } catch {
+        warn.add(source.name + " · SVG background kept as pixels");
+      }
+    }
+  }
+
   async function build(d: Layer, parent?: FrameNode): Promise<Output> {
     if (options.cancel?.()) throw Error("Import cancelled.");
     if (figma.currentPage.id !== page.id) {
@@ -352,7 +383,7 @@ export async function render(
     } else if (n.type !== "TEXT") {
       decorate(n, d, (m) => warnings.add(d.name + " · " + m));
       const image = d.kind === "image" ? d : d.background;
-      if (image && image.asset !== null) {
+      if (image && image.asset != null) {
         const i = image.asset;
         try {
           if (options.cancel?.()) throw Error("Import cancelled.");
@@ -629,6 +660,7 @@ export async function render(
           applyResponsiveSizing(activeMappings, source);
           for (const repaired of repairReflow(activeMappings)) repairedLayouts.add(repaired);
         }
+        applyVectorBackdrops(activeMappings, warnings);
         // Commit completed viewport nodes and mappings only after full viewport succeeds.
         for (const item of activeMade) survivingMade.push(item);
         for (const [k, v] of activeMappings) survivingMappings.set(k, v);
