@@ -1,13 +1,13 @@
 {
   "name": "to-figma-local",
   "private": true,
-  "version": "0.3.5",
+  "version": "0.3.6",
   "type": "module",
   "scripts": {
     "package": "npm run check && npm run build && node scripts/package.mjs && node scripts/verify-release.mjs",
     "build": "node scripts/build.mjs",
     "format": "prettier --write extension shared plugin scripts tests",
-    "check": "tsc -p extension && tsc -p plugin",
+    "check": "tsc -p extension && tsc -p plugin && node scripts/verify-docs.mjs",
     "test": "npm run check && npm run build && node --test --test-concurrency=3 tests/*.test.mjs",
     "bridge": "node scripts/bridge.mjs",
     "local": "npm run build && node --test tests/local.test.mjs",
@@ -16,7 +16,10 @@
     "crop": "node scripts/diff-crop.mjs",
     "regions": "node scripts/diff-regions.mjs",
     "icons": "node scripts/icons.mjs",
-    "verify:plugin": "node scripts/verify-plugin-bundle.mjs"
+    "verify:plugin": "node scripts/verify-plugin-bundle.mjs",
+    "verify:docs": "node scripts/verify-docs.mjs",
+    "verify:release": "node scripts/verify-release.mjs",
+    "media": "node scripts/media.mjs"
   },
   "devDependencies": {
     "@figma/plugin-typings": "1.143.0",

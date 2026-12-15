@@ -1,6 +1,6 @@
 # Contributor guide
 
-Start with [progress](PROGRESS.md), [product scope](PRODUCT_SPEC.md), and [decisions](DECISIONS.md). Preserve a working local capture on every change.
+Start with [progress](docs/progress.md), [product scope](docs/product-spec.md), and [decisions](docs/decisions.md). Preserve a working local capture on every change.
 
 ## REAL DATA ONLY (non-negotiable)
 
@@ -11,7 +11,7 @@ This policy applies to all future features, bug fixes, documentation, testing, d
 - Keep the shipping extension on activeTab and scripting. Do not add domain grants, debugger access, remote services, clipboard reads, or automatic page capture as incidental implementation changes.
 - Keep page code in extension, data and layout rules in shared, and Figma API calls in plugin. Update the schema and compatibility tests together. Avoid importing browser globals into the sandbox.
 - Keep controlled samples synthetic. Never commit real clipboard payloads, private exports, cookies, or traces. Generated files go under artifacts or dist. Rebuild from sources.
-- Run `npm test` after changes. Follow [the native protocol](TESTING.md) before claiming a Figma result. Label recorder output explicitly. Inspect screenshots and investigate differences.
+- Run `npm test` after changes. Follow [the native protocol](docs/testing.md) before claiming a Figma result. Label recorder output explicitly. Inspect screenshots and investigate differences.
 - Native editable text, Auto Layout, and independent fills are acceptance criteria. Do not flatten cards into SVG or bitmaps. Keep full-page work gated on the card trial.
 - Give each rendered text segment one source owner. Preserve legitimate repeated content. Treat duplicate extraction and unexpected text overlap as reconstruction defects.
 - Reconstruct compatible normal document flow with native Auto Layout. Justify any absolute positioning with source behavior or measured geometry. Keep text, frames, spacing, and sizing independently editable.
@@ -38,3 +38,20 @@ plugin strings must not end in `import.` or contain `import(`.
 Passing TypeScript, GitHub Actions or a packaged ZIP does not establish that the
 plugin starts. Do not describe plugin startup as verified without an actual
 Figma Desktop launch.
+
+## Documentation (non-negotiable)
+
+- `README.md` is the product page. Engineered evidence, audits and internal plans live under
+  `docs/` (`docs/architecture.md`, `docs/testing.md`, `docs/decisions.md`, `docs/product-spec.md`,
+  `docs/progress.md`, `docs/audits/`). Do not grow the root with new reports: add to `docs/`.
+- Every relative link and image must resolve. `npm run verify:docs` enforces it, checks that the
+  README states the current `package.json` version, and compares against a real filesystem, not a
+  pattern. It is part of `npm run check`, so a broken link fails CI.
+- Media in `docs/media/` must come from the shipping product and a real page. Regenerate it with
+  `npm run media` (which drives the real extension against a live URL) instead of hand-editing
+  screenshots. Never present a browser render of `plugin/ui.html` as Figma Desktop, and never
+  present test fixtures as product evidence.
+- Claims carry a status: implemented and verified, implemented with verification pending, partial,
+  experimental, planned, or unsupported. Do not promote a claim in the README without moving the
+  matching row in `ROADMAP.md` and `KNOWN_LIMITATIONS.md` in the same change.
+- Local agent configuration (`.claude/`, editor state, credentials) is never tracked.

@@ -1,6 +1,6 @@
 # Responsive capture audit for 0.3.1
 
-Use the [capability matrix](KNOWN_LIMITATIONS.md) for product status and [installation](INSTALL.md) for the release workflow. Earlier Figma results in [progress](PROGRESS.md) are historical unless repeated in this audit.
+Use the [capability matrix](../../KNOWN_LIMITATIONS.md) for product status and [installation](../../INSTALL.md) for the release workflow. Earlier Figma results in [progress](../progress.md) are historical unless repeated in this audit.
 
 | Issue | Cause and change | Verification and remaining limits |
 | --- | --- | --- |
@@ -24,4 +24,4 @@ The distribution check compares every ZIP member with its built file and verifie
 - The cancellation test sends a cancellation during each of three viewport positions. It checks that the current capture settles before restoring and that earlier completed viewports survive in order.
 - Chromium captured the localhost acceptance fixture at 1440 × 900, 768 × 1024 and 390 × 844. All three were independent live frames. Figma Desktop imported those captures with the compiled 0.3.1 renderer through the registered diagnostic plugin. The editor reported 349 layers, 168 text layers, 121 Auto Layout frames, 12 isolated SVG assets and one shared raster asset. The 333 px maximum local box difference means this fixture still requires a fidelity review against a real page.
 
-The desktop trial used the registered diagnostic manifest and the round-3 responsive bundle from the localhost acceptance fixture. Chrome and Edge pairing, bridge ownership and plugin file intake were exercised separately. The combined release-manifest Figma Desktop bridge and file-intake flows still need an end-to-end run. See [the desktop protocol](TESTING.md). Under the [REAL DATA ONLY policy](AGENTS.md#real-data-only-non-negotiable), these acceptance-fixture results are test evidence only; production fidelity claims require the same workflow against a real website.
+The desktop trial used the registered diagnostic manifest and the round-3 responsive bundle from the localhost acceptance fixture. Chrome and Edge pairing, bridge ownership and plugin file intake were exercised separately. The combined release-manifest Figma Desktop bridge and file-intake flows still need an end-to-end run. See [the desktop protocol](../testing.md). Under the [REAL DATA ONLY policy](../../AGENTS.md#real-data-only-non-negotiable), these acceptance-fixture results are test evidence only; production fidelity claims require the same workflow against a real website.

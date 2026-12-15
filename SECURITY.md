@@ -4,12 +4,12 @@
 
 | Version | Supported |
 |---------|-----------|
-| 0.3.x   | ✅ Current |
-| < 0.3   | ❌ Not supported |
+| 0.3.x   | Current |
+| < 0.3   | Not supported |
 
 ## Reporting a Vulnerability
 
-Report security vulnerabilities via [GitHub Security Advisories](https://github.com/<owner>/To-Figma/security/advisories/new).
+Report security vulnerabilities via [GitHub Security Advisories](https://github.com/Dostam-07/To-Figma-Extension/security/advisories/new).
 
 Do not open public issues for security vulnerabilities.
 

@@ -2,6 +2,22 @@
 
 All notable changes to To Figma are documented here.
 
+## [0.3.6] — unreleased candidate
+
+- Rebuild the public README as a product page: hero, real screenshots, feature status labels,
+  workflow, installation, privacy and a roadmap summary. Engineered evidence moved to `docs/`.
+- Add `npm run verify:docs`: every relative link and image must resolve, and the README and
+  INSTALL versions must match `package.json`. It runs inside `npm run check`, so CI enforces it.
+- Add `npm run media`, which regenerates the README screenshots from the shipping extension on a
+  live page instead of hand-edited files.
+- Widen the picker viewport grid and its size fields so preset names and four-digit sizes are never
+  truncated (`1440`, `1024`, `Desktop / Web`, `Tablet portrait`).
+- Add a Windows CI job covering the typecheck, documentation gate, build, Figma bundle gate and
+  package verification.
+- Move engineering documents under `docs/` and `docs/audits/`, remove the duplicated
+  `docs/installation.md`, `docs/limitations.md` and the stale `docs/architecture.md`, drop the
+  machine-specific `.claude` state from tracking, and fix the security advisory link.
+
 ## [0.3.5] — 2026-12-15
 
 - Fix the plugin refusing to start with `SyntaxError: possible import expression rejected around line 1`. Figma runs plugin code in a SES compartment that rejects the text `import(` and `import.` anywhere in the bundle, comments included. Inline legal comments kept Zod's `import()` JSDoc in the bundle, and one error message ended in `import.`. The plugin bundle now builds minified with `legalComments: "none"` (licences ship as `ZOD-LICENSE.txt` and `HASHES-LICENSE.txt`), and the message reads "while importing".
@@ -17,7 +33,7 @@ All notable changes to To Figma are documented here.
 
 - Reconstruct compatible paragraphs as editable text with styled ranges and hyperlink targets. Keep visible floated links inside zero-height CSS wrappers.
 - Apply measured normal-flow spacing through native vertical Auto Layout. Use font aliases from readable CSS and size compact labels to their text.
-- Audit imported geometry, text ownership, overlap, overflow, and font substitutions. The verified IANA structural results and open visual discrepancies are in [the progress record](PROGRESS.md).
+- Audit imported geometry, text ownership, overlap, overflow, and font substitutions. The verified IANA structural results and open visual discrepancies are in [the progress record](docs/progress.md).
 
 ## [0.3.1] — 2026-12-14
 

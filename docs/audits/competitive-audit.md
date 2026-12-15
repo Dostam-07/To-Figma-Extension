@@ -42,4 +42,4 @@ Sources. [Product](https://html.to.design/) · [Documentation](https://html.to.d
 4. Edit a button label, reflow a paragraph, insert an item and change frame padding. Count retained native nodes, editable properties, missing assets, missing mounted scroll rows, token provenance and manual corrections.
 5. Record elapsed time, peak memory, click count and recovery after cancellation or denied access. Repeat three runs and publish medians with device and tool versions.
 
-Comparative results are unavailable until both tools run under matched conditions. See [the authoritative roadmap](ROADMAP.md) and [known limitations](KNOWN_LIMITATIONS.md).
+Comparative results are unavailable until both tools run under matched conditions. See [the authoritative roadmap](../../ROADMAP.md) and [known limitations](../../KNOWN_LIMITATIONS.md).

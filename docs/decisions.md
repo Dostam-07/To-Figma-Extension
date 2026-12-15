@@ -1,14 +1,14 @@
 # Engineering decisions
 
-Round 3 keeps live window resize and optional independent reloads. It serializes joins to the window coordinator and records a separate restoration record for each capture session. The clipboard defaults to 24 MiB of UTF-8. See the [audit](ROUND3_AUDIT.md).
+Round 3 keeps live window resize and optional independent reloads. It serializes joins to the window coordinator and records a separate restoration record for each capture session. The clipboard defaults to 24 MiB of UTF-8. See the [audit](audits/round3-audit.md).
 
-Use this record to revisit the choices behind the first local import. Evidence reviewed on 2026-12-13. The linked specifications define capabilities. The [test log](PROGRESS.md) records which paths ran.
+Use this record to revisit the choices behind the first local import. Evidence reviewed on 2026-12-13. The linked specifications define capabilities. The [test log](progress.md) records which paths ran.
 
 ## 1. Select a local transfer
 
 | Path | Fidelity and reliability | Cost, exposure, and decision |
 | --- | --- | --- |
-| Plain text envelope → focused plugin paste | Native node creation through a supported API. Ctrl+V into the focused desktop plugin produced a native card in the [trial](CARD_TRIAL.md) | Selected. One explicit paste, no daemon, predictable error handling. Base64 adds roughly one third before copies in memory |
+| Plain text envelope → focused plugin paste | Native node creation through a supported API. Ctrl+V into the focused desktop plugin produced a native card in the [trial](audits/card-trial.md) | Selected. One explicit paste, no daemon, predictable error handling. Base64 adds roughly one third before copies in memory |
 | Direct SVG paste | [Figma documents vector paste](https://help.figma.com/hc/en-us/articles/360040030374-Copy-assets-between-design-tools). It doesn't encode native Auto Layout or a reliable editable text tree | Suitable only for an isolated illustration |
 | Native opaque clipboard | [Figit](https://github.com/figitdesign/web-to-figma) demonstrates a third-party approach. Private encoding, version skew, platform clipboard sanitization, font metadata, and no stable error channel threaten compatibility | No such encoding in this build. Reassess with a documented writer and cross-version contract tests |
 | First-party capture | [Code to canvas](https://developers.figma.com/docs/figma-mcp-server/code-to-canvas/) can target a clipboard through remote MCP. The same service documents HTML conversion and its own Chrome extension | Useful benchmark. Remote processing conflicts with the default data boundary. No public standalone third-party serializer identified |
