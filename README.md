@@ -289,7 +289,7 @@ Contributions are welcome — bug reports with a real page and viewport are espe
 ```bash
 npm ci
 npm run build      # extension and plugin
-npm test           # typecheck, documentation gate, build, 57 automated tests
+npm test           # typecheck, documentation gate, build, 58 automated tests
 npm run package    # four archives plus SHA256SUMS.txt, verified
 ```
 
