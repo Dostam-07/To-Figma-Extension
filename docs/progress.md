@@ -116,3 +116,18 @@ All 48 automated checks passed. The exact v0.3.2 plugin imported the public IANA
 - **Startup is now exercised to `showUI`, still not in Figma itself.** `tests/plugin-startup.test.mjs` runs the shipped `dist/plugin/main.js` inside a real SES compartment with a stubbed plugin API and asserts it reaches `figma.showUI({ width: 416 })` and assigns `figma.ui.onmessage`. That proves the file is not vetoed, that the entry point exists and that startup does not throw on the sandbox surface the plugin uses. It does not prove Figma Desktop rendering, clipboard or import behaviour: that acceptance step still requires a desktop launch and remains open.
 
 - **Release 0.3.6: documentation and repository polish.** The public page was rebuilt as a product page and the engineered evidence moved into `docs/`. Two gates were added so presentation cannot drift from the build: `npm run verify:docs` (every relative link and image resolves, and the README/INSTALL version must equal `package.json`) and `npm run media` (README screenshots regenerated from the shipping extension against a live page, never hand-edited). CI gained a Windows job. The only product change is a picker width fix: the viewport grid moved from 206 to 244 px and the size fields from 44 to 48 px because the screenshots showed `Desktop /…`, `Tablet por…` and `1024` clipped. Published assets were downloaded back and re-checked: all four archives match `SHA256SUMS.txt`, the extension loads unpacked with `activeTab, scripting, storage, alarms`, and the plugin bundle (530,127 bytes) passes the SES scan. A Figma Desktop launch for this build was not performed and remains open.
+
+- **0.3.7 was published before its follow-up fixes, so those ship as 0.3.8.** The plugin archive in
+  the published v0.3.7 release (`06c154ad…`) predates the `repairReflow` guards merged in PR #5
+  (`7cc7d8a3…`). Replacing a published version's bytes is not acceptable, so the candidate moves to
+  0.3.8 and v0.3.7 stays exactly as published. Cross-platform parity was re-checked for the new
+  build: the Linux CI artifacts and a Windows build from the same commit produce identical SHA-256
+  values for all four archives (`90ab607a…`, `fb36190e…`, `bc1fb1b7…`, `e63e6d18…`).
+- **Figma Desktop acceptance remains pending.** Figma Desktop is installed and running on this
+  machine, but there is no automation channel into it: no remote debugging port is open for the
+  application, and attaching one would require relaunching the user's session with a debug flag,
+  which risks unsaved work and their login. So the plugin has been verified statically and at
+  startup in the SES shim, and not in the editor. The desktop pass to run: import
+  `plugin/manifest.json` from the 0.3.8 archive, paste an IANA capture, then repeat at Desktop,
+  Tablet and Mobile and check editable text, no overlap, nested Auto Layout, Hug/Fill/Fixed
+  behaviour, parent reflow, and cancel/rollback.
