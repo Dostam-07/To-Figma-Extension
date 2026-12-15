@@ -1,6 +1,6 @@
 # Feasibility and limits
 
-Use this matrix to decide which sites to trial and which results need inspection. The rating is about technical feasibility with a local converter. The right column describes this build. The [card trial](CARD_TRIAL.md) verifies one native editor workflow. Other sites and editing patterns still need coverage. See [the evidence and trade-offs](DECISIONS.md).
+Use this matrix to decide which sites to trial and which results need inspection. The rating is about technical feasibility with a local converter. The right column describes this build. The [card trial](docs/audits/card-trial.md) verifies one native editor workflow. Other sites and editing patterns still need coverage. See [the evidence and trade-offs](docs/decisions.md).
 
 Statuses describe the shipped implementation. Verification can come from controlled browser tests or a native editor trial as identified in the evidence. Partial and experimental features still have open acceptance gaps.
 
@@ -38,7 +38,7 @@ Statuses describe the shipped implementation. Verification can come from control
 | Relative, absolute, sticky, fixed, z-order | Partial | Current boxes in DOM order. Floating children excluded from stack fitting. No stacking-context reconstruction or sticky replay |
 | Clipping, nested and two-axis scrolling | Partial | Preserve offsets as metadata and mounted content relative to origin. Prototype overflow and separate viewport and content frames verified on the nested card. Both axes clipped together. No RTL offset normalization or exact scroll start |
 | Lazy and dynamically mounted content | Partial | Capture loaded DOM only. No forced loading. Layout can change during a long traversal |
-| Virtualized rows and infinite feeds | Partial | Only mounted windows. Bounded exploration proposed in [architecture](ARCHITECTURE.md). Never guarantee completeness for unavailable rows |
+| Virtualized rows and infinite feeds | Partial | Only mounted windows. Bounded exploration proposed in [architecture](docs/architecture.md). Never guarantee completeness for unavailable rows |
 | Responsive viewports | Partial | The picker captures up to 12 selected viewports in one job by resizing the real window (`chrome.windows.update`) and restores window bounds, state, zoom and scroll offsets in `finally`. When a window cannot reach a requested size (browser zoom, small display, missing Device Metrics override), the capture can use an isolated same-origin live frame if independent reloads are enabled and says so in its warnings; that frame reloads the page, so unsaved state can differ. A viewport that cannot be captured is reported by name, never replaced by the viewport size |
 | Semantic layer names and wrapper reduction | Partial | ARIA label, role, tag, or text. Collapse simple labels. Other wrappers may remain |
 | Repeated patterns and editable components | Partial | Future structural matching and explicit merge review. No automatic instances |

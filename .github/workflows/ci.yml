@@ -36,6 +36,9 @@ jobs:
       - name: TypeScript check
         run: npm run check
 
+      - name: Documentation links and versions
+        run: npm run verify:docs
+
   test:
     name: Tests
     runs-on: ubuntu-latest
@@ -59,6 +62,34 @@ jobs:
       - name: Run tests
         run: npm test
         timeout-minutes: 10
+
+  windows:
+    name: Windows build
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript, documentation and build
+        run: npm run check
+
+      - name: Build extension and plugin
+        run: npm run build
+
+      - name: Figma bundle gate
+        run: npm run verify:plugin
+
+      - name: Package archives and verify entries
+        run: npm run package
 
   build:
     name: Build & Package

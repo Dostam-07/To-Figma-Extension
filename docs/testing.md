@@ -1,15 +1,15 @@
 # Validation protocol
 
-The automated suite exercises the exact distributed extension folder and the Figma API recorder. See the [Round 3 audit](ROUND3_AUDIT.md) for actual desktop evidence. For a manual round, review and import a bundle containing desktop, tablet and mobile, edit labels and padding, inspect scroll content and export at 1×.
+The automated suite exercises the exact distributed extension folder and the Figma API recorder. See the [Round 3 audit](audits/round3-audit.md) for actual desktop evidence. For a manual round, review and import a bundle containing desktop, tablet and mobile, edit labels and padding, inspect scroll content and export at 1×.
 
-Use this protocol to separate browser evidence, API calls, and actual Figma output. Follow [the setup guide](README.md#build-the-project) before running the tests.
+Use this protocol to separate browser evidence, API calls, and actual Figma output. Follow [the setup guide](../README.md#build-the-project) before running the tests.
 
-This repository follows the [REAL DATA ONLY policy](AGENTS.md#real-data-only-non-negotiable). Synthetic fixtures exist only inside the test suite as labeled regression inputs; they are never product evidence. Claims about real-world fidelity must come from a real website captured in a real browser session.
+This repository follows the [REAL DATA ONLY policy](../AGENTS.md#real-data-only-non-negotiable). Synthetic fixtures exist only inside the test suite as labeled regression inputs; they are never product evidence. Claims about real-world fidelity must come from a real website captured in a real browser session.
 
 ## Run the repeatable checks
 
 1. Run `npm test`. TypeScript checks the browser and editor separately. The build produces the unpacked extension and plugin. The test suite serves the synthetic card on a random loopback port and starts headless Chromium in a temporary profile. The runner is capped at three concurrent files: with one browser per file on a twelve-core machine, the default concurrency starved a local `page.goto` and the toolbar gesture often enough to fail unrelated suites. Rerun a single file (`node --test tests/local.test.mjs`) before treating a failure as a defect.
-2. Inspect [the selection](artifacts/selection.png), [the browser reference](artifacts/reference.png), and [the tree](artifacts/tree.json). The tree lists asset lengths in place of bytes. The complete synthetic envelope is in [fixture.txt](artifacts/fixture.txt).
+2. Inspect [the selection](../artifacts/selection.png), [the browser reference](../artifacts/reference.png), and [the tree](../artifacts/tree.json). The tree lists asset lengths in place of bytes. The complete synthetic envelope is in [fixture.txt](../artifacts/fixture.txt).
 3. For an optional public test, run the following in PowerShell. It makes a normal read-only request to [IANA’s Example Domains page](https://www.iana.org/help/example-domains) and runs the capture adapter and plugin recorder on the heading's parent. The test depends on network access and the site's current markup.
 
 ```powershell
@@ -18,7 +18,7 @@ npm.cmd test
 Remove-Item Env:PUBLIC_SMOKE
 ```
 
-Browser integration uses the exact dist/extension directory and invokes the toolbar action in an isolated browser profile. The production manifest is compared byte for byte with the source. Keyboard and mouse input exercise browser clipboard paths and paste in the plugin UI. The [API recorder](tests/contract.mjs) checks layer creation and failure handling. Geometry in the recorder is independent of Figma text shaping and paint.
+Browser integration uses the exact dist/extension directory and invokes the toolbar action in an isolated browser profile. The production manifest is compared byte for byte with the source. Keyboard and mouse input exercise browser clipboard paths and paste in the plugin UI. The [API recorder](../tests/contract.mjs) checks layer creation and failure handling. Geometry in the recorder is independent of Figma text shaping and paint.
 
 ## Verify responsive capture from the extension
 

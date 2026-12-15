@@ -85,13 +85,13 @@ small:not(:empty){margin-top:6px}
 #vp-viewports>header button{padding:3px 8px;font-size:11px}
 #vp-viewports>header b{margin-right:auto}
 #vp-summary{color:var(--hud-muted);font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
-#vp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(206px,1fr));gap:2px 12px}
+#vp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(244px,1fr));gap:2px 12px}
 .vp-row{display:flex;align-items:center;gap:5px;min-width:0;font-size:11px;line-height:1.35}
 .vp-row label{display:inline-flex;align-items:center;gap:5px;min-width:0;flex:1}
 .vp-row svg{flex:none;opacity:.8}
 .vp-row .name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vp-row .dims{display:none;color:var(--hud-muted);font-variant-numeric:tabular-nums}
-.vp-row input[type="number"]{width:44px;padding:1px 3px;text-align:right;font-size:11px}
+.vp-row input[type="number"]{width:48px;padding:1px 3px;text-align:right;font-size:11px}
 .vp-row input[type="number"]:disabled{opacity:.45}
 .vp-row .x{color:var(--hud-muted);font-size:10px}
 #vp-custom{display:none;align-items:center;gap:6px;margin-top:5px}

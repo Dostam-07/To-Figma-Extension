@@ -1,40 +1,94 @@
-# To Figma roadmap
+# Roadmap
 
-Prioritize verifiable local capture and editable Figma output. See [the competitive capability matrix](COMPETITIVE_AUDIT.md) for implementation status and evidence. A checkbox requires passing the corresponding acceptance gate.
+This is the authoritative roadmap. The README carries a summary; this file carries the state and
+the acceptance condition for each item.
 
-## 1. Stable foundation
+**How to read it**
 
-- [ ] Verify Chrome and Edge on authorized real sites, then import the same capture in Figma Desktop through the exact distributed manifest using both the bridge and a saved bundle.
-- [ ] Verify responsive selection, cancellation, worker recovery and restoration during real browser captures.
-- [x] Measure package reproducibility and require ZIP parity verification before every distribution. Consecutive v0.3.2 package runs produced matching SHA-256 checksums, and release verification checked every ZIP entry.
+- **Implemented and verified** — ships, and a recorded check passes (automated suite, packaging
+  parity, or a Figma Desktop trial noted with its version).
+- **Implemented, verification pending** — ships and is exercised by tests, but the acceptance pass
+  (usually a real Figma Desktop editing session) is still open.
+- **In progress** — actively being changed; not safe to rely on.
+- **Planned** — designed or scoped, not built.
 
-## 2. Core competitive parity
+A checked box means the acceptance condition in that line has passed. Everything else stays
+unchecked, including features that already work, because "it builds" is not the gate. No dates and
+no percentages: the project moves when the checks move.
 
-- [ ] Verify clipboard, file and optional bridge workflows for multiple viewport, theme and locale combinations.
-- [ ] Use real supported website themes and locale settings. Evaluate explicit authorization for an independent debugger-enabled build.
-- [ ] Benchmark the same real pages in both products and publish fidelity, effort and performance results.
+Current version: **0.3.5**. Evidence lives in [the progress log](docs/progress.md),
+[the competitive audit](docs/audits/competitive-audit.md), [the round 3 audit](docs/audits/round3-audit.md)
+and [the capability matrix](KNOWN_LIMITATIONS.md).
 
-## 3. Native conversion fidelity
+## Foundation
 
-- [ ] Pass the IANA text and document-flow acceptance check in Figma Desktop at Desktop, Tablet, and Mobile, including native range links, overlap diagnostics, and parent-resize behavior.
-- [ ] Meet the 2% visual gate and independent editability checks for typography, Grid, Flexbox, CSS effects and images.
-- [ ] Verify bounded scroll, virtual lists, nested frames and dynamic content with restoration and omission diagnostics.
+| Item | State | Acceptance condition |
+| --- | --- | --- |
+| Browser extension (Chrome, Edge, MV3) | Implemented, verification pending | Installed build captures a real public site in both browsers with the distributed manifest |
+| [x] Figma plugin (development import) | Implemented and verified | Desktop 0.3.2 trial imported the distributed manifest; 76 layers, 26 editable text layers, 15 Auto Layout frames |
+| [x] Clipboard transfer | Implemented and verified | Automated browser tests copy a checksummed envelope and the plugin parses it |
+| Optional loopback bridge | Implemented, verification pending | Authenticated bridge captured a real tab end to end in the current build |
+| Responsive capture (up to 12 viewports) | Implemented, verification pending | Three viewports captured on a real site, restored, and imported; cancelled jobs restorable |
+| [x] Reproducible packaging | Implemented and verified | Consecutive package runs produce identical SHA-256 and every archive entry matches the built files |
+| [x] CI stability | Implemented and verified | Consecutive runs on `main` green, including the Figma bundle gate and the docs gate |
+| Windows developer path | Implemented, verification pending | `npm run check`, `build` and the Figma bundle gate pass on a Windows runner |
 
-## 4. Design system intelligence
+## Native conversion quality
 
-- [ ] Verify source token provenance, aliases, style reuse, component equivalence and optional theme modes in real Figma files.
-- [ ] Verify shared foundations across viewports and pages.
+| Item | State | Acceptance condition |
+| --- | --- | --- |
+| Element, full-page and visible-region capture | Implemented, verification pending | Region capture verified against a real page at a non-zero scroll offset |
+| Editable text ownership | Implemented, verification pending | One source element produces exactly one text layer, reflows on edit, no duplicated extraction |
+| Text overlap elimination | In progress | Overlap diagnostics report zero unexpected overlaps on the IANA acceptance page |
+| Accurate text wrapping | Implemented, verification pending | Native wrap matches the browser's line count within tolerance at three widths |
+| Font mapping and substitution reporting | Implemented, verification pending | Missing faces are reported with the resolved fallback and never abort silently |
+| Semantic document-flow Auto Layout | Implemented, verification pending | Normal flow reconstructs as nested native Auto Layout, and an inserted node reflows its siblings |
+| Hug / Fill / Fixed sizing | Implemented, verification pending | A label grows its button in Figma exactly as in the browser |
+| Flex wrapping and gaps | Implemented, verification pending | Native wrap used only where packing matches; otherwise stays measured and says why |
+| CSS Grid tracks and spans | Implemented, verification pending | Disjoint cell placements map to native Grid with pixel tracks and spans |
+| Nested scroll capture | Implemented, verification pending | Nested scrollable content keeps its offsets and mounted rows through import |
+| Geometry validation and repair | Implemented, verification pending | Box error reported per import; repair never rasterises a subtree to pass a threshold |
+| [x] Pixel-diff attribution | Implemented and verified | Diff CLI separates flat-colour error from glyph-edge disagreement |
 
-## 5. Interactive prototyping
+## Competitive parity
 
-- [ ] Record user-driven states and create supported native Figma prototype links. Preserve real overlays and navigation.
+| Item | State | Acceptance condition |
+| --- | --- | --- |
+| Advanced typography (variable fonts, shaping, vertical writing) | Planned | Native text matches measured metrics for the tested scripts |
+| Theme and locale capture | Planned | Captures in light/dark and a non-default locale with the state restored after capture |
+| Batch import across tabs | Planned | Explicitly selected tabs import in one reviewed queue |
+| HTML, MHTML and archive import | Planned | Local file import in an isolated rendering context with asset resolution |
+| High-resolution asset extraction | Planned | Source-density assets import at full resolution with readable provenance |
+| Matched benchmark against html.to.design | Planned | Same page, same viewports, same export settings, published with method |
 
-## 6. Non-destructive synchronization
+## Design system intelligence
 
-- [ ] Verify stable source identity, change review and safe handling of edits and conflicts.
-- [ ] Validate local HTML, MHTML and archive import in isolated rendering contexts.
+| Item | State | Acceptance condition |
+| --- | --- | --- |
+| Paint and text style extraction | Implemented, verification pending | Styles created in a real file match measured values one to one |
+| CSS custom property and variable creation | Implemented, verification pending | Values land in a named collection and rebind on change |
+| Design System Only mode | Implemented, verification pending | Tokens import with zero page layers |
+| Semantic token provenance | In progress | Every token carries its CSS origin or is marked inferred |
+| Variable aliases and existing style reuse | Planned | Re-import maps to existing styles instead of duplicating |
+| Component variants | Planned | Repeated structures with state differences produce a component set |
+| Shared foundations across pages | Planned | Two pages of one product reuse one token set |
 
-## 7. Local developer ecosystem
+## Advanced workflows
 
-- [ ] Add an optional authenticated local developer API and supported MCP interface after bridge reliability gates pass.
-- [ ] Evaluate store and Figma Community distribution with owner approval.
+| Item | State | Acceptance condition |
+| --- | --- | --- |
+| Interactive state capture (hover, focus, open menu) | Planned | States are recorded by explicit user action, never simulated |
+| Native prototype connections | Planned | Documented interactions become supported Figma reactions |
+| Non-destructive re-import | Planned | Re-import reconciles with manual edits and never overwrites them |
+| Design synchronisation | Planned | A source change is reviewable as a diff before it is applied |
+| Local developer API | Planned | Authenticated, loopback-only, documented and opt-in |
+| Optional MCP integration | Planned | Built on the local API after the bridge reliability gates pass |
+
+## How an item gets checked
+
+1. The behaviour exists in the shipping build and is covered by the regression suite.
+2. The acceptance condition in the table above is executed with real data: a real site, a real
+   localhost application, or a real Figma Desktop file.
+3. The result is recorded in [the progress log](docs/progress.md) with the version, the page, the
+   viewport and the measured numbers.
+4. Only then does the box change in this file.

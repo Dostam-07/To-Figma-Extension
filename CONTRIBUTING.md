@@ -7,8 +7,8 @@ Thank you for contributing! This guide covers the development workflow and stand
 1. **Fork and clone** the repository
 2. **Install dependencies**: `npm ci`
 3. **Install Playwright**: `npx playwright install chromium --no-shell`
-4. **Run tests**: `npm test` (verifies TypeScript, builds, and runs test suite)
-5. **Build packages**: `npm run package` (produces distribution ZIPs in `dist/`)
+4. **Run tests**: `npm test` (verifies TypeScript and documentation links, builds, runs the suite)
+5. **Build packages**: `npm run package` (produces distribution ZIPs in `dist/` and verifies them)
 
 ## Development Workflow
 
@@ -45,8 +45,17 @@ npm run check
 # Build only
 npm run build
 
-# Package for distribution
+# Package for distribution, then verify every archive entry
 npm run package
+
+# Documentation gate: relative links, images and version references
+npm run verify:docs
+
+# Figma bundle gate: SES censorship, module syntax, manifest wiring
+npm run verify:plugin
+
+# Regenerate the README screenshots from the real extension on a live page
+npm run media https://example.org/your-authorized-page
 
 # Single test file
 node --test tests/local.test.mjs
@@ -72,6 +81,19 @@ node --test tests/local.test.mjs
 - No new test failures introduced
 - Distribution packages build correctly
 - No mock/demo data in production code paths
+
+## Documentation
+
+- Product page and feature status: `README.md`
+- Roadmap and acceptance conditions: `ROADMAP.md`
+- Capability matrix and boundaries: `KNOWN_LIMITATIONS.md`
+- Architecture and data flow: [docs/architecture.md](docs/architecture.md)
+- Native verification protocol: [docs/testing.md](docs/testing.md)
+- Decisions and trade-offs: [docs/decisions.md](docs/decisions.md)
+- Audit history: [docs/audits/](docs/audits/)
+
+Engineered evidence belongs in `docs/`, not in the repository root. `npm run verify:docs` fails on
+a broken relative link or image, and on a README that states a version other than `package.json`.
 
 ## Architecture Notes
 

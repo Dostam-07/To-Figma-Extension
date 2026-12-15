@@ -1,6 +1,6 @@
 # Product decision for the first release
 
-Use the [capability matrix](KNOWN_LIMITATIONS.md) for current release status. The product keeps independent frame reloads opt-in and offers retry, review and file transfer for responsive sessions.
+Use the [capability matrix](../KNOWN_LIMITATIONS.md) for current release status. The product keeps independent frame reloads opt-in and offers retry, review and file transfer for responsive sessions.
 
 For designers and contributors deciding what to ship, the first useful unit is a component you can change. Import a product card, replace the title, insert a sibling, and resize the frame. If that requires rebuilding the hierarchy, a visually close screenshot has little value.
 
@@ -30,14 +30,14 @@ Keep **Quick Copy** fast with zero mandatory setup, and gate advanced workflows 
 | Mode | Scope | Gate / Readiness |
 | --- | --- | --- |
 | Quick Copy | Selected component, multi-selection, or region | Shipping default (`activeTab` + `scripting`) |
-| Full Page | Complete accessible document and mounted scrollables | Gated on container-level visual regression; pixel diff used as investigation signal (see [TESTING.md](TESTING.md)) |
+| Full Page | Complete accessible document and mounted scrollables | Gated on container-level visual regression; pixel diff used as investigation signal (see [TESTING.md](testing.md)) |
 | Responsive Capture | Independent renders at 1920, 1440, 1280, 1024, 768, 390, 320 px, and custom presets | Requires opt-in viewport emulation (CDP) or user-driven resize; never fake by scaling one frame |
 | Design System Only | CSS custom properties, tokens, typography/color styles, variables, components, asset library | Requires validated token & structural equivalence rules |
 | Complete Capture | Responsive layouts + multi-theme modes + states + components + design foundations | Final phase after component, theme, and variable pipelines pass |
 
 ## Capability status
 
-See [the capability matrix](KNOWN_LIMITATIONS.md) for the authoritative release status.
+See [the capability matrix](../KNOWN_LIMITATIONS.md) for the authoritative release status.
 
 ### Visual inspection & UX principles
 
@@ -60,14 +60,14 @@ Single-component Quick Copy lands centered on the active page. Multi-viewport, m
 
 ## Native editing contract
 
-Every successful card needs frame containers, native Auto Layout stacks, live text, independently editable paints and effects, and an image fill. SVG is reserved for individual vector assets or an explicitly reported local fallback. Never use SVG or pixels to flatten an entire card, section, or page. An attractive raster export proves only appearance. Use the [native mutation suite](CARD_TRIAL.md) to evaluate behavior.
+Every successful card needs frame containers, native Auto Layout stacks, live text, independently editable paints and effects, and an image fill. SVG is reserved for individual vector assets or an explicitly reported local fallback. Never use SVG or pixels to flatten an entire card, section, or page. An attractive raster export proves only appearance. Use the [native mutation suite](audits/card-trial.md) to evaluate behavior.
 
 ## Proposed MVP release gates
 
 1. Import cards, navigation, dialogs, and a two-axis table from controlled fixtures in Figma Desktop. Every visible fixture string must be editable and every supported asset accounted for.
-2. Measure native box error and PNG differences using [the test protocol](TESTING.md). Compare smart and fixed versions. A high Auto Layout count never overrides a visual regression. **Pixel diff is an investigation signal** — text antialiasing differences between Chrome and Figma renderers produce 2–4% changed pixels on text-heavy pages despite identical geometry (see [diff attribution](scripts/diff-attribution.mjs)).
+2. Measure native box error and PNG differences using [the test protocol](testing.md). Compare smart and fixed versions. A high Auto Layout count never overrides a visual regression. **Pixel diff is an investigation signal** — text antialiasing differences between Chrome and Figma renderers produce 2–4% changed pixels on text-heavy pages despite identical geometry (see [diff attribution](../scripts/diff-attribution.mjs)).
 3. Edit a title, add a row, and resize each unambiguous stack. Record the cleanup actions and compare to rebuilding by hand.
 4. Include mounted scroll descendants and report gaps in coverage. Restore offsets on cancellation and failure before enabling active scrolling.
 5. Repeat imports without saving intermediate files. Confirm that missing fonts, blocked images, unsupported content, and interrupted imports produce useful recovery guidance.
 
-A capture includes rendered text, image pixels, and accessibility names. Use only content you may reproduce. Do not use this prototype for secrets or sensitive documents. Review [known limitations](KNOWN_LIMITATIONS.md) before testing.
+A capture includes rendered text, image pixels, and accessibility names. Use only content you may reproduce. Do not use this prototype for secrets or sensitive documents. Review [known limitations](../KNOWN_LIMITATIONS.md) before testing.

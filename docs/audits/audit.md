@@ -1,6 +1,6 @@
 # To-Figma Codebase Audit
 
-The [Round 3 audit](ROUND3_AUDIT.md) records changes and current limits for 0.3.1. Findings below describe the earlier baseline unless explicitly updated.
+The [Round 3 audit](round3-audit.md) records changes and current limits for 0.3.1. Findings below describe the earlier baseline unless explicitly updated.
 
 Audit conducted against the repository source files and build outputs. Findings are classified into: **Confirmed bug**, **Reproducible failure**, **Architectural gap**, **Missing feature**, **Performance risk**, **Security risk**, **Documentation discrepancy**, and **Unverified hypothesis**.
 
@@ -17,7 +17,7 @@ The repository has a working Website → Figma native DOM/CSS capture core (`ext
 ### A1. Global `paste` handler intercepts URL and numeric input pasting
 - **Classification**: Confirmed bug · Reproducible failure
 - **Severity**: P0
-- **Location**: [plugin/ui.html](plugin/ui.html#L823-L838)
+- **Location**: [plugin/ui.html](../../plugin/ui.html#L823-L838)
 - **Evidence**:
   `document.addEventListener("paste", ...)` calls `event.preventDefault()` and `submit(text)` for any non-empty clipboard text when `activeTab !== "img"` without checking `event.target`.
 - **Reproduction**:
@@ -33,7 +33,7 @@ The repository has a working Website → Figma native DOM/CSS capture core (`ext
 ### A2. Extension build (`scripts/build.mjs`) lacks clean output, manifest verification, and version stamping
 - **Classification**: Confirmed bug · Packaging risk
 - **Severity**: P0
-- **Location**: [scripts/build.mjs](scripts/build.mjs), [README.md](README.md#L56-L59)
+- **Location**: [scripts/build.mjs](../../scripts/build.mjs), [README.md](../../README.md#L56-L59)
 - **Evidence**:
   - `scripts/build.mjs` runs `mkdir` + `copyFile` without removing old files in `dist/extension` or `dist/plugin`, leaving stale build artifacts if files are renamed/removed.
   - `scripts/build.mjs` does not validate UTF-8 no-BOM JSON, MV3 `manifest.json` structure, Figma `manifest.json` structure, or verify that every referenced icon/HTML/script file exists in `dist/` and matches `package.json` version.
@@ -47,7 +47,7 @@ The repository has a working Website → Figma native DOM/CSS capture core (`ext
 ### A3. Non-functional URL-to-Figma import (`networkAccess: ["none"]`, no capture-job transport)
 - **Classification**: Architectural gap · Missing feature
 - **Severity**: P0
-- **Location**: [plugin/manifest.json](plugin/manifest.json#L9), [plugin/ui.html](plugin/ui.html#L439-L695), [extension/worker.ts](extension/worker.ts)
+- **Location**: [plugin/manifest.json](../../plugin/manifest.json#L9), [plugin/ui.html](../../plugin/ui.html#L439-L695), [extension/worker.ts](../../extension/worker.ts)
 - **Evidence**:
   - The plugin UI presents a `URL to Figma` tab and primary `Import` button, but `importBtn.onclick` only populates a manual clipboard queue (`queue = { url, viewports, done: 0 }`) and displays `#url-guide`.
   - `plugin/manifest.json` restricts `"networkAccess": { "allowedDomains": ["none"] }`.
@@ -62,7 +62,7 @@ The repository has a working Website → Figma native DOM/CSS capture core (`ext
 ### A4. Missing capture identity, source URL provenance, and queue validation
 - **Classification**: Confirmed bug · Security / Integrity risk
 - **Severity**: P0
-- **Location**: [shared/schema.ts](shared/schema.ts#L88-L108), [extension/capture.ts](extension/capture.ts#L756-L802), [plugin/ui.html](plugin/ui.html#L746-L888)
+- **Location**: [shared/schema.ts](../../shared/schema.ts#L88-L108), [extension/capture.ts](../../extension/capture.ts#L756-L802), [plugin/ui.html](../../plugin/ui.html#L746-L888)
 - **Evidence**:
   - `shared/schema.ts` `meta` has no `captureId`, `requestId`, sanitized `sourceUrl`, `capturedAt`, `scope`, `options`, `status`, or `truncation`.
   - `plugin/ui.html` advances `queue.done++` for any valid `TO-FIGMA/1 ` payload regardless of whether it came from the requested URL, requested viewport, or was already imported (duplicate paste).
@@ -74,7 +74,7 @@ The repository has a working Website → Figma native DOM/CSS capture core (`ext
 ### A5. Lack of automated multi-viewport responsive capture & misleading responsive tests
 - **Classification**: Missing feature · Confirmed test gap
 - **Severity**: P0
-- **Location**: [extension/picker.ts](extension/picker.ts#L104-L415), [extension/worker.ts](extension/worker.ts), [tests/url-plugin.test.mjs](tests/url-plugin.test.mjs#L83-L233)
+- **Location**: [extension/picker.ts](../../extension/picker.ts#L104-L415), [extension/worker.ts](../../extension/worker.ts), [tests/url-plugin.test.mjs](../../tests/url-plugin.test.mjs#L83-L233)
 - **Evidence**:
   - Clicking `+ Viewport` only pushes `lastData` into an array and tells the user to resize their browser manually; clicking `Import` with Desktop/Tablet/Mobile selected does not trigger independent renders at those viewports.
   - `tests/url-plugin.test.mjs` wraps the exact same `220×60` `baseData.root` twice in `variantBundle` and pastes the same `fixtureRaw` twice sequentially, proving queue indexing rather than true responsive DOM/CSS capture.
@@ -87,7 +87,7 @@ The repository has a working Website → Figma native DOM/CSS capture core (`ext
 ### A6. `includeScrollable: false` still captures hidden offscreen scroll descendants; scroll coverage gaps
 - **Classification**: Confirmed bug · Missing feature
 - **Severity**: P0
-- **Location**: [extension/capture.ts](extension/capture.ts#L623-L656)
+- **Location**: [extension/capture.ts](../../extension/capture.ts#L623-L656)
 - **Evidence**:
   - When `includeScrollable` is `false`, lines 641–644 set `node.clip = true` and emit a warning, then lines 649–656 **still traverse and serialize every child inside `el.childNodes`**, bloating node count and failing to exclude offscreen content.
   - Document-level (`body`/`html`) scroll containers inside full-page captures and lazy-loaded `<img loading="lazy">` / dynamically mounted scroll regions are not actively revealed within configurable budgets before restoring scroll offsets.
@@ -99,7 +99,7 @@ The repository has a working Website → Figma native DOM/CSS capture core (`ext
 ### A7. WebGL & memory risk bugs in `shared/complexity.ts` and `plugin/render.ts`
 - **Classification**: Confirmed bug · Performance risk
 - **Severity**: P0
-- **Location**: [shared/complexity.ts](shared/complexity.ts#L40-L115), [plugin/render.ts](plugin/render.ts#L149-L409)
+- **Location**: [shared/complexity.ts](../../shared/complexity.ts#L40-L115), [plugin/render.ts](../../plugin/render.ts#L149-L409)
 - **Evidence**:
   1. `estimatePngVram()` checks `if (width > 16384 || height > 16384) return { width, height, vramBytes: 0 }` — returning **zero VRAM** for giant textures!
   2. `estimatePngVram()` does not validate the 8-byte PNG signature (`89 50 4E 47 0D 0A 1A 0A`), `"IHDR"` chunk tag, or `width === 0 || height === 0`.
@@ -117,7 +117,7 @@ The repository has a working Website → Figma native DOM/CSS capture core (`ext
 ### A8. Image import fails to resample oversized images and leaks orphaned nodes on failure
 - **Classification**: Confirmed bug · Memory risk
 - **Severity**: P0
-- **Location**: [plugin/main.ts](plugin/main.ts#L30-L90), [plugin/ui.html](plugin/ui.html#L780-L804)
+- **Location**: [plugin/main.ts](../../plugin/main.ts#L30-L90), [plugin/ui.html](../../plugin/ui.html#L780-L804)
 - **Evidence**:
   - `plugin/main.ts:34-52` clamps `frame`/`rect` dimensions to `4096 px`, then passes full un-resampled `bytes` directly to `figma.createImage(bytes)`.
   - Lines 45–52 call `figma.createFrame()` and `figma.createRectangle()` **before** `figma.createImage(bytes)` with no rollback on error: if `createImage` fails (e.g., corrupted file or WebP in unsupported host), two empty orphaned nodes stay on `figma.currentPage`.
@@ -130,7 +130,7 @@ The repository has a working Website → Figma native DOM/CSS capture core (`ext
 ### A9. Partial failure and cancellation accounting reports unbuilt viewports and removed nodes
 - **Classification**: Confirmed bug
 - **Severity**: P0
-- **Location**: [plugin/render.ts](plugin/render.ts#L344-L459), [plugin/main.ts](plugin/main.ts#L192-L196)
+- **Location**: [plugin/render.ts](../../plugin/render.ts#L344-L459), [plugin/main.ts](../../plugin/main.ts#L192-L196)
 - **Evidence**:
   - Line 432 emits `report.viewports` from `data.variants.map(...)` even when later variants failed or were cancelled and removed at line 361.
   - Line 442 reports `layers: made.length`, including nodes removed during failed variant cleanup.
@@ -144,7 +144,7 @@ The repository has a working Website → Figma native DOM/CSS capture core (`ext
 ### A10. Non-transactional imports leak Figma Styles, Variables, and orphaned Components on failure
 - **Classification**: Confirmed bug
 - **Severity**: P0
-- **Location**: [plugin/render.ts](plugin/render.ts#L394-L463), [plugin/design-system.ts](plugin/design-system.ts#L21-L269)
+- **Location**: [plugin/render.ts](../../plugin/render.ts#L394-L463), [plugin/design-system.ts](../../plugin/design-system.ts#L21-L269)
 - **Evidence**:
   - `applyDesignSystem()` creates PaintStyles, TextStyles, EffectStyles, Variables, and VariableCollections without registering them for rollback.
   - `extractComponents()` mutates frames via `createComponentFromNode()` and deletes `duplicates` while catching errors silently (`catch {}`); if a later step throws or cancels, `render.ts` only removes `made` nodes and leaves orphaned styles/variables/collections behind without diagnostics.
@@ -158,7 +158,7 @@ The repository has a working Website → Figma native DOM/CSS capture core (`ext
 ### B1. Native visual fidelity gaps (card 3.64% / dashboard 2.01% vs 2% target)
 - **Classification**: Confirmed limitation / Gap
 - **Severity**: P1
-- **Location**: [extension/style.ts](extension/style.ts), [extension/capture.ts](extension/capture.ts), [plugin/render.ts](plugin/render.ts)
+- **Location**: [extension/style.ts](../../extension/style.ts), [extension/capture.ts](../../extension/capture.ts), [plugin/render.ts](../../plugin/render.ts)
 - **Evidence**:
   - `style.ts`: Uniform borders approximated from top edge (`borderTopWidth`/`borderTopColor`), linear/radial gradients omitted (`warn("Multiple backgrounds or gradient omitted")`), 2D transforms omitted cleanly only via bounds, elliptical corner radii approximated.
   - `capture.ts`: Pseudo-elements (`::before`, `::after`) omitted with warnings; CSS Grid (`display: grid`) falls back to `flow: "infer"` rather than multi-row grid tracks/wrapped flex rows; individual border sides (`borderBottom`, etc.) dropped on `stroke`.
@@ -171,7 +171,7 @@ The repository has a working Website → Figma native DOM/CSS capture core (`ext
 ### B2. Over-aggressive component equivalence merging (`plugin/design-system.ts`)
 - **Classification**: Confirmed bug
 - **Severity**: P1
-- **Location**: [plugin/design-system.ts](plugin/design-system.ts#L179-L268)
+- **Location**: [plugin/design-system.ts](../../plugin/design-system.ts#L179-L268)
 - **Evidence**:
   - `signature()` returns `"T"` for every text node, `"R"` for every rectangle, and `F(layoutMode:childSigs)` ignoring fills, strokes, typography size/weight, radii, padding, gap, dimensions, and semantic roles.
   - Two totally different cards that both happen to have a vertical stack of `[image, heading, body]` are collapsed into instances of the first, while `syncOverrides()` does not sync typography size/weight, padding, gap, radii, or strokes!
@@ -183,7 +183,7 @@ The repository has a working Website → Figma native DOM/CSS capture core (`ext
 ### B3. Design system extraction lacks CSS custom property provenance and spacing/radius tokens
 - **Classification**: Incomplete feature
 - **Severity**: P1
-- **Location**: [plugin/design-system.ts](plugin/design-system.ts#L21-L177), [extension/capture.ts](extension/capture.ts)
+- **Location**: [plugin/design-system.ts](../../plugin/design-system.ts#L21-L177), [extension/capture.ts](../../extension/capture.ts)
 - **Evidence**:
   - `applyDesignSystem()` extracts literal hex paint styles/variables, text styles, and effect styles, but does not inspect CSS custom properties (`--*`) from accessible stylesheets/computed styles or distinguish explicit source tokens from inferred tokens, and leaves stroke/fill binding minimal.
 - **Proposed Fix**:
@@ -194,7 +194,7 @@ The repository has a working Website → Figma native DOM/CSS capture core (`ext
 ### B4. SVG sanitization & payload validation at plugin import boundary
 - **Classification**: Security risk
 - **Severity**: P1
-- **Location**: [shared/schema.ts](shared/schema.ts#L76-L80), [plugin/render.ts](plugin/render.ts#L155-L157)
+- **Location**: [shared/schema.ts](../../shared/schema.ts#L76-L80), [plugin/render.ts](../../plugin/render.ts#L155-L157)
 - **Evidence**:
   `extension/capture.ts` sanitizes inline `<svg>` before copy, **but untrusted clipboard payloads pasted directly into Figma skip SVG sanitization** because `shared/schema.ts` only checks `svg: z.string().min(1)` and `render.ts` passes `d.svg` straight into `figma.createNodeFromSvg(d.svg)`.
 - **Proposed Fix**:
@@ -205,7 +205,7 @@ The repository has a working Website → Figma native DOM/CSS capture core (`ext
 ### B5. Open Shadow DOM & same-origin iframe traversal gaps
 - **Classification**: Incomplete feature
 - **Severity**: P1
-- **Location**: [extension/capture.ts](extension/capture.ts#L615-L618)
+- **Location**: [extension/capture.ts](../../extension/capture.ts#L615-L618)
 - **Evidence**:
   `if (el.matches("video,iframe,object,embed") || el.shadowRoot)` immediately omits all shadow hosts and iframes with `"Embedded content omitted"`.
 - **Proposed Fix**:
@@ -218,14 +218,14 @@ The repository has a working Website → Figma native DOM/CSS capture core (`ext
 ### C1. Image-to-Figma labeling accuracy
 - **Classification**: Documentation / UX discrepancy
 - **Severity**: P2
-- **Location**: [plugin/main.ts](plugin/main.ts#L45-L89), [plugin/ui.html](plugin/ui.html#L475-L482)
+- **Location**: [plugin/main.ts](../../plugin/main.ts#L45-L89), [plugin/ui.html](../../plugin/ui.html#L475-L482)
 - **Evidence**:
   `plugin/ui.html` tab reads `Image` and `main.ts` creates a single raster `RectangleNode` ("Raster image") inside a `FrameNode`. Status already notes `Pipeline B · Raster reference only`, which should also be clearly labeled **Image Reference** in the UI copy/panel.
 
 ### C2. Documentation reconciliation & feature-status matrix
 - **Classification**: Documentation discrepancy
 - **Severity**: P2
-- **Location**: [README.md](README.md), [ARCHITECTURE.md](ARCHITECTURE.md), [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md), [PRODUCT_SPEC.md](PRODUCT_SPEC.md), [PROGRESS.md](PROGRESS.md), [ROADMAP.md](ROADMAP.md), [TESTING.md](TESTING.md), [DECISIONS.md](DECISIONS.md)
+- **Location**: [README.md](../../README.md), [ARCHITECTURE.md](../architecture.md), [KNOWN_LIMITATIONS.md](../../KNOWN_LIMITATIONS.md), [PRODUCT_SPEC.md](../product-spec.md), [PROGRESS.md](../progress.md), [ROADMAP.md](../../ROADMAP.md), [TESTING.md](../testing.md), [DECISIONS.md](../decisions.md)
 - **Evidence**:
   - `README.md` embeds hardcoded machine-local paths (`c:\Users\dosta\...`).
   - Older docs conflict on implemented status of URL import, multi-viewport responsive capture, design systems, and complexity safety. Reconcile into a single authoritative feature-status matrix after fixes land.

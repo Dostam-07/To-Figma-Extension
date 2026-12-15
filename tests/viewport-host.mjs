@@ -124,6 +124,11 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
                 summary: pick("vp-summary").textContent,
               };
             }
+            if (action === "checked") {
+              return Array.from(
+                overlay.querySelectorAll("#vp-grid [data-vp]"),
+              ).map((box) => [box.dataset.vp, box.checked]);
+            }
             if (action === "rect") {
               const el = document.querySelector(payload.selector);
               if (!el) return null;
