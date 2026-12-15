@@ -9,7 +9,7 @@ This repository follows the [REAL DATA ONLY policy](../AGENTS.md#real-data-only-
 ## Run the repeatable checks
 
 1. Run `npm test`. TypeScript checks the browser and editor separately. The build produces the unpacked extension and plugin. The test suite serves the synthetic card on a random loopback port and starts headless Chromium in a temporary profile. The runner is capped at three concurrent files: with one browser per file on a twelve-core machine, the default concurrency starved a local `page.goto` and the toolbar gesture often enough to fail unrelated suites. Rerun a single file (`node --test tests/local.test.mjs`) before treating a failure as a defect.
-2. Inspect [the selection](../artifacts/selection.png), [the browser reference](../artifacts/reference.png), and [the tree](../artifacts/tree.json). The tree lists asset lengths in place of bytes. The complete synthetic envelope is in [fixture.txt](../artifacts/fixture.txt).
+2. Inspect `the selection`, `the browser reference`, and `the tree`. The tree lists asset lengths in place of bytes. The complete synthetic envelope is in `fixture.txt`.
 3. For an optional public test, run the following in PowerShell. It makes a normal read-only request to [IANA’s Example Domains page](https://www.iana.org/help/example-domains) and runs the capture adapter and plugin recorder on the heading's parent. The test depends on network access and the site's current markup.
 
 ```powershell

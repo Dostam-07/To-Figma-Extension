@@ -343,3 +343,82 @@ test("the audit separates invented Auto Layout sizing from an ancestor geometry 
   assert.equal(result.ancestorOverflow, 1);
   assert.equal(result.destroyedNodes, 0);
 });
+
+test("reflow growth keeps Hug parents honest and introduces no new overlap", async () => {
+  const { auditLayout } = await module("plugin/layout-audit.ts");
+  const { repairReflow } = await module("plugin/native-layout.ts");
+  const paragraph = {
+    kind: "text",
+    name: "Paragraph",
+    box: { x: 0, y: 0, w: 300, h: 20 },
+    text: { metrics: { owner: "p[1]", sizing: "wrap", segments: 1 } },
+    children: [],
+  };
+  const caption = {
+    kind: "text",
+    name: "Caption",
+    box: { x: 0, y: 24, w: 300, h: 16 },
+    text: { metrics: { owner: "p[2]", sizing: "wrap", segments: 1 } },
+    children: [],
+  };
+  const card = {
+    kind: "frame",
+    name: "Card",
+    documentFlow: true,
+    box: { x: 0, y: 0, w: 300, h: 40 },
+    padding: [0, 0, 0, 0],
+    children: [paragraph, caption],
+  };
+  const cardNode = {
+    type: "FRAME",
+    layoutMode: "VERTICAL",
+    layoutSizingVertical: "HUG",
+    x: 0,
+    y: 0,
+    width: 300,
+    height: 40,
+    paddingTop: 0,
+    paddingBottom: 0,
+    paddingLeft: 0,
+    paddingRight: 0,
+    resize(w, h) {
+      this.width = w;
+      this.height = h;
+    },
+  };
+  const textNode = (source, height) => ({
+    type: "TEXT",
+    x: source.box.x,
+    y: source.box.y,
+    width: source.box.w,
+    height,
+    textAutoResize: "HEIGHT",
+    layoutSizingHorizontal: "FILL",
+    layoutSizingVertical: "HUG",
+    resize(w, h) {
+      this.width = w;
+      this.height = h;
+    },
+  });
+  // The first paragraph reflowed to three lines, the caption stayed put.
+  const paragraphNode = textNode(paragraph, 56);
+  const captionNode = textNode(caption, 16);
+  const map = new Map([
+    [card, { source: card, node: cardNode, stack: null }],
+    [paragraph, { source: paragraph, node: paragraphNode, stack: null }],
+    [caption, { source: caption, node: captionNode, stack: null }],
+  ]);
+
+  repairReflow(map);
+
+  assert.ok(
+    cardNode.height >= 76,
+    `card should grow to hold the reflowed paragraph, got ${cardNode.height}`,
+  );
+  // Growth must not disable the sizing the reconstruction asked for.
+  assert.equal(paragraphNode.layoutSizingVertical, "HUG");
+  assert.equal(paragraphNode.layoutSizingHorizontal, "FILL");
+  const after = auditLayout([map], new Set(), true);
+  assert.equal(after.overlaps, 0, "growth must not create a text overlap");
+  assert.equal(after.ancestorOverflow, 0, "text must stay inside the card");
+});

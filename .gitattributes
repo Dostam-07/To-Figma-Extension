@@ -1,0 +1,37 @@
+# Line endings are part of the release contract: the verifier compares packaged
+# bytes with built bytes, so a checkout on Windows must produce the same files as
+# one on Linux. Everything textual is committed and checked out as LF; binaries
+# are left alone.
+* text=auto eol=lf
+
+*.ts   text eol=lf
+*.tsx  text eol=lf
+*.js   text eol=lf
+*.mjs  text eol=lf
+*.cjs  text eol=lf
+*.json text eol=lf
+*.html text eol=lf
+*.css  text eol=lf
+*.md   text eol=lf
+*.yml  text eol=lf
+*.yaml text eol=lf
+*.sh   text eol=lf
+*.txt  text eol=lf
+LICENSE text eol=lf
+
+# Windows launchers must keep CRLF so cmd.exe parses them correctly.
+*.cmd  text eol=crlf
+*.bat  text eol=crlf
+
+# Binaries are never converted.
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.webp binary
+*.gif  binary
+*.ico  binary
+*.woff binary
+*.woff2 binary
+*.ttf  binary
+*.otf  binary
+*.zip  binary

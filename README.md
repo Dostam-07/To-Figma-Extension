@@ -81,8 +81,10 @@ names a real boundary. The full matrix is in [known limitations](KNOWN_LIMITATIO
   assets come from the live document, not from markup guesses. *Verified.*
 - **Authenticated and private pages** — through the active-tab permission you grant by clicking the
   toolbar icon on that tab. *Implemented.*
-- **Localhost applications** — the extension is origin-agnostic; anything your browser can open, it
-  can capture. *Implemented.*
+- **Localhost applications** — the same active-tab path works on `localhost`, staging hosts and
+  private apps. It is not a guarantee for every site: pages that block injection, live inside
+  cross-origin frames, or render through WebGL behave differently, and those boundaries are listed
+  in [known limitations](KNOWN_LIMITATIONS.md). *Implemented, with the limits documented.*
 - **Shadow DOM and same-origin frames** — open shadow roots and readable iframes are traversed;
   closed roots and cross-origin documents are reported, never bypassed. *Verified.*
 
@@ -270,8 +272,16 @@ It listens on `127.0.0.1` with a per-session token. See
 
 ## Privacy and permissions
 
-- **`activeTab` and `scripting` only** — no host permissions, no `<all_urls>`, no debugger access, no
-  optional API permissions, no remote service.
+The extension requests four permissions and nothing else. There are no host patterns, no
+`<all_urls>`, no `debugger` access and no optional API permissions.
+
+| Permission | Why it is needed |
+| --- | --- |
+| `activeTab` | Temporary access to the tab whose toolbar icon you clicked. It expires when you navigate away or close the tab, so no site is pre-authorised. |
+| `scripting` | Injects the picker and the capture walk into that one tab, and reads the measurements back out. |
+| `storage` | Remembers your capture preferences (selected viewports, scope, budgets) between sessions. |
+| `alarms` | Wakes the service worker to clear an interrupted capture's lock and restore the window, so a crashed job cannot leave the browser resized. |
+
 - **The page is read when you ask.** Nothing is captured in the background, and nothing is uploaded:
   there is no To Figma server to upload to.
 - **Capture content leaves the browser only through your clipboard or a file you save.**

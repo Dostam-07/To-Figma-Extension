@@ -4,6 +4,30 @@ import { readFile } from "node:fs/promises";
 import { inflateRawSync } from "node:zlib";
 
 const { version } = JSON.parse(await readFile("package.json", "utf8"));
+
+// Line endings are part of the contract: the checks below compare packaged bytes
+// with built bytes, so a checkout must not silently differ from another platform.
+// .gitattributes forces LF for text; a CRLF file here means it was bypassed.
+{
+  const { execFileSync } = await import("node:child_process");
+  const tracked = execFileSync("git", ["ls-files"], { encoding: "utf8" })
+    .split("\n")
+    .filter(Boolean);
+  const textual = /\.(ts|tsx|js|mjs|cjs|json|html|css|md|yml|yaml|sh|txt)$|^LICENSE$/;
+  const crlfAllowed = /\.(cmd|bat)$/;
+  const offenders = [];
+  for (const file of tracked) {
+    if (!textual.test(file) || crlfAllowed.test(file)) continue;
+    const bytes = await readFile(file);
+    if (bytes.includes(0)) continue; // binary with a text extension
+    if (bytes.includes("\r\n")) offenders.push(file);
+  }
+  assert.deepEqual(
+    offenders,
+    [],
+    "tracked text files must use LF endings (.gitattributes eol=lf)",
+  );
+}
 const info = JSON.parse(await readFile("dist/build-info.json", "utf8"));
 assert.equal(info.version, version);
 const manifest = await readFile("dist/extension/manifest.json", "utf8");

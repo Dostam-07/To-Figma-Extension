@@ -16,8 +16,24 @@ All notable changes to To Figma are documented here.
   no layout, circular HUG/FILL dependencies, and nodes destroyed during import. All six count into
   the structural verdict and are shown in the plugin report.
 
-Verification: 55 automated tests pass, including a new case for the ancestor-escape and
-parent-sizing counters. No Figma Desktop session was run for this build.
+Release engineering in the same version:
+
+- Add `.gitattributes` so every checkout produces the same bytes: LF for text, CRLF for Windows
+  launch scripts, binary for images and archives. `verify:release` now fails if a tracked text file
+  contains CRLF, which is what broke the previous archive verification on Windows.
+- Split the Figma plugin gate into two required checks: syntax and SES censorship compatibility, and
+  startup execution to `figma.showUI` in the real SES shim. `npm run package` runs both, so no
+  archive can ship without them.
+- The release job now depends on the Windows build (`needs: [build, windows]`), so a failing
+  platform check blocks publication.
+- `repairReflow` skips children that never received a native node instead of dereferencing them.
+- README states all four extension permissions with their purpose, and states the site limits
+  instead of implying universal compatibility. Twelve documentation links to generated evidence
+  became plain paths, because those files are not distributed.
+
+Verification: 57 automated tests pass, including a new case for reflow growth that introduces no
+overlap, and the ancestor-escape and parent-sizing counters. No Figma Desktop session was run for
+this build.
 
 ## [0.3.6] — 2026-12-15
 
