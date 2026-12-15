@@ -67,7 +67,7 @@ export function bundleCaptures(
       }
       next.asset = assetIndex.get(b64)!;
     }
-    if (next.background) {
+    if (next.background && next.background.asset !== undefined) {
       const b64 = assets[next.background.asset];
       if (!assetIndex.has(b64)) {
         assetIndex.set(b64, mergedAssets.push(b64) - 1);

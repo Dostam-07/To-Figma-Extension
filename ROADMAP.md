@@ -26,7 +26,7 @@ Two distinctions this file keeps, because the README has to stay accurate agains
 Likewise CSS Grid supports disjoint pixel tracks and spans today; intrinsic and fractional tracks do
 not exist yet.
 
-Current version: **0.3.10**. Evidence lives in [the progress log](docs/progress.md),
+Current version: **0.3.11**. Evidence lives in [the progress log](docs/progress.md),
 [the competitive audit](docs/audits/competitive-audit.md), [the round 3 audit](docs/audits/round3-audit.md)
 and [the capability matrix](KNOWN_LIMITATIONS.md).
 
@@ -35,7 +35,7 @@ and [the capability matrix](KNOWN_LIMITATIONS.md).
 | Item | State | Acceptance condition |
 | --- | --- | --- |
 | Browser extension (Chrome, Edge, MV3) | Implemented, verification pending | Installed build captures a real public site in both browsers with the distributed manifest |
-| [x] Figma plugin (development import) | Implemented and verified | 0.3.10 desktop trial imported the distributed manifest on the real IANA bundle: 96 layers, 38 text layers, 33 Auto Layout frames, imported with visual warnings |
+| [x] Figma plugin (development import) | Implemented and verified | 0.3.11 desktop trial imported the distributed manifest on the real IANA bundle: 96 layers, 38 text layers, 33 Auto Layout frames, imported with visual warnings |
 | [x] Clipboard transfer | Implemented and verified | Automated browser tests copy a checksummed envelope and the plugin parses it |
 | Optional loopback bridge | Implemented, verification pending | Authenticated bridge captured a real tab end to end in the current build |
 | Responsive capture (up to 12 viewports) | Implemented, verification pending | Three viewports captured on a real site, restored, and imported; cancelled jobs restorable |
@@ -49,7 +49,7 @@ and [the capability matrix](KNOWN_LIMITATIONS.md).
 | --- | --- | --- |
 | Element, full-page and visible-region capture | Implemented, verification pending | Region capture verified against a real page at a non-zero scroll offset |
 | Editable text ownership | Implemented, verification pending | One source element produces exactly one text layer, reflows on edit, no duplicated extraction |
-| [x] Text overlap elimination | Implemented and verified | 0.3.10 desktop import reported 46 source text segments, 0 unexpected overlaps and 0 overflowing text boxes on the IANA page |
+| [x] Text overlap elimination | Implemented and verified | 0.3.11 desktop import reported 46 source text segments, 0 unexpected overlaps and 0 overflowing text boxes on the IANA page |
 | Accurate text wrapping | Implemented, verification pending | Native wrap matches the browser's line count within tolerance at three widths |
 | Font mapping and substitution reporting | Implemented, verification pending | Missing faces are reported with the resolved fallback and never abort silently |
 | Semantic document-flow Auto Layout (CSS flow, not measurement) | Planned | A layout rule derived from CSS flow reproduces reflow the measured geometry cannot predict |

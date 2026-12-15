@@ -2,6 +2,24 @@
 
 All notable changes to To Figma are documented here.
 
+## [0.3.11] - unreleased candidate
+
+Found by capturing the iana.org homepage with the published 0.3.10 extension.
+
+- **0.3.10 rejected its own captures when any element had a negative CSS margin.**
+  The margin field reused the non-negative `edges` schema, but CSS allows negative
+  margins (`margin-inline: -4px` appears on the homepage), so `unpack` failed with
+  "Invalid or incomplete v1 capture". Margins now have a signed tuple; a regression
+  test unpacks a payload with negative margins.
+- **SVG backgrounds import as vectors.** A background image that is an SVG data URI,
+  a same-origin file or a CORS-enabled file is read with the same sanitizer as inline
+  SVG and placed as an absolutely positioned vector child under the content, instead
+  of being rasterised into a fill. Unreadable markup keeps the pixel fallback and its
+  warning. On the real homepage capture this removes both "SVG background embedded
+  as image pixels" warnings and both "Background approximated" warnings: 2 SVG
+  backgrounds, 0 raster assets. Rendering the capture gives 123 layers, 45 text, 60
+  Auto Layout, 80 Hug, 0 overlaps, 0 text overflow, 0 image fills.
+
 ## [0.3.10] - 2026-12-15
 
 Conversion quality work on real captures, measured against the committed

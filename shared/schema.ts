@@ -13,6 +13,10 @@ const size = number.nonnegative();
 const alpha = size.max(1);
 const color = z.object({ r: alpha, g: alpha, b: alpha, a: alpha });
 const edges = z.tuple([size, size, size, size]);
+// CSS margins may be negative (for example margin-inline: -4px), so they use
+// their own signed tuple instead of the non-negative edges used for padding.
+const offset = number.min(-1_000_000).max(1_000_000);
+const margins = z.tuple([offset, offset, offset, offset]);
 const box = z.object({
   x: number,
   y: number,
@@ -101,8 +105,12 @@ const base = z.object({
   shadows: z.array(shadow),
   background: z
     .object({
-      asset: z.number().int().nonnegative(),
+      asset: z.number().int().nonnegative().optional(),
+      svg: z.string().min(1).optional(),
       fit: z.enum(["cover", "contain"]),
+    })
+    .refine((bg) => bg.asset !== undefined || bg.svg !== undefined, {
+      message: "Background needs an asset or SVG markup",
     })
     .optional(),
   clip: z.boolean(),
@@ -116,7 +124,7 @@ const base = z.object({
   flow: z.enum(["row", "column", "infer", "free"]),
   documentFlow: z.literal(true).optional(),
   padding: edges,
-  margin: edges.optional(),
+  margin: margins.optional(),
   scroll: z
     .object({
       x: number,
@@ -358,7 +366,11 @@ export function unpack(raw: string): Capture {
     ) {
       throw Error("Missing image data.");
     }
-    if (node.background && !data.assets[node.background.asset]) {
+    if (
+      node.background &&
+      node.background.asset !== undefined &&
+      !data.assets[node.background.asset]
+    ) {
       throw Error("Missing background image data.");
     }
     if (node.kind === "svg") {

@@ -721,6 +721,8 @@ export async function captureSelection(
     s: CSSStyleDeclaration,
     hasLinearGradient: boolean,
     warn: (s: string) => void,
+    boxWidth = 0,
+    boxHeight = 0,
   ): Promise<Layer["background"]> {
     const value = s.backgroundImage;
     if (value === "none") return;
@@ -733,6 +735,10 @@ export async function captureSelection(
     try {
       const url = new URL(match[1], ownerDoc.baseURI);
       const fit = s.backgroundSize === "contain" ? "contain" : "cover";
+      if (isSvg(url.href) && boxWidth > 0 && boxHeight > 0) {
+        const vector = await svgImageText(url.href, boxWidth, boxHeight, s, warn);
+        if (vector) return { svg: vector, fit };
+      }
       if (
         !["cover", "contain"].includes(s.backgroundSize) ||
         s.backgroundPosition !== "50% 50%" ||
@@ -1025,7 +1031,7 @@ export async function captureSelection(
       wrapperScore,
     };
     // Read style and geometry before waiting for asset decoding.
-    const backdrop = await background(s, !!appeared.gradient, warn);
+    const backdrop = await background(s, !!appeared.gradient, warn, b.width, b.height);
     if (el instanceof HTMLCanvasElement || el.localName === "canvas") {
       let asset: number | null = null;
       try {

@@ -37,7 +37,7 @@ extension reads the tab you point it at, the plugin builds the nodes locally, an
 between them through your clipboard or a file. Figma itself is still Figma: the plugin runs in Figma
 Desktop and your file syncs under your own plan and network.
 
-**Current version: 0.3.10** — extension and plugin are versioned together.
+**Current version: 0.3.11** — extension and plugin are versioned together.
 
 ## See it
 
@@ -289,7 +289,7 @@ Contributions are welcome — bug reports with a real page and viewport are espe
 ```bash
 npm ci
 npm run build      # extension and plugin
-npm test           # typecheck, documentation gate, build, 60 automated tests
+npm test           # typecheck, documentation gate, build, 63 automated tests
 npm run package    # four archives plus SHA256SUMS.txt, verified
 ```
 
