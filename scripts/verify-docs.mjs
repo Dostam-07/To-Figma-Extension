@@ -62,8 +62,10 @@ for (const file of files) {
     const absolute = normalize(join(ROOT, dir, path));
     if (await exists(absolute)) continue;
     const shown = relative(ROOT, absolute).replace(/\\/g, "/");
-    if (shown.startsWith("artifacts/") && file.startsWith("docs/audits/")) {
-      warnings.push(`${file}: historical evidence ${shown}`);
+    // artifacts/ is generated and ignored everywhere: audit records cite it as
+    // local evidence, so a missing file there is a warning, never a failure.
+    if (shown.startsWith("artifacts/")) {
+      warnings.push(`${file}: local evidence ${shown}`);
       continue;
     }
     errors.push(`${file}: ${target} -> ${shown} does not exist`);
