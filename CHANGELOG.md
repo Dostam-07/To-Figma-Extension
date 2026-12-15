@@ -2,30 +2,44 @@
 
 All notable changes to To Figma are documented here.
 
-## [0.3.9] — unreleased candidate
+## [0.3.9] — 2026-12-15
 
-Two conversion defects found by rendering real captures of iana.org through the plugin:
+Two integrity-signal defects found by rendering real captures of iana.org through the real plugin
+renderer (`scripts/native-diagnose.mjs`, added here):
 
-- **Inert sizing modes.** `applyResponsiveSizing` wrote Hug and Fill onto nodes whose native parent
-  was not an Auto Layout frame, where the mode cannot do anything. Those inert modes were then
-  counted as structural defects, so a clean import of the IANA page reported
-  `structural-defects`. Sizing modes are now only written when the node actually sits inside a
-  native Auto Layout parent.
-- **False sizing cycle.** The audit treated a hugging child inside a filling parent as a circular
-  HUG/FILL dependency. That combination is ordinary Figma layout. The counter now reports the one
-  combination that genuinely cannot resolve — a filling child under a hugging parent on the same
-  axis — once, instead of double counting it under `invalidSizing`.
+- **False sizing cycle.** The audit counted a hugging child inside a filling parent as a circular
+  HUG/FILL dependency. That is ordinary Figma layout, and it fired 24-27 times per viewport, which
+  turned a clean import into `structural-defects`. The counter now reports only the combination
+  that cannot resolve — a filling child under a hugging parent on the same axis — and counts it
+  once instead of also under `invalidSizing`.
+- **Inert sizing treated as structural.** A Hug or Fill written on a child of a plain frame does
+  nothing; the audit still reports it (and the plugin still shows it) but no longer adds it to the
+  structural total.
 
-Measured on real captures (iana.org help page at 1440×900, 768×1024, 390×844 and the homepage at
-1280×900): overlaps 0, text overflow 0, maximum local box error 0.00 px, structural defects 0,
-previously 24–27 false circular reports per viewport. Auto Layout frames 33/32/31/47, Hug 40/37/33/52,
-Fill 38/38/38/27.
+Measured after the change on real captures (iana.org help page at 1440x900, 768x1024, 390x844 and
+the homepage at 1280x900): circular sizing 0, overlaps 0, text overflow 0, duplicate text owners 0,
+maximum local box error 0.00 px, status `visual-warnings`. Auto Layout frames 33/32/31/47,
+Hug 40/37/33/52, Fill 38/38/38/27.
 
-Also in this candidate: `scripts/native-diagnose.mjs` runs a real capture through the real renderer
-and prints the native report; `npm run package:source` produces a source archive from tracked files
-only; the documentation gate now rejects a stale "Current version" line anywhere in the docs.
+Figma Desktop 126.13.5, real IANA Desktop bundle: plugin opened with its header reading 0.3.9 and
+imported with status **Imported with visual warnings** — 96 layers, 38 text, 33 Auto Layout,
+1/1 unique assets, 4.19 px maximum local box error, 46 source text segments, 0 unexpected overlaps,
+0 overflowing text boxes. The root frame is Auto Layout with width 1440 Fixed and height 909.59 Hug.
+The plugin's 1x export is 1440 x 910, the same as the browser capture, and pixelmatch reports
+2.4349 % changed pixels, above the unchanged 2 % gate.
 
-## [0.3.8] — unreleased candidate
+Release engineering in the same version:
+
+- `verify:docs` rejects any "Current version" line in any doc that disagrees with `package.json`;
+  this is what caught a stale 0.3.5 line in ROADMAP.
+- `npm run package:source` builds `To-Figma-Source.zip` from tracked files only, with caches,
+  private artifacts and fixtures excluded; `verify:release` rejects those paths in every archive.
+- `fixtures/README.md` records what each fixture is and which test reads it. All seven are live
+  inputs, so none were removed.
+- Not exercised in the desktop session, and still open: text-edit and resize/Hug-growth checks,
+  Measured mode, and a multi-viewport desktop import.
+
+## [0.3.8] — 2026-12-15
 
 0.3.7 was published before two follow-up changes landed, so its plugin archive carries the older
 bundle. Rather than replace the bytes of a published version, this candidate ships them under a new
@@ -44,7 +58,7 @@ patch number.
 Verification: 57 automated tests, cross-platform byte-identical archives, Figma bundle gate 2/2.
 No Figma Desktop session was run for this candidate.
 
-## [0.3.7] — unreleased candidate
+## [0.3.7] — 2026-12-15
 
 - Compose text runs with the line height the browser computed for that run instead of inheriting
   the block's, so a paragraph with mixed line heights imports with the spacing it renders with.
