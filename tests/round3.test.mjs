@@ -51,6 +51,39 @@ test("responsive measured block text keeps its captured column width", async () 
   assert.equal(nativeCount.layoutSizingHorizontal, undefined);
 });
 
+test("recursive audit detects cross-frame overflow and bounded repair moves following content", async () => {
+  const { auditLayout } = await module("plugin/layout-audit.ts");
+  const { repairReflow } = await module("plugin/native-layout.ts");
+  const text = { kind: "text", name: "Paragraph", box: { x: 0, y: 0, w: 100, h: 20 },
+    text: { metrics: { owner: "p[1]", sizing: "wrap", segments: 1 } }, children: [] };
+  const paragraph = { kind: "frame", name: "Paragraph frame", documentFlow: true,
+    box: { x: 0, y: 0, w: 100, h: 20 }, children: [text] };
+  const image = { kind: "image", name: "Image", box: { x: 0, y: 25, w: 100, h: 10 }, children: [] };
+  const root = { kind: "frame", name: "Article", documentFlow: true,
+    box: { x: 0, y: 0, w: 100, h: 35 }, children: [paragraph, image] };
+  function instantiate(source, parent, height = source.box.h) {
+    return { parent, type: {frame:"FRAME", text:"TEXT", image:"RECTANGLE"}[source.kind],
+      layoutMode: "NONE", x: source.box.x, y: source.box.y, width: source.box.w, height,
+      resize(w, h) { this.width = w; this.height = h; } };
+  }
+  const article = instantiate(root);
+  const block = instantiate(paragraph, article);
+  const renderedText = instantiate(text, block, 32);
+  const renderedImage = instantiate(image, article);
+  const map = new Map([[root, article], [paragraph, block], [text, renderedText], [image, renderedImage]]
+    .map(([source, node]) => [source, { source, node, stack: null }]));
+  const before = auditLayout([map], new Set(), true);
+  assert.equal(before.overlaps, 1);
+  assert.equal(before.overflow, 1);
+  assert.equal(repairReflow(map).size, 2);
+  assert.equal(article.height, 47);
+  assert.equal(renderedImage.y, 37);
+  assert.equal(repairReflow(map).size, 0);
+  const after = auditLayout([map], new Set(), true);
+  assert.equal(after.overlaps, 0);
+  assert.equal(after.overflow, 0);
+});
+
 test("session retry preserves ordering, duplicate labels and completed results on cancellation", async () => {
   const s = await module("shared/session.ts");
   const capture = {

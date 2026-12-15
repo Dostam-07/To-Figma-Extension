@@ -37,9 +37,9 @@ The recorder has no Figma layout engine, so this is evidence for the bundle and 
 
 ## Verify the desktop import
 
-For the IANA inline-text regression, run `node scripts/iana-native-check.mjs msedge`. The shipping picker captures **Current viewport** in three independent, deliberately sized browser sessions. The script verifies two source paragraphs, the three Further Reading entries and their hyperlink ranges, then writes real browser screenshots, single captures and a combined bundle under `artifacts/iana-native`. The script needs network access to IANA. It does not verify Figma typesetting.
+For the IANA inline-text regression, run `node scripts/iana-native-check.mjs msedge artifacts/iana-native-v034` after building. The shipping picker captures **Current viewport** in three independent, deliberately sized browser sessions. The script verifies two source paragraphs, the three Further Reading entries and their hyperlink ranges, and the visible navigation links. It saves real browser screenshots and a combined bundle to the selected artifact directory. The script needs network access to IANA and verifies the browser side of the handoff.
 
-Open the responsive bundle in the distributed plugin in Figma Desktop. For each variant, inspect the Example Domains article at 100%, follow the link ranges in the Further Reading list, and verify the matching RFC suffixes. Resize the article content frame and verify automatic wrapping, displacement of following text, and editable spacing. Read the integrity diagnostics before calling the import acceptable. Use the three individual bundle files for separate comparison PNG exports.
+Open the responsive bundle in the distributed plugin in Figma Desktop. For each variant, inspect the Example Domains article at 100%, follow the link ranges in the Further Reading list, and verify the matching RFC suffixes. Record the content frame's dimensions and its paragraph children's horizontal and vertical sizing modes. Resize it and record native wrapping, changes to the parent height, and displacement of following content. Undo the edit before exporting at 1×. Review the import status, repaired items, font substitutions, and unresolved structural findings.
 
 1. Record the OS, Figma version, source browser, viewport, device pixel ratio, zoom, and installed fonts. Begin with 100% zoom, DPR 1, and a new blank Design file. Capture a real page element with the shipping extension (the synthetic test fixture from `npm test` is also acceptable for a controlled rerun, and is labeled as such).
 2. Import once in each mode. Move the first result aside before the second import. Check the layer tree, image fill, accessibility-based names, warning list, and undo behavior.
@@ -69,3 +69,24 @@ To investigate a discrepancy, locate the smallest affected subtree in the tree a
 ## Coverage backlog
 
 The checked-in tests cover a product card, a responsive local dashboard (`npm run local`) across `127.0.0.1`, `[::1]`, `localhost` (offline + server stopped before paste), `file://` (standalone and relative PNG/SVG/CSS-background assets), private/staging origins, authenticated cookie-gated sessions, light/dark themes, open modals/dropdowns, expanded/collapsed `<details>` accordions, `display: contents` wrappers, actual mobile CSS, nested scrolling (table and horizontal carousel), overlay classification, privacy omissions, missing and duplicate images, cancellation, invalid messages, font failures, layout fallback, sample replay, and PNG comparison. Extend with a sticky SaaS sidebar, marketing hero with gradients and custom fonts, grid product listing, social feed with recycled rows, tooltip and modal portals, SVG paths, open shadow slots, mixed-script paragraphs, and real breakpoints. Track long-task durations, peak memory, and paste failures by payload size before enabling page capture.
+
+## Figma plugin bundle
+
+`npm run verify:plugin` checks the file Figma actually loads, `dist/plugin/main.js`:
+
+- it parses as a classic script (dynamic `import()`, `import.meta` and module statements fail);
+- it contains no `import(` or `import.` text anywhere, because Figma's SES censorship is a
+  regular expression that also matches comments and string literals;
+- it does not reference `node:` builtins or `chrome.*`;
+- the real SES shim, the machinery Figma uses, accepts the file when evaluated.
+
+The gate runs inside `npm run build`, in CI, and as `tests/plugin-bundle.test.mjs`, which
+feeds it the exact 0.3.1 comment and message that broke startup. This is a static
+compatibility check: it proves the bundle is not rejected by Figma's loader, not that a
+plugin session started. Record a real Figma Desktop launch separately.
+
+`tests/plugin-startup.test.mjs` goes one step further without leaving the machine: it
+evaluates the shipped bundle in a real SES compartment with the plugin API supplied as a
+global, and asserts that execution reaches `figma.showUI(...)` with the UI HTML and wires
+`figma.ui.onmessage`. That catches syntax vetoes, a broken entry point and startup throws.
+It is still a simulation of the sandbox, not Figma Desktop, and it is reported as such.

@@ -213,9 +213,9 @@ test("component handoff and conversion", async (t) => {
       assert.match(m.status, /Arial/);
       const fallback = plugin({ drift: true });
       await fallback.send({ type: "import", raw });
-      assert.match(fallback.messages.at(-1).status, /drift/);
-      assert.equal(fallback.nodes[0].layoutMode, "NONE");
-      assert.equal(fallback.nodes[0].children[0].x, 20);
+      assert.match(fallback.messages.at(-1).status, /px after sizing/);
+      assert.equal(fallback.nodes[0].layoutMode, "VERTICAL");
+      assert.equal(fallback.nodes[0].children[0].x, 24);
       const fixed = plugin();
       await fixed.send({ type: "import", raw, mode: "fixed" });
       assert.ok(fixed.nodes.every((n) => n.layoutMode === "NONE"));
@@ -236,7 +236,7 @@ test("component handoff and conversion", async (t) => {
       }
       await p.send({ type: "import", raw });
       assert.match(p.messages.at(-1).status, /No usable font/);
-      assert.ok(p.nodes.length > 1 && p.nodes.every((n) => n.removed));
+      assert.equal(p.nodes.length, 0, "Font preflight must fail before creating native layers");
     },
   );
   await page.goto(url);
@@ -468,7 +468,7 @@ test("component handoff and conversion", async (t) => {
         <section>
           <h2>Heading</h2>
           <p>Start <a href="https://www.iana.org/help/example-domains?private=discard"><span>read this</span></a>
-          and <strong>keep editing</strong> the wrapped paragraph.<br>Second line.</p>
+          and <strong style="line-height:26px;text-transform:uppercase">keep editing</strong> the wrapped paragraph.<br>Second line.</p>
           <p>Repeat</p><p>Repeat</p>
         </section>
         <aside><ul><li>Visible float</li><li>Second float</li></ul>
@@ -500,6 +500,8 @@ test("component handoff and conversion", async (t) => {
       assert.equal(native.fontName.family, "Arial");
       assert.equal(native.layoutSizingHorizontal, "FILL");
       assert.equal(native.links[0].link.value, link.href);
+      assert.ok(native.rangeLineHeights.some(range => range.height.value === 26));
+      assert.ok(native.rangeTextCases.some(range => range.textCase === "UPPER"));
       assert.equal(result.report.integrity.duplicateOwners, 0);
 
       const invalid = structuredClone(capture);
@@ -520,6 +522,48 @@ test("component handoff and conversion", async (t) => {
       assert.match(JSON.stringify(floats.root), /Visible float/);
       assert.match(JSON.stringify(floats.root), /Second float/);
       assert.doesNotMatch(JSON.stringify(floats.root), /Clipped float/);
+    } finally {
+      await probe.close();
+    }
+  });
+  await t.test("native wrap, safe reverse ordering, and grid tracks emit supported API calls", async () => {
+    const probe = await chromium.launch({ channel: "chromium" });
+    try {
+      const page = await probe.newPage();
+      await page.setContent(`<!doctype html><style>
+        section {width:195px;gap:10px 15px}
+        #wrapped {display:flex;flex-flow:row-reverse wrap-reverse}
+        #grid {display:grid;grid-template:25px 25px / 90px 90px}
+        #wrapped b {width:90px;height:24px}
+        #grid b:first-child {grid-column:span 2}
+      </style>
+      <section id="wrapped"><b>A</b><b>B</b><b>C</b><b>D</b></section>
+      <section id="grid"><b>E</b><b>F</b><b>G</b></section>`);
+      await page.evaluate(injected + ";window.inlineApi=api");
+      for (const id of ["wrapped", "grid"]) {
+        const capture = await page.evaluate(id => inlineApi.capture(
+          document.getElementById(id), new AbortController().signal, () => {},
+        ), id);
+        const recorder = plugin();
+        await recorder.send({ type: "import", mode: "smart", raw: "TO-FIGMA/1 " + JSON.stringify(capture) });
+        assert.ok(recorder.messages.at(-1).done, recorder.messages.at(-1).status);
+        const root = recorder.nodes[0];
+        const text = node => node.characters ?? node.children.map(text).join("");
+        if (id === "wrapped") {
+          assert.equal(root.layoutMode, "HORIZONTAL");
+          assert.equal(root.layoutWrap, "WRAP");
+          assert.equal(root.itemSpacing, 15);
+          assert.equal(root.counterAxisSpacing, 10);
+          assert.deepEqual(root.children.map(text), ["D", "C", "B", "A"]);
+          assert.ok(recorder.nodes.every(node => !node.removed));
+        } else {
+          assert.equal(root.layoutMode, "GRID");
+          assert.equal(root.gridColumnCount, 2);
+          assert.equal(root.gridRowGap, 10);
+          assert.equal(root.children[0].gridColumnSpan, 2);
+          assert.deepEqual(root.children.map(text), ["E", "F", "G"]);
+        }
+      }
     } finally {
       await probe.close();
     }

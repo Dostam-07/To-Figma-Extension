@@ -33,8 +33,8 @@ Statuses describe the shipped implementation. Verification can come from control
 | Pseudo-elements and CSS custom properties | Partial | Warn on generated content. Resolved values only. Explicit variable provenance deferred |
 | Padding, margins, gaps, alignment | Partial | Fold inside border into padding. Infer actual spacing from positions. No margin semantics or negative gap conversion |
 | Simple Flexbox and inferred Auto Layout | Implemented and verified | Smart row or column when predicted geometry passes. Width and height hints drive Hug, Fill, or Fixed sizing. Unknown flow stays measured |
-| Wrap, intrinsic hug, min/max, proportional grow | Partial | Multi-row wrap and reverse remain measured. Intrinsic buttons and reflowing paragraphs supported for the tested stacks. Proportional growth deferred |
-| Grid, table tracks and spans | Partial | Single-axis inference only. Figma exposes GRID, but CSS track semantics need independent validation |
+| Wrap, intrinsic hug, min/max, proportional grow | Partial | Geometry-compatible horizontal wrapping uses native Wrap and both gaps. Reverse captures can retain visual order when native row packing matches. Figma adds subsequent rows downward. Vertical wrapping and incompatible packing stay measured. |
+| Grid, table tracks and spans | Partial | Disjoint full-cell placements map to native Grid with fixed pixel tracks, gaps, and spans when the capture establishes those edges. Intrinsic and fractional track behavior, padded grids, and table semantics still need coverage. |
 | Relative, absolute, sticky, fixed, z-order | Partial | Current boxes in DOM order. Floating children excluded from stack fitting. No stacking-context reconstruction or sticky replay |
 | Clipping, nested and two-axis scrolling | Partial | Preserve offsets as metadata and mounted content relative to origin. Prototype overflow and separate viewport and content frames verified on the nested card. Both axes clipped together. No RTL offset normalization or exact scroll start |
 | Lazy and dynamically mounted content | Partial | Capture loaded DOM only. No forced loading. Layout can change during a long traversal |

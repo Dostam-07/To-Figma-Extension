@@ -17,3 +17,24 @@ This policy applies to all future features, bug fixes, documentation, testing, d
 - Reconstruct compatible normal document flow with native Auto Layout. Justify any absolute positioning with source behavior or measured geometry. Keep text, frames, spacing, and sizing independently editable.
 - Verify layout integrity and practical edits as well as visual similarity. Report actual Figma Desktop evidence separately from browser captures and API recorder tests. Leave unavailable native verification open.
 - Record changed assumptions, evidence, open failures, and next steps in the relevant docs. Do not quietly raise a threshold or rasterize a subtree to make a test pass.
+
+## Figma plugin bundle compatibility (non-negotiable)
+
+Figma runs plugin code inside a SES compartment whose import censorship is a
+regular expression, not a parser. It rejects the text `import(` and `import.`
+**anywhere** in the file, comments and string literals included, with
+`SyntaxError: possible import expression rejected around line N`
+(`SES_IMPORT_REJECTED`). A bundle can therefore pass TypeScript, `node --check`,
+esbuild, every test and the packaging step and still refuse to start in Figma.
+
+Every production plugin bundle must pass the Figma-specific gate before it is
+packaged: `node scripts/verify-plugin-bundle.mjs`, which is also part of
+`npm run build`. It parses the shipped file as a classic script, rejects
+`ImportExpression`, `import.meta`, static module statements, `node:` builtins and
+`chrome.*`, and runs the real SES shim over the file. `legalComments` stays
+`"none"` for the plugin bundle (licences ship as separate files), and prose in
+plugin strings must not end in `import.` or contain `import(`.
+
+Passing TypeScript, GitHub Actions or a packaged ZIP does not establish that the
+plugin starts. Do not describe plugin startup as verified without an actual
+Figma Desktop launch.

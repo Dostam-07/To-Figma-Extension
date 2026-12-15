@@ -623,7 +623,8 @@ function identitySignature(node: SceneNode, nested = false): string | null {
 export async function extractComponentsAcrossRoots(
   roots: FrameNode[],
   warnings: Set<string>,
-  opts: { tx?: ImportTransaction; cancel?: () => boolean } = {},
+  opts: { tx?: ImportTransaction; cancel?: () => boolean;
+    onReplace?: (before: FrameNode, after: ComponentNode | InstanceNode) => void } = {},
 ): Promise<{
   componentsCreated: number;
   instancesCreated: number;
@@ -698,15 +699,19 @@ export async function extractComponentsAcrossRoots(
         if (!expected || duplicates.some(n => visualSignature(n) !== expected)) continue;
         const parent = master.parent!;
         if (parent.children.indexOf(master) < 0) continue;
+        const created: SceneNode[] = [];
         try {
           const sample = master.clone();
+          created.push(sample);
           opts.tx?.nodes.push(sample);
           const comp = figma.createComponentFromNode(sample);
+          created.push(comp);
           opts.tx?.nodes.push(comp);
           const staged: [FrameNode, ComponentNode | InstanceNode][] = [[master, comp]];
           for (const dup of duplicates) {
             if (opts.cancel?.()) throw Error("Import cancelled.");
             const inst = comp.createInstance();
+            created.push(inst);
             opts.tx?.nodes.push(inst);
             inst.name = dup.name;
             staged.push([dup, inst]);
@@ -723,10 +728,14 @@ export async function extractComponentsAcrossRoots(
             }
             if (visualSignature(dst) !== expected) throw Error("Appearance changed during conversion");
           }
-          for (const [src] of staged) src.remove();
+          for (const [src, dst] of staged) {
+            opts.onReplace?.(src, dst);
+            src.remove();
+          }
           instancesCreated += duplicates.length;
           componentsCreated++;
         } catch (err) {
+          for (const node of created.reverse()) if (!node.removed) node.remove();
           if (opts.cancel?.()) throw err;
           warnings.add(
             "Skipped component extraction on " +
@@ -747,11 +756,14 @@ export async function extractComponentsAcrossRoots(
       const parent = master.parent!;
       if (parent.children.indexOf(master) < 0) continue;
 
+      const created: SceneNode[] = [];
       try {
         // Create master component from first variant
         const sample = master.clone();
+        created.push(sample);
         opts.tx?.nodes.push(sample);
         const comp = figma.createComponentFromNode(sample);
+        created.push(comp);
         opts.tx?.nodes.push(comp);
 
         // Determine variant property names from variant signatures
@@ -773,20 +785,13 @@ export async function extractComponentsAcrossRoots(
         }
 
         const staged: [FrameNode, ComponentNode | InstanceNode][] = [[master, comp]];
-        const variantMap = new Map<FrameNode, InstanceNode>();
-
-        // Replace first variant's master with component instance
-        const masterInst = comp.createInstance();
-        opts.tx?.nodes.push(masterInst);
-        masterInst.name = master.name;
-        variantMap.set(master, masterInst);
-        staged.push([master, masterInst]);
 
         // For each other variant group, create instances with variant properties
         for (const [varSig, group] of variantEntries.slice(1)) {
           for (const dup of group) {
             if (opts.cancel?.()) throw Error("Import cancelled.");
             const inst = comp.createInstance();
+            created.push(inst);
             opts.tx?.nodes.push(inst);
             inst.name = dup.name;
 
@@ -807,7 +812,6 @@ export async function extractComponentsAcrossRoots(
               // Ignore
             }
 
-            variantMap.set(dup, inst);
             staged.push([dup, inst]);
           }
         }
@@ -825,11 +829,15 @@ export async function extractComponentsAcrossRoots(
           }
           if (visualSignature(dst) !== expected) throw Error("Appearance changed during conversion");
         }
-        for (const [src] of staged) src.remove();
+        for (const [src, dst] of staged) {
+          opts.onReplace?.(src, dst);
+          src.remove();
+        }
         instancesCreated += identityGroup.length;
         componentsCreated++;
         variantsCreated += variantEntries.length - 1; // additional variants beyond base
       } catch (err) {
+        for (const node of created.reverse()) if (!node.removed) node.remove();
         if (opts.cancel?.()) throw err;
         warnings.add(
           "Skipped component extraction on " +

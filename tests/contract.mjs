@@ -17,6 +17,13 @@ export function plugin({ rejectFonts = false, drift = false, availableFonts = ["
       children: [],
       parent: null,
       layoutMode: "NONE",
+      get gridRowSizes() { return this._gridRows ??= Array.from({ length: this.gridRowCount }, () => ({})); },
+      get gridColumnSizes() { return this._gridColumns ??= Array.from({ length: this.gridColumnCount }, () => ({})); },
+      appendChildAt(child, row, column) {
+        this.appendChild(child);
+        child.gridRowAnchorIndex = row;
+        child.gridColumnAnchorIndex = column;
+      },
       get layoutSizingHorizontal(){return this._x??"FIXED"},
       set layoutSizingHorizontal(value){
        if(this.type==="TEXT"&&(!this.parent||this.parent.layoutMode==="NONE"))throw Error("Text outside Auto Layout")
@@ -37,6 +44,12 @@ export function plugin({ rejectFonts = false, drift = false, availableFonts = ["
         (this.rangeFonts ??= []).push({ start, end, font });
       },
       setRangeFontSize() {},
+      setRangeLineHeight(start, end, height) {
+        (this.rangeLineHeights ??= []).push({ start, end, height });
+      },
+      setRangeTextCase(start, end, textCase) {
+        (this.rangeTextCases ??= []).push({ start, end, textCase });
+      },
       setRangeLetterSpacing() {},
       setRangeFills() {},
       setRangeTextDecoration() {},
@@ -46,10 +59,12 @@ export function plugin({ rejectFonts = false, drift = false, availableFonts = ["
         this.height = h;
       },
       appendChild(child) {
-        child.parent = this;
-        this.children.push(child);
+        this.insertChild(this.children.length, child);
       },
       insertChild(idx, child) {
+        if (child.removed) throw Error("Cannot reparent removed node");
+        const old = child.parent?.children;
+        if (old?.includes(child)) old.splice(old.indexOf(child), 1);
         child.parent = this;
         this.children.splice(idx, 0, child);
       },
@@ -59,7 +74,7 @@ export function plugin({ rejectFonts = false, drift = false, availableFonts = ["
           const i = this.parent.children.indexOf(this);
           if (i >= 0) this.parent.children.splice(i, 1);
         }
-        this.children.forEach((child) => child.remove());
+        [...this.children].forEach((child) => child.remove());
       },
       async setFillStyleIdAsync(id) {
         this.fillStyleId = id;
