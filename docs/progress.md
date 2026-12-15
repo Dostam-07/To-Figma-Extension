@@ -1,5 +1,11 @@
 # Engineering evidence
 
+## Homepage import on the published v0.3.11 plugin
+
+- Figma Desktop 126.13.5, plugin from the published v0.3.11 archive (header To Figma 0.3.11), Smart Auto Layout.
+- The real homepage capture that 0.3.10 rejected (negative horizontal margin) imported: 123 layers, 45 text, 60 Auto Layout, 2 SVG, 0 assets, 22.00 px max local box error, 45 source text segments with 3 unexpected overlaps and 0 overflowing text boxes, status Imported with structural defects.
+- Layer, text, Auto Layout and SVG totals match the recorder; the 3 overlaps and 22 px error do not appear in the recorder estimate and come from real Figma metrics after Inter substitution. Recorded as the next fidelity item, not as fixed.
+
 ## Homepage capture on 0.3.10 - margin schema defect and SVG backgrounds
 
 - Capturing https://www.iana.org/ at 1280x900 with the published 0.3.10 extension produced a payload that 0.3.10's own `unpack` rejected: the homepage has an element with a negative horizontal margin and the margin field reused the non-negative padding schema. Margins now use a signed tuple with a regression test.
