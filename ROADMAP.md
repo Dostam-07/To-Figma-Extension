@@ -16,6 +16,16 @@ A checked box means the acceptance condition in that line has passed. Everything
 unchecked, including features that already work, because "it builds" is not the gate. No dates and
 no percentages: the project moves when the checks move.
 
+Two distinctions this file keeps, because the README has to stay accurate against them:
+
+- **Inferred Auto Layout** is built from measured row and column geometry. It ships and is covered
+  by tests, and its desktop acceptance pass is still open.
+- **Semantic document-flow Auto Layout** — deriving layout rules from CSS flow instead of measuring
+  positions — is not built. It is listed as planned and must not be described as delivered.
+
+Likewise CSS Grid supports disjoint pixel tracks and spans today; intrinsic and fractional tracks do
+not exist yet.
+
 Current version: **0.3.5**. Evidence lives in [the progress log](docs/progress.md),
 [the competitive audit](docs/audits/competitive-audit.md), [the round 3 audit](docs/audits/round3-audit.md)
 and [the capability matrix](KNOWN_LIMITATIONS.md).
@@ -42,10 +52,12 @@ and [the capability matrix](KNOWN_LIMITATIONS.md).
 | Text overlap elimination | In progress | Overlap diagnostics report zero unexpected overlaps on the IANA acceptance page |
 | Accurate text wrapping | Implemented, verification pending | Native wrap matches the browser's line count within tolerance at three widths |
 | Font mapping and substitution reporting | Implemented, verification pending | Missing faces are reported with the resolved fallback and never abort silently |
-| Semantic document-flow Auto Layout | Implemented, verification pending | Normal flow reconstructs as nested native Auto Layout, and an inserted node reflows its siblings |
+| Semantic document-flow Auto Layout (CSS flow, not measurement) | Planned | A layout rule derived from CSS flow reproduces reflow the measured geometry cannot predict |
+| Inferred Auto Layout from measured flex geometry | Implemented, verification pending | Normal flow reconstructs as nested native Auto Layout from measured row/column geometry, and an inserted node reflows its siblings |
 | Hug / Fill / Fixed sizing | Implemented, verification pending | A label grows its button in Figma exactly as in the browser |
 | Flex wrapping and gaps | Implemented, verification pending | Native wrap used only where packing matches; otherwise stays measured and says why |
-| CSS Grid tracks and spans | Implemented, verification pending | Disjoint cell placements map to native Grid with pixel tracks and spans |
+| CSS Grid pixel tracks and spans (subset) | Implemented, verification pending | Disjoint cell placements map to native Grid with fixed pixel tracks and spans |
+| Intrinsic and fractional Grid tracks | Planned | `fr` units, auto tracks and padded grids reproduce the browser's track sizing |
 | Nested scroll capture | Implemented, verification pending | Nested scrollable content keeps its offsets and mounted rows through import |
 | Geometry validation and repair | Implemented, verification pending | Box error reported per import; repair never rasterises a subtree to pass a threshold |
 | [x] Pixel-diff attribution | Implemented and verified | Diff CLI separates flat-colour error from glyph-edge disagreement |
