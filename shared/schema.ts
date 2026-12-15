@@ -48,6 +48,7 @@ const textStyle = z.object({
   tracking: number,
   color,
   decoration: z.enum(["UNDERLINE", "STRIKETHROUGH"]).optional(),
+  textCase: z.enum(["UPPER", "LOWER"]).optional(),
   href: z.string().max(4096).regex(/^https?:\/\//).optional(),
 });
 const textRun = textStyle.extend({
@@ -135,6 +136,8 @@ const base = z.object({
     })
     .optional(),
   flexWrap: z.enum(["nowrap", "wrap", "wrap-reverse"]).optional(),
+  rowGap: size.optional(),
+  columnGap: size.optional(),
   flexDirection: z.enum(["row", "row-reverse", "column", "column-reverse"]).optional(),
   gridAutoFlow: z.enum(["row", "column", "dense", "row dense", "column dense"]).optional(),
   gridAutoRows: z.string().optional(),

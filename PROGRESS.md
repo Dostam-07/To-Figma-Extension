@@ -1,5 +1,12 @@
 # Engineering evidence
 
+## Native reconstruction stabilization · v0.3.4
+
+- The previous renderer checked geometry before enabling native text reflow and dropped whole layouts on a one-pixel discrepancy. It also removed live children during wrap-reverse, and used CSS grid-auto-flow to switch the inferred axis. The renderer now resolves fonts first, applies range typography, establishes text widths, measures native text, constructs compatible layout, applies Fill and Hug, and runs up to two bottom-up repair passes. It audits the finished hierarchy after optional style and component work.
+- Auto Layout preserves compatible blocks and subgroups. Horizontal wrap uses native item and track spacing, and reverse order uses `insertChild`. Grid requires a measured match to disjoint fixed track cells, including complete spans. The report flags unsupported geometry and leaves it editable in measured positions. The nested audit checks cross-frame text and image overlap, ancestor bounds, declared clipping, order, and ownership. A capped scan reports incomplete validation explicitly.
+- Desktop, Tablet, and Mobile IANA captures ran independently in Edge under the v0.3.4 extension. Each source capture contains both paragraphs once, the three Further Reading links with valid ranges, and the 20 navigation links. The real browser artifacts are under `artifacts/iana-native-v034`.
+- The deterministic fixtures under `fixtures/` remain inputs for browser regression tests. The release ZIP verifier excludes that directory. The real IANA check runs separately from deterministic CI.
+
 ## CI stabilization · 2026-12-15
 
 - [CI #10](https://github.com/Dostam-07/To-Figma-Extension/actions/runs/49256234882) passed at `c2d9551`. [CI #11](https://github.com/Dostam-07/To-Figma-Extension/actions/runs/49261666290) first failed in **Run tests** at `d0616c8`. The card timed out waiting for the plugin paste reply (`page.waitForFunction: Timeout 5000ms exceeded.`). The URL test got `Browser extension not detected` instead of `Waiting for browser capture`. Both traced to TypeScript syntax introduced into the plugin's plain inline JavaScript. The build now validates inline scripts, and regression tests exercise the real plugin HTML.

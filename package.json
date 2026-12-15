@@ -1,7 +1,7 @@
 {
   "name": "to-figma-local",
   "private": true,
-  "version": "0.3.3",
+  "version": "0.3.4",
   "type": "module",
   "scripts": {
     "package": "npm run check && npm run build && node scripts/package.mjs && node scripts/verify-release.mjs",

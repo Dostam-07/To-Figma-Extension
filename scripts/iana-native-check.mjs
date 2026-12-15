@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { openPicker } from "../tests/viewport-host.mjs";
 
 const source = "https://www.iana.org/help/example-domains";
 const channel = process.argv[2] ?? "msedge";
-const output = "artifacts/iana-native/";
+const output = process.argv[3] ?? "artifacts/iana-native";
 const compiled = await build({
   stdin: {
     contents: 'export { bundleCaptures } from "./shared/bundle"; export { unpack } from "./shared/schema";',
@@ -67,8 +68,8 @@ for (const [label, width, height] of cases) {
     }
     await page.bringToFront();
     await page.keyboard.press("Escape");
-    await page.locator("body").screenshot({ path: output + label + "-browser.png" });
-    await writeFile(output + label + "-bundle.json", raw);
+    await page.locator("body").screenshot({ path: join(output, label + "-browser.png") });
+    await writeFile(join(output, label + "-bundle.json"), raw);
     captures.push({ label, capture });
     console.log(JSON.stringify({ label, width, height, paragraphs: counts.length,
       linkedEntries: reading.length, navigation: content.navigation.length,
@@ -80,4 +81,4 @@ for (const [label, width, height] of cases) {
 }
 const bundle = bundleCaptures(captures);
 assert.equal(unpack(bundle).variants.length, cases.length);
-await writeFile(output + "responsive-bundle.json", bundle);
+await writeFile(join(output, "responsive-bundle.json"), bundle);

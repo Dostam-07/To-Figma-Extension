@@ -355,7 +355,7 @@ function lines(
   const rects = Array.from(range.getClientRects()).filter(r => r.width > 0 && r.height > 0);
   if (!rects.length) return [];
   const line = measuredLine(s, rects);
-  if (s.textTransform !== "none") warn("CSS text case may differ");
+  if (!["none", "uppercase", "lowercase"].includes(s.textTransform)) warn("CSS text case may differ");
   const fragments: { value: string; rect: DOMRect }[] = [];
   if (rects.length === 1) {
     fragments.push({ value: n.data, rect: rects[0] });
@@ -1063,6 +1063,8 @@ export async function captureSelection(
       children: [],
     };
     if (flex) {
+      node.rowGap = px(s.rowGap);
+      node.columnGap = px(s.columnGap);
       node.justify =
         s.justifyContent === "space-between"
           ? "between"
@@ -1072,6 +1074,8 @@ export async function captureSelection(
       node.flexDirection = (["row", "row-reverse", "column", "column-reverse"].includes(flexDirection) ? flexDirection : "row") as "row" | "row-reverse" | "column" | "column-reverse";
     }
     if (grid) {
+      node.rowGap = px(s.rowGap);
+      node.columnGap = px(s.columnGap);
       node.gridAutoFlow = (["row", "column", "dense", "row dense", "column dense"].includes(gridAutoFlow) ? gridAutoFlow : "row") as "row" | "column" | "dense" | "row dense" | "column dense";
       node.gridAutoRows = gridAutoRows || "auto";
       node.gridAutoColumns = gridAutoColumns || "auto";

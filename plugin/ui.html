@@ -1049,6 +1049,8 @@
         ["Text source segments / duplicate owners", `${r.integrity.sourceTextSegments} / ${r.integrity.duplicateOwners}`],
         ["Unexpected overlaps / text overflow", `${r.integrity.overlaps} / ${r.integrity.overflow}`],
         ["Clipped text / order discrepancies", `${r.integrity.unexpectedClipping} / ${r.integrity.outOfOrder}`],
+        ["Invalid sizing / missing Auto Layout", `${r.integrity.invalidSizing} / ${r.integrity.missingLayouts}`],
+        ["Repaired items", String(r.repairedLayouts ?? 0)],
         ["Absolute layers / measured block groups", `${r.integrity.absolute} / ${r.integrity.measuredBlocks}`],
         ["Font substitutions", String(r.substitutions?.length ?? 0)],
       ] : []),
@@ -1480,6 +1482,9 @@
       return;
     }
     if (pm.done) {
+      const label = pm.report?.layoutStatus === "structural-defects" ? "Imported with structural defects"
+        : pm.report?.layoutStatus === "visual-warnings" ? "Imported with visual warnings" : "Import completed";
+      const tone = label === "Import completed" ? "ok" : "warn";
       if (pendingImport?.captureId) {
         seenCaptureIds.add(pendingImport.captureId);
       }
@@ -1495,7 +1500,7 @@
           updateGuide();
         } else if (pendingImport?.isMultiBundle || queue.automated) {
           queue = null;
-          setStatusBadge("Import completed", "ok");
+          setStatusBadge(label, tone);
           updateGuide();
         } else {
           queue.done++;
@@ -1504,14 +1509,14 @@
             updateGuide();
           } else {
             queue = null;
-            setStatusBadge("Import completed", "ok");
+            setStatusBadge(label, tone);
             updateGuide();
           }
         }
       } else {
         setStatusBadge(
-          isPartial ? "Partially completed" : "Import completed",
-          isPartial ? "warn" : "ok",
+          isPartial ? "Partially completed" : label,
+          isPartial ? "warn" : tone,
         );
       }
     } else if (pm.jobState === "cancelled") {

@@ -52,6 +52,7 @@ export function textStyle(s: CSSStyleDeclaration, line: number, hints?: FontHint
     weight: px(s.fontWeight),
     italic: s.fontStyle !== "normal",
     color: color(s.color),
+    textCase: s.textTransform === "uppercase" ? "UPPER" : s.textTransform === "lowercase" ? "LOWER" : undefined,
     decoration: s.textDecorationLine.includes("underline")
       ? "UNDERLINE" : s.textDecorationLine.includes("line-through") ? "STRIKETHROUGH" : undefined,
   };
@@ -108,7 +109,7 @@ export function inlineText(
         if (!n.length || s.getPropertyValue("-webkit-text-security") !== "none") continue;
         range.selectNodeContents(n);
         const rects = Array.from(range.getClientRects()).filter(r => r.width > 0 && r.height > 0);
-        const ts = textStyle(s, measuredLine(style, rects), hints);
+        const ts = textStyle(s, measuredLine(s, rects), hints);
         if (ts.size <= 0 || ts.line <= 0) return false;
         pieces.push({ value: n.data, style: { ...ts, decoration: inheritedDecoration, href }, rects });
         continue;
@@ -130,7 +131,7 @@ export function inlineText(
           color(cs.backgroundColor).a > 0 || cs.backgroundImage !== "none" ||
           [cs.paddingLeft, cs.paddingRight, cs.borderLeftWidth, cs.borderRightWidth, cs.marginLeft, cs.marginRight].some(v => px(v) !== 0) ||
           cs.whiteSpace !== style.whiteSpace) return false;
-      if (cs.verticalAlign !== "baseline" || cs.textTransform !== "none" || px(cs.wordSpacing))
+      if (cs.verticalAlign !== "baseline" || !["none", "uppercase", "lowercase"].includes(cs.textTransform) || px(cs.wordSpacing))
         unsupported = true;
       if (!walk(child, cs, child.matches("a") ? link(child, warn) : href, inheritedDecoration))
         return false;
@@ -191,7 +192,7 @@ export function inlineText(
   const sizing = style.textOverflow === "ellipsis" ||
     (/^(hidden|clip)$/.test(style.overflowY) && rects.some(r => r.bottom > block.bottom + 1))
       ? "clipped" : (inline || shrinkToFit || style.whiteSpace === "nowrap") && singleLine ? "intrinsic" : "wrap";
-  if (unsupported || style.textTransform !== "none" || style.direction === "rtl" ||
+  if (unsupported || !["none", "uppercase", "lowercase"].includes(style.textTransform) || style.direction === "rtl" ||
       px(style.wordSpacing) || style.wordBreak !== "normal" || style.overflowWrap !== "normal")
     warn("Some CSS text shaping or baseline settings may differ in Figma");
   return {

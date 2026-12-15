@@ -6,17 +6,133 @@ export type Stack = {
   cross: "start" | "center" | "end";
   gap: number;
   error: number;
+  order?: Layer[];
+  wrapGap?: number;
+  wrapReverse?: boolean;
 };
+
+type GridCell = { child: Layer; row: number; column: number; rows: number; columns: number };
+export type Grid = { rows: number[]; columns: number[]; rowGap: number; columnGap: number; cells: GridCell[] };
+
+/** A native grid is safe when observed edges identify complete, disjoint cells. */
+export function inferGrid(node: Layer): Grid | null {
+  if (!node.gridAutoFlow || node.scroll || node.padding.some(Boolean) ||
+      node.columnGap === undefined || node.rowGap === undefined ||
+      node.children.some(child => child.floating) || !node.children.length) return null;
+  const { rowGap, columnGap } = node;
+  function tracks(template: string | undefined, gap: number, extent: number) {
+    const values = template?.trim().split(/\s+/) ?? [];
+    if (!values.length || values.length > 64 || values.some(v => !/^\d+(?:\.\d+)?px$/.test(v))) return null;
+    const sizes = values.map(parseFloat);
+    const end = sizes.reduce((sum, size) => sum + size + gap, -gap);
+    return sizes.every(v => v > 0) && Math.abs(end - extent) <= 0.75 ? sizes : null;
+  }
+  const rows = tracks(node.gridTemplateRows, rowGap, node.box.h);
+  const columns = tracks(node.gridTemplateColumns, columnGap, node.box.w);
+  if (!rows || !columns || node.children.length > rows.length * columns.length) return null;
+  function span(sizes: number[], gap: number, origin: number, length: number) {
+    let start = 0;
+    for (let first = 0; first < sizes.length; first++) {
+      if (Math.abs(origin - start) <= 0.75) {
+        let end = start;
+        for (let last = first; last < sizes.length; last++) {
+          end += sizes[last];
+          if (Math.abs(origin + length - end) <= 0.75) return [first, last + 1] as const;
+          end += gap;
+        }
+        return null;
+      }
+      start += sizes[first] + gap;
+    }
+    return null;
+  }
+  const occupied = new Set<number>();
+  const cells: GridCell[] = [];
+  for (const child of node.children) {
+    const x = span(columns, columnGap, child.box.x, child.box.w);
+    const y = span(rows, rowGap, child.box.y, child.box.h);
+    if (!x || !y) return null;
+    for (let row = y[0]; row < y[1]; row++) {
+      for (let col = x[0]; col < x[1]; col++) {
+        const index = row * columns.length + col;
+        if (occupied.has(index)) return null;
+        occupied.add(index);
+      }
+    }
+    cells.push({ child, row: y[0], column: x[0], rows: y[1] - y[0], columns: x[1] - x[0] });
+  }
+  return { rows, columns, rowGap, columnGap, cells };
+}
 
 /** Translate measured block margins into native spacing or child wrapper padding. */
 export function prepareDocumentFlow(node: Layer): Layer {
   if (node.kind !== "frame") return node;
   const children = node.children.map(prepareDocumentFlow);
-  const next = { ...node, children };
+  return documentFlow({ ...node, children }, true);
+}
+
+const transparent = { r: 0, g: 0, b: 0, a: 0 };
+function spacingFrame(name: string, bounds: Layer["box"], children: Layer[], padding: Layer["padding"]): Layer {
+  return {
+    kind: "frame", name, box: bounds, children, padding,
+    flow: "column", documentFlow: true, opacity: 1, paint: transparent,
+    radii: [0, 0, 0, 0], stroke: { width: 0, color: transparent }, shadows: [],
+    clip: false, floating: false, grow: false,
+  };
+}
+
+function documentFlow(node: Layer, allowGroups: boolean): Layer {
+  const children = node.children;
+  const isContent = (child: Layer) =>
+    child.kind === "text" && child.text.metrics?.sizing === "wrap" ||
+    child.kind === "frame" && child.documentFlow;
+  const groupCompatible = () => {
+    if (!allowGroups) return node;
+    const groups: Layer[] = [];
+    for (let i = 0; i < children.length;) {
+      const first = children[i];
+      if (first.floating || !isContent(first)) {
+        groups.push(first);
+        i++;
+        continue;
+      }
+      let end = i + 1;
+      let bottom = first.box.y + first.box.h;
+      while (end < children.length) {
+        const child = children[end];
+        if (child.floating || !isContent(child) || child.box.y < bottom - 0.1) break;
+        bottom = child.box.y + child.box.h;
+        end++;
+      }
+      const run = children.slice(i, end);
+      if (run.length < 2) {
+        groups.push(first);
+        i = end;
+        continue;
+      }
+      const left = Math.min(...run.map(child => child.box.x));
+      const top = first.box.y;
+      const right = Math.max(...run.map(child => child.box.x + child.box.w));
+      const hasInterleaving = children.some((child, index) => !child.floating &&
+        (index < i || index >= end) && child.box.y < bottom - 0.1 && child.box.y + child.box.h > top + 0.1);
+      if (hasInterleaving) groups.push(...run);
+      else {
+        const group = spacingFrame(first.name + " · Document flow",
+          { x: left, y: top, w: right - left, h: bottom - top },
+          run.map(child => ({ ...child, box: { ...child.box, x: child.box.x - left, y: child.box.y - top } })),
+          [0, 0, 0, 0]);
+        const planned = documentFlow(group, false);
+        if (inferStack(planned)) groups.push(planned);
+        else groups.push(...run);
+      }
+      i = end;
+    }
+    return { ...node, children: groups };
+  };
   const items = children.filter(child => !child.floating);
-  if (!node.documentFlow || node.scroll || node.clip || items.length < 2 ||
-      !items.some(child => child.kind === "text" && child.text.metrics || child.kind === "frame" && child.documentFlow))
-    return next;
+  if (!node.documentFlow || node.scroll || node.gridAutoFlow || !items.length ||
+      !items.some(isContent))
+    return node;
 
   const [top, right, bottom, left] = node.padding;
   const width = node.box.w - left - right;
@@ -26,58 +142,54 @@ export function prepareDocumentFlow(node: Layer): Layer {
   const gaps = items.slice(1).map(({ box }, i) => box.y - items[i].box.y - items[i].box.h);
   if (first.y < top - 0.2 || trailing < bottom - 0.2 || gaps.some(gap => gap < -0.1) ||
       items.some(({ box }) => box.x < left - 0.2 || box.x + box.w > left + width + 0.2))
-    return next;
+    return groupCompatible();
 
-  const gap = Math.max(0, Math.min(...gaps));
+  const gap = gaps.length ? Math.max(0, Math.min(...gaps)) : 0;
   const spacing = new Map(items.map((child, i) => [child, Math.max(0, (gaps[i - 1] ?? gap) - gap)]));
-  const clear = { r: 0, g: 0, b: 0, a: 0 };
   const arranged = children.map((child): Layer => {
     if (child.floating) return child;
     const inset = Math.max(0, child.box.x - left);
     const lead = spacing.get(child)!;
     if (lead < 0.05 && inset < 0.05) return child;
-    return {
-      kind: "frame",
-      name: child.name + " · Flow spacing",
-      box: { x: left, y: child.box.y - lead, w: width, h: child.box.h + lead },
-      children: [{ ...child, box: { ...child.box, x: inset, y: lead } }],
-      padding: [lead, Math.max(0, width - inset - child.box.w), 0, inset],
-      flow: "column",
-      documentFlow: true,
-      opacity: 1,
-      paint: clear,
-      radii: [0, 0, 0, 0],
-      stroke: { width: 0, color: clear },
-      shadows: [],
-      clip: false,
-      floating: false,
-      grow: false,
-    };
+    return spacingFrame(child.name + " · Flow spacing",
+      { x: left, y: child.box.y - lead, w: width, h: child.box.h + lead },
+      [{ ...child, box: { ...child.box, x: inset, y: lead } }],
+      [lead, Math.max(0, width - inset - child.box.w), 0, inset]);
   });
   const stack: Layer = {
-    ...next,
+    ...node,
     flow: "column",
     justify: "start",
     align: "start",
     padding: [Math.max(0, first.y), right, Math.max(0, trailing), left],
     children: arranged,
   };
-  return inferStack(stack) ? stack : next;
+  return inferStack(stack) ? stack : groupCompatible();
 }
 
 // Solve the inverse layout problem on observed border boxes. Keep CSS intent
 // as a tie breaker but require every predicted origin to pass the error gate.
 export function inferStack(node: Layer): Stack | null {
-  const items = node.children.filter((n) => !n.floating);
+  if (node.gridAutoFlow) return null;
+  let items = node.children.filter((n) => !n.floating);
+  const direction = node.flexDirection;
+  if (direction && node.flexWrap && node.flexWrap !== "nowrap") {
+    return direction.startsWith("row") ? inferWrap(node, items) : null;
+  }
+  if (direction?.endsWith("reverse")) {
+    const key = direction === "row-reverse" ? "x" : "y";
+    items = items.sort((a, b) => a.box[key] - b.box[key]);
+  }
   if (
-    node.flow === "free" ||
+    (node.flow === "free" && !direction) ||
     node.scroll ||
     !items.length ||
     (node.flow === "infer" && items.length < 2)
   )
     return null;
   const axes =
-    node.flow === "infer" ? (["column", "row"] as const) : [node.flow];
+    direction ? [direction.startsWith("row") ? "row" as const : "column" as const]
+      : node.flow === "row" || node.flow === "column" ? [node.flow] : ["column", "row"] as const;
   const [top, right, bottom, left] = node.padding;
   const candidates: Stack[] = [];
   for (const axis of axes) {
@@ -114,7 +226,7 @@ export function inferStack(node: Layer): Stack | null {
           cursor += w + spacing;
         }
         if (error <= 0.75)
-          candidates.push({ axis, main, cross, gap: spacing, error });
+          candidates.push({ axis, main, cross, gap: spacing, error, order: direction?.endsWith("reverse") ? items : undefined });
       }
     }
   }
@@ -127,4 +239,55 @@ export function inferStack(node: Layer): Stack | null {
         : a.error - b.error,
     )[0] ?? null
   );
+}
+
+function inferWrap(node: Layer, items: Layer[]): Stack | null {
+  if (!items.length || node.scroll || node.rowGap === undefined || node.columnGap === undefined)
+    return null;
+  const [top, right, bottom, left] = node.padding;
+  const width = node.box.w - right - left;
+  const gap = node.columnGap;
+  const wrapGap = node.rowGap;
+  const rows: { items: Layer[]; used: number; height: number }[] = [];
+  for (const item of items) {
+    if (item.box.w > width + 0.75) return null;
+    let row = rows[rows.length - 1];
+    if (!row || row.used + gap + item.box.w > width + 0.75) {
+      row = { items: [], used: 0, height: 0 };
+      rows.push(row);
+    }
+    row.used += (row.items.length ? gap : 0) + item.box.w;
+    row.height = Math.max(row.height, item.box.h);
+    row.items.push(item);
+  }
+  if (node.flexDirection === "row-reverse") for (const row of rows) row.items.reverse();
+  const wrapReverse = node.flexWrap === "wrap-reverse";
+  if (wrapReverse) rows.reverse();
+  const flip = (alignment: "start" | "center" | "end" | "between") =>
+    alignment === "start" ? "end" : alignment === "end" ? "start" : alignment;
+  const main = node.flexDirection === "row-reverse" ? flip(node.justify ?? "start") : node.justify ?? "start";
+  const cross = wrapReverse && node.align !== "center"
+    ? node.align === "end" ? "start" : "end" : node.align ?? "start";
+  const height = rows.reduce((sum, row) => sum + row.height, 0) + (rows.length - 1) * wrapGap;
+  // Figma's native wrap fills from the top. A reverse capture can only be
+  // represented in its observed visual order when the same packing fits.
+  const order = rows.flatMap(row => row.items);
+  const factors = { start: 0, center: 0.5, end: 1 };
+  let y = top;
+  let error = Math.abs(node.box.h - top - bottom - height);
+  for (let index = 0; index < rows.length; index++) {
+    const row = rows[index];
+    const next = rows[index + 1];
+    if (next && row.used + gap + next.items[0].box.w <= width + 0.75) return null;
+    const room = width - row.used;
+    const spacing = main === "between" && row.items.length > 1 ? gap + room / (row.items.length - 1) : gap;
+    let x = left + (main === "between" ? 0 : room * factors[main]);
+    for (const item of row.items) {
+      error = Math.max(error, Math.abs(item.box.x - x),
+        Math.abs(item.box.y - y - (row.height - item.box.h) * factors[cross]));
+      x += item.box.w + spacing;
+    }
+    y += row.height + wrapGap;
+  }
+  return error <= 0.75 ? { axis: "row", main, cross, gap, wrapGap, wrapReverse, error, order } : null;
 }

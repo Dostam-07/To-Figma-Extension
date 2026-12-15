@@ -1,6 +1,7 @@
 import type { Capture, Layer, Color, Gradient, CaptureMeta, CapturedTextStyle } from "../shared/schema";
-import { applySizing, type Mapping } from "./responsive";
-import { inferStack, prepareDocumentFlow } from "../shared/layout";
+import { applyResponsiveSizing, measureTypography, type Mapping } from "./responsive";
+import { inferGrid, inferStack, prepareDocumentFlow } from "../shared/layout";
+import { constructLayouts, repairReflow } from "./native-layout";
 import { auditLayout } from "./layout-audit";
 import {
   applyDesignSystem,
@@ -80,12 +81,6 @@ const style = (weight: number) =>
               : weight >= 250
                 ? "Light"
                 : "Thin";
-const alignment = {
-  start: "MIN",
-  end: "MAX",
-  center: "CENTER",
-  between: "SPACE_BETWEEN",
-} as const;
 const MAX_DIM = 32768;
 const MIN_DIM = 0.01;
 const MAX_COORD = 65536;
@@ -156,7 +151,7 @@ function decorate(
   });
 }
 
-function drift(node: Output, d: Layer) {
+function drift(node: Mapping["node"], d: Layer) {
   return Math.max(
     Math.abs(node.x - d.box.x),
     Math.abs(node.y - d.box.y),
@@ -204,9 +199,8 @@ export async function render(
   const page = figma.currentPage;
   const scrolls: string[] = [];
   const substitutions: string[] = [];
-  let layouts = 0,
-    containers = 0,
-    vectors = 0,
+  const repairedLayouts = new Set<Layer>();
+  let vectors = 0,
     maxError = 0,
     stylesCreated = 0,
     variablesCreated = 0,
@@ -297,7 +291,11 @@ export async function render(
           : figma.createFrame();
     tx.nodes.push(n);
     activeMade.push(n);
-    const mapping: Mapping = { node: n, source: d, stack: null };
+    const mapping: Mapping = {
+      node: n, source: d,
+      stack: smart && !options.designSystemOnly && n.type === "FRAME" ? inferStack(d) : null,
+      grid: smart && !options.designSystemOnly && n.type === "FRAME" ? inferGrid(d) ?? undefined : undefined,
+    };
     activeMappings.set(d, mapping);
     if (parent) parent.appendChild(n);
 
@@ -331,6 +329,7 @@ export async function render(
       )[t.align];
       n.fills = paint(t.color);
       n.characters = t.value;
+      if (t.textCase) n.textCase = t.textCase;
       if (t.decoration) n.textDecoration = t.decoration;
       for (const { run, face } of runs) {
         const { start, end } = run;
@@ -338,6 +337,9 @@ export async function render(
         if (face.family !== baseFont.family || face.style !== baseFont.style)
           n.setRangeFontName(start, end, face);
         if (run.size !== t.size) n.setRangeFontSize(start, end, Math.max(1, Math.min(2000, run.size)));
+        if (run.line !== t.line)
+          n.setRangeLineHeight(start, end, { unit: "PIXELS", value: Math.max(1, Math.min(4000, run.line)) });
+        if (run.textCase !== t.textCase) n.setRangeTextCase(start, end, run.textCase ?? "ORIGINAL");
         if (run.tracking !== t.tracking)
           n.setRangeLetterSpacing(start, end, { unit: "PIXELS", value: run.tracking });
         if (run.href || JSON.stringify(run.color) !== JSON.stringify(t.color))
@@ -406,7 +408,6 @@ export async function render(
 
     if (n.type === "FRAME") {
       n.clipsContent = d.clip;
-      const pairs: { child: Output; source: Layer }[] = [];
       let content = n;
       if (d.scroll) {
         content = figma.createFrame();
@@ -427,6 +428,14 @@ export async function render(
         content.x = 0;
         content.y = 0;
         n.clipsContent = true;
+        if (smart && !options.designSystemOnly) {
+          const inner: Layer = {
+            ...d, clip: false, scroll: undefined,
+            box: { x: 0, y: 0, w: content.width, h: content.height },
+          };
+          const stack = inferStack(inner);
+          if (stack) mapping.inner = { node: content, source: inner, stack };
+        }
 
         // Prototype: link scroll content to parent for native overflow prototype
         if (typeof n.setPluginData === "function") {
@@ -443,7 +452,7 @@ export async function render(
         }
       }
       for (const source of d.children) {
-        pairs.push({ child: await build(source, content), source });
+        await build(source, mapping.grid ? undefined : content);
       }
       if (d.scroll) {
         const { horizontal, vertical } = d.scroll;
@@ -457,96 +466,7 @@ export async function render(
           `${d.name} (${Math.round(d.box.w)}×${Math.round(d.box.h)} of ${d.scroll.width}×${d.scroll.height})`,
         );
       }
-      if (d.children.filter((c) => !c.floating).length > 0 && !d.scroll) {
-        containers++;
-      }
-      const layout = smart ? inferStack(d) : null;
-      if (layout) {
-        n.layoutMode = layout.axis === "row" ? "HORIZONTAL" : "VERTICAL";
-        n.primaryAxisSizingMode = "FIXED";
-        n.counterAxisSizingMode = "FIXED";
-        n.resize(d.box.w, d.box.h);
-        n.strokesIncludedInLayout = false;
-        const [top, right, bottom, left] = d.padding;
-        n.paddingTop = top;
-        n.paddingRight = right;
-        n.paddingBottom = bottom;
-        n.paddingLeft = left;
-        n.itemSpacing = layout.gap;
-        n.primaryAxisAlignItems = alignment[layout.main];
-        n.counterAxisAlignItems = alignment[layout.cross];
-        // Handle flex-wrap for multi-row/column layouts
-        if (d.flexWrap === "wrap") {
-          n.counterAxisSizingMode = "AUTO";
-        } else if (d.flexWrap === "wrap-reverse") {
-          n.counterAxisSizingMode = "AUTO";
-          // Reverse children order for wrap-reverse
-          const children = [...n.children];
-          for (const child of children) {
-            child.remove();
-            n.appendChild(child);
-          }
-          // Also reverse counter-axis alignment for reverse
-          n.counterAxisAlignItems = alignment["end"];
-        }
-        // Handle grid layouts
-        if (d.gridAutoFlow) {
-          n.layoutMode = d.gridAutoFlow.startsWith("column") ? "VERTICAL" : "HORIZONTAL";
-          if (d.gridAutoRows && d.gridAutoRows !== "auto") {
-            n.counterAxisSizingMode = "FIXED";
-          }
-        }
-        // Apply grid template columns/rows if present
-        if (d.gridTemplateColumns && d.gridTemplateColumns !== "none") {
-          // Store for potential future use; Figma doesn't have direct grid-template support
-        }
-        if (d.gridTemplateRows && d.gridTemplateRows !== "none") {
-          // Store for potential future use
-        }
-        for (const { child, source } of pairs) {
-          if (source.floating) {
-            child.layoutPositioning = "ABSOLUTE";
-            child.x = source.box.x;
-            child.y = source.box.y;
-          }
-          // Handle grid-column and grid-row for grid children
-          if (source.gridColumn && source.gridColumn !== "auto" && source.gridColumn !== "none") {
-            try {
-              child.setPluginData("to-figma:grid-column", source.gridColumn);
-            } catch {
-              // Plugin data may not be available
-            }
-          }
-          if (source.gridRow && source.gridRow !== "auto" && source.gridRow !== "none") {
-            try {
-              child.setPluginData("to-figma:grid-row", source.gridRow);
-            } catch {
-              // Plugin data may not be available
-            }
-          }
-        }
-        if (pairs.some((p) => drift(p.child, p.source) > 1)) {
-          warnings.add(
-            d.name + " · Layout drift exceeded 1 px. Kept measured positions",
-          );
-          for (const { child } of pairs) {
-            if (child.layoutPositioning !== "ABSOLUTE") child.layoutGrow = 0;
-          }
-          n.layoutMode = "NONE";
-          n.resize(d.box.w, d.box.h);
-          for (const {
-            child,
-            source: { box },
-          } of pairs) {
-            child.resize(box.w, box.h);
-            child.x = box.x;
-            child.y = box.y;
-          }
-        } else {
-          layouts++;
-          mapping.stack = layout;
-        }
-      }
+
     }
     return n;
   }
@@ -691,9 +611,23 @@ export async function render(
       activeMappings = new Map();
       try {
         const source = smart ? prepareDocumentFlow(entry.layer) : entry.layer;
+        const pending = [source];
+        while (pending.length) {
+          const layer = pending.pop()!;
+          if (layer.kind === "text") {
+            await font(layer.text);
+            for (const run of layer.text.runs ?? []) await font(run);
+          }
+          pending.push(...layer.children);
+        }
         const builtRoot = await build(source);
         builtRoot.name = entry.name;
-        applySizing(activeMappings, source, smart);
+        measureTypography(activeMappings, source, smart);
+        if (smart) {
+          constructLayouts(activeMappings, warnings);
+          applyResponsiveSizing(activeMappings, source);
+          for (const repaired of repairReflow(activeMappings)) repairedLayouts.add(repaired);
+        }
         // Commit completed viewport nodes and mappings only after full viewport succeeds.
         for (const item of activeMade) survivingMade.push(item);
         for (const [k, v] of activeMappings) survivingMappings.set(k, v);
@@ -726,21 +660,6 @@ export async function render(
     }
 
     const root = roots[0];
-    const integrity = auditLayout(viewportMappings, warnings, smart);
-    for (const { node, source } of survivingMappings.values()) {
-      if (node.removed) continue;
-      const delta = drift(node, source);
-      maxError = Math.max(maxError, delta);
-      if (delta > 1) {
-        warnings.add(
-          source.name +
-            " · " +
-            delta.toFixed(1) +
-            " px after sizing. Inspect before reuse",
-        );
-      }
-    }
-
     // Aggregate cssTokenModes from all variants (including main capture) for multi-mode design system
     const allCssTokenModes: NonNullable<CaptureMeta["cssTokenModes"]> = [];
     if (data.meta?.cssTokenModes) {
@@ -772,13 +691,50 @@ export async function render(
       progress("Extracting reusable components…");
       const frameRoots = roots.filter((r): r is FrameNode => !r.removed && r.type === "FRAME");
       if (frameRoots.length > 0) {
+        const byNode = new Map<SceneNode, Mapping>([...survivingMappings.values()].map(mapping => [mapping.node, mapping]));
+        function replaceMapping(before: SceneNode, after: SceneNode) {
+          if (before.type !== after.type && !(before.type === "FRAME" &&
+              (after.type === "COMPONENT" || after.type === "INSTANCE"))) return;
+          if (after.type === "FRAME" || after.type === "RECTANGLE" || after.type === "TEXT" ||
+              after.type === "COMPONENT" || after.type === "INSTANCE") {
+            const mapping = byNode.get(before);
+            if (mapping) {
+              mapping.node = after;
+              byNode.set(after, mapping);
+            }
+          }
+          if ("children" in before && "children" in after)
+            before.children.forEach((child, index) => {
+              if (after.children[index]) replaceMapping(child, after.children[index]);
+            });
+        }
         const comp = await extractComponentsAcrossRoots(frameRoots, warnings, {
           tx,
           cancel: options.cancel,
+          onReplace: replaceMapping,
         });
         componentsCreated += comp.componentsCreated;
         instancesCreated += comp.instancesCreated;
         // variantsCreated available but not yet reported in summary
+      }
+    }
+
+    if (smart && (options.designSystem || options.components)) {
+      for (const mappings of viewportMappings)
+        for (const repaired of repairReflow(mappings)) repairedLayouts.add(repaired);
+    }
+    const integrity = auditLayout(viewportMappings, warnings, smart);
+    for (const { node, source } of survivingMappings.values()) {
+      if (node.removed) continue;
+      const delta = drift(node, source);
+      maxError = Math.max(maxError, delta);
+      if (delta > 1) {
+        warnings.add(
+          source.name +
+            " · " +
+            delta.toFixed(1) +
+            " px after sizing. Inspect before reuse",
+        );
       }
     }
 
@@ -794,8 +750,12 @@ export async function render(
       cursorX += Math.round(r.width) + 72;
     }
 
-    const liveNodes = survivingMade.filter((n) => !n.removed);
+    const liveNodes = [...new Set([...survivingMade, ...[...survivingMappings.values()].map(m => m.node)])].filter(n => !n.removed);
     const liveTexts = liveNodes.filter((n) => n.type === "TEXT").length;
+    const frames = [...survivingMappings.values()].filter(({ source, node }) =>
+      !node.removed && node.type === "FRAME" && !source.scroll && source.children.some(child => !child.floating));
+    const layouts = frames.filter(({ node }) => node.type === "FRAME" && node.layoutMode !== "NONE").length;
+    const containers = frames.length;
     const coverage = containers ? Math.round((100 * layouts) / containers) : 100;
     const jobState: JobState =
       failedViewports.length === 0 && cancelledViewports.length === 0
@@ -806,6 +766,10 @@ export async function render(
             ? "cancelled"
             : "failed";
 
+    const structural = integrity.overlaps + integrity.overflow + integrity.unexpectedClipping +
+      integrity.duplicateOwners + integrity.outOfOrder + integrity.invalidSizing + integrity.missingLayouts +
+      Number(integrity.incomplete);
+    const layoutStatus = structural ? "structural-defects" : warnings.size ? "visual-warnings" : "validated";
     const summary = [
       `${liveNodes.length} layers · ${liveTexts} text · ${layouts} Auto Layout` +
         (vectors ? ` · ${vectors} SVG` : "") +
@@ -846,6 +810,8 @@ export async function render(
       scrolls,
       substitutions,
       integrity,
+      layoutStatus,
+      repairedLayouts: repairedLayouts.size,
       warnings: [...warnings],
     };
     return { root, roots: liveRoots, summary, report, jobState };

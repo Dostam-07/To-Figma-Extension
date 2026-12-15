@@ -13,11 +13,11 @@ To Figma is an open-source, local-first browser extension and Figma development 
 
 Use the browser's own Device Toolbar to set the live viewport manually when window bounds prevent that size. Capture **Current viewport** in this mode. Independent live frames are an opt-in alternative that can rerun website initialization or fail due to frame restrictions.
 
-Version 0.3.3 preserves compatible paragraphs as single editable text layers with styled ranges and links. Install both updated packages and recapture older exports to pick up the new text ownership and geometry.
+Version 0.3.4 preserves compatible paragraphs as single editable text layers with styled ranges and links. Install both updated packages and recapture older exports to pick up the new text ownership and geometry.
 
 ## Real capture comparison
 
-The GIF alternates between the live IANA browser capture and the native Figma Desktop export at the 390 px mobile width. The import preserved editable text and Auto Layout. The full-page comparisons remain above the 2% visual gate.
+The GIF alternates between the live IANA browser capture and the v0.3.3 Figma Desktop export at the 390 px mobile width. The import preserved editable text and Auto Layout. The full-page comparisons remain above the 2% visual gate.
 
 ![Alternating browser and Figma Desktop screenshots of the IANA Example Domains mobile page](docs/media/iana-mobile-comparison.gif)
 

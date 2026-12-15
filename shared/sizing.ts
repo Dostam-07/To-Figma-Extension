@@ -76,6 +76,7 @@ export function sizing(
     )
       return "FIXED";
     if (horizontal && !parent && node.role !== "action") return "FIXED";
+    if (stack.wrapGap !== undefined) return horizontal ? "FIXED" : "HUG";
     const main = (stack.axis === "row") === horizontal;
     if (main && stack.main === "between") return "FIXED";
     const used = main

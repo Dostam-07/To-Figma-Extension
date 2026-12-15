@@ -2,6 +2,12 @@
 
 All notable changes to To Figma are documented here.
 
+## [0.3.4] — 2026-12-15
+
+- Resolve fonts and measure native text before constructing Auto Layout. Preserve range-level line heights and supported case styles.
+- Preserve compatible native wrapping and Grid tracks. Reorder existing layers safely and keep incompatible geometry editable in measured positions.
+- Repair eligible text growth and audit nested bounds after reconstruction. Report structural defects separately from visual warnings.
+
 ## [0.3.3] — 2026-12-15
 
 - Reconstruct compatible paragraphs as editable text with styled ranges and hyperlink targets. Keep visible floated links inside zero-height CSS wrappers.
