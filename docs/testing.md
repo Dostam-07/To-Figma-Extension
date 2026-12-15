@@ -41,6 +41,24 @@ For the IANA inline-text regression, run `node scripts/iana-native-check.mjs mse
 
 Open the responsive bundle in the distributed plugin in Figma Desktop. For each variant, inspect the Example Domains article at 100%, follow the link ranges in the Further Reading list, and verify the matching RFC suffixes. Record the content frame's dimensions and its paragraph children's horizontal and vertical sizing modes. Resize it and record native wrapping, changes to the parent height, and displacement of following content. Undo the edit before exporting at 1×. Review the import status, repaired items, font substitutions, and unresolved structural findings.
 
+### Desktop acceptance status for 0.3.9
+
+Version 0.3.9 has **no Figma Desktop evidence**. Only the browser capture, the real renderer through the API recorder, and the SES startup shim were run. An attempt to drive the installed Figma Desktop (126.13.5) from this machine failed for concrete reasons, and nothing below was simulated:
+
+- No DevTools Protocol endpoint belongs to Figma (port 9222 is an Edge window), so the editor could not be attached to a browser driver.
+- UI Automation exposes the Figma window tree (tabs, panels, layers) but invoking the main menu or the Actions button through `InvokePattern` does not open them, so the Plugins menu cannot be reached that way.
+- Keyboard injection lands in whatever pane holds focus (a docked DevTools console), which is unsafe to automate in a live editor session.
+
+To close this, the following needs a person at the machine:
+
+1. Plugins — Development — Import plugin from manifest, and select `dist/plugin/manifest.json` from the 0.3.9 package.
+2. Run the plugin on the IANA bundle produced by `node scripts/iana-native-check.mjs msedge artifacts/iana-native-v034` (or `artifacts/real-iana`), once per viewport variant.
+3. Record the import status line, the integrity rows (overlaps, text overflow, circular sizing, parent/child mismatch) and the numbers beside them, the Auto Layout count, and the layer tree for one article frame.
+4. Resize the content frame, confirm native wrapping and the parent height change, then undo.
+5. Save the exported 1× comparison PNG and note the OS, Figma version, fonts, zoom and DPR beside it.
+
+Record those observations in `docs/progress.md`; until then the desktop row stays pending.
+
 1. Record the OS, Figma version, source browser, viewport, device pixel ratio, zoom, and installed fonts. Begin with 100% zoom, DPR 1, and a new blank Design file. Capture a real page element with the shipping extension (the synthetic test fixture from `npm test` is also acceptable for a controlled rerun, and is labeled as such).
 2. Import once in each mode. Move the first result aside before the second import. Check the layer tree, image fill, accessibility-based names, warning list, and undo behavior.
 3. Before editing, click **Export comparison PNG** in the plugin. It requests [exportAsync](https://developers.figma.com/docs/plugins/api/properties/nodes-exportasync/) at 1× with absolute bounds. If host downloads fail, export the frame manually at 1× and verify the crop. Save the result to `artifacts/figma.png`.
