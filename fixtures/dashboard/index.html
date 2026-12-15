@@ -1,0 +1,37 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DOM capture regression fixture</title>
+<link rel="stylesheet" href="./studio.css">
+</head><body>
+<div id="workspace" aria-label="Scroll and asset fixture">
+<header>
+  <div class="row brand"><img src="./orbit.svg" width="32" height="32" alt="Fixture" aria-label="Local SVG"><strong>Fixture</strong></div>
+  <nav class="row"><b>Section A</b><span>Section B</span><span>Section C</span></nav>
+  <div class="row account"><button id="theme">Dark mode</button><span class="avatar">A</span></div>
+</header>
+<main>
+  <div class="row heading">
+    <section class="intro"><h1>DOM capture fixture</h1><p>Deterministic browser regression input</p></section>
+    <button id="new" class="primary">Open dialog</button>
+  </div>
+  <section class="block">
+    <div class="row sectionhead"><h2>Horizontal overflow</h2><div class="row arrows"><button id="prev" aria-label="Scroll left">←</button><button id="next" aria-label="Scroll right">→</button></div></div>
+    <div id="rail" aria-label="Horizontal scroller"><div class="strip" aria-label="Scroll children"></div></div>
+  </section>
+  <section class="block tasks">
+    <div class="row sectionhead"><div class="row"><h2>Vertical overflow</h2><b id="count">14</b></div><button id="filter" aria-expanded="false">All statuses ▼</button></div>
+    <div class="table" role="table" aria-label="Scroll table">
+      <div class="line labels" role="row"><span>Column A</span><span>Column B</span><span>Column C</span><span>Column D</span><span>Status</span></div>
+      <div id="rows" role="rowgroup" aria-label="Scrollable rows"><div class="records" aria-label="All rows"></div></div>
+    </div>
+  </section>
+</main>
+<div id="options" hidden role="menu" aria-label="Status menu"></div>
+<div id="shade" hidden aria-label="Dialog backdrop">
+  <section class="dialog" role="dialog" aria-label="Test dialog">
+  <h2>Dialog content</h2><p>Visible while the dialog is open.</p>
+  <button id="blank">Option A</button><button id="template">Option B</button>
+  <button id="cancel" class="primary">Close dialog</button></section>
+</div>
+</div>
+<script src="studio.js"></script></body></html>

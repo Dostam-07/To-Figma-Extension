@@ -119,7 +119,7 @@ test("component handoff and conversion", async (t) => {
           );
         });
       assert.notEqual(
-        await page.frameLocator("iframe").locator("p").textContent(),
+        await page.frameLocator("iframe").getByRole("status").textContent(),
         "Incorrect reply",
       );
       await page
@@ -134,7 +134,7 @@ test("component handoff and conversion", async (t) => {
           );
         }, message.channel);
       assert.equal(
-        await page.frameLocator("iframe").locator("p").textContent(),
+        await page.frameLocator("iframe").getByRole("status").textContent(),
         "Import result",
       );
       raw = message.raw;
@@ -448,6 +448,82 @@ test("component handoff and conversion", async (t) => {
       }
     },
   );
+  await t.test("inline ownership, native hyperlink ranges and unequal document margins", async () => {
+    const probe = await chromium.launch({ channel: "chromium" });
+    try {
+      const page = await probe.newPage();
+      await page.setContent(`<!doctype html>
+        <style>
+          @font-face { font-family: "Capture Alias"; src: local("Arial") }
+          section { width: 205px; padding: 2px; font: 16px / 20px Arial }
+          p { font-family: "Capture Alias", Arial }
+          h2, p { margin: 0 }
+          h2 { margin-bottom: 9px }
+          p + p { margin-top: 23px }
+          aside { width: 200px; height: 60px }
+          ul { padding: 0; margin: 0; list-style: none }
+          li { float: left; width: 80px }
+          #clipped { overflow: clip; height: 0; clear: both }
+        </style>
+        <section>
+          <h2>Heading</h2>
+          <p>Start <a href="https://www.iana.org/help/example-domains?private=discard"><span>read this</span></a>
+          and <strong>keep editing</strong> the wrapped paragraph.<br>Second line.</p>
+          <p>Repeat</p><p>Repeat</p>
+        </section>
+        <aside><ul><li>Visible float</li><li>Second float</li></ul>
+        <ul id="clipped"><li>Clipped float</li></ul></aside>`);
+      await page.evaluate(injected + ";window.inlineApi=api");
+      const capture = await page.evaluate(() => inlineApi.capture(
+        document.querySelector("section"), new AbortController().signal, () => {},
+      ));
+      const text = capture.root.children[1];
+      assert.equal(text.kind, "text");
+      assert.equal(text.text.value, "Start read this and keep editing the wrapped paragraph.\nSecond line.");
+      assert.deepEqual(text.text.localFonts, ["Arial"]);
+      assert.equal(text.box.w, 205);
+      assert.ok(text.text.metrics.rects.length > 3);
+      assert.equal(capture.root.children.filter(d => d.text?.value === "Repeat").length, 2);
+      const link = text.text.runs.find(r => r.href);
+      assert.equal(text.text.value.slice(link.start, link.end), " read this".trim());
+      assert.equal(link.href, "https://www.iana.org/help/example-domains");
+      assert.ok(text.text.runs.some(r => r.weight >= 700));
+
+      const p = plugin({ availableFonts: ["Arial", "Inter"] });
+      await p.send({ type: "import", mode: "smart", raw: "TO-FIGMA/1 " + JSON.stringify(capture) });
+      const result = p.messages.at(-1);
+      assert.ok(result.done, result.status);
+      assert.equal(p.nodes[0].layoutMode, "VERTICAL");
+      assert.ok(p.nodes.some(n => n.name.endsWith("· Flow spacing") && n.paddingTop === 14));
+      const native = p.nodes.find(n => n.characters === text.text.value);
+      assert.equal(native.textAutoResize, "HEIGHT");
+      assert.equal(native.fontName.family, "Arial");
+      assert.equal(native.layoutSizingHorizontal, "FILL");
+      assert.equal(native.links[0].link.value, link.href);
+      assert.equal(result.report.integrity.duplicateOwners, 0);
+
+      const invalid = structuredClone(capture);
+      invalid.root.children[1].text.runs[1].start = 0;
+      const bad = plugin();
+      await bad.send({ type: "import", raw: "TO-FIGMA/1 " + JSON.stringify(invalid) });
+      assert.match(bad.messages.at(-1).status, /Invalid or incomplete/);
+      assert.equal(bad.nodes.length, 0);
+
+      const floats = await page.evaluate(async () => {
+        const visible = document.querySelector("aside ul");
+        const data = await inlineApi.capture(
+          visible.parentElement, new AbortController().signal, () => {},
+        );
+        return { height: visible.getBoundingClientRect().height, root: data.root };
+      });
+      assert.equal(floats.height, 0);
+      assert.match(JSON.stringify(floats.root), /Visible float/);
+      assert.match(JSON.stringify(floats.root), /Second float/);
+      assert.doesNotMatch(JSON.stringify(floats.root), /Clipped float/);
+    } finally {
+      await probe.close();
+    }
+  });
   if (process.env.PUBLIC_SMOKE === "1")
     await t.test("public read-only page", async () => {
       const response = await page.goto(

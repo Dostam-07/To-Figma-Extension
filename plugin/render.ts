@@ -1,6 +1,7 @@
-import type { Capture, Layer, Color, Gradient, CaptureMeta } from "../shared/schema";
+import type { Capture, Layer, Color, Gradient, CaptureMeta, CapturedTextStyle } from "../shared/schema";
 import { applySizing, type Mapping } from "./responsive";
-import { inferStack } from "../shared/layout";
+import { inferStack, prepareDocumentFlow } from "../shared/layout";
+import { auditLayout } from "./layout-audit";
 import {
   applyDesignSystem,
   extractComponentsAcrossRoots,
@@ -193,10 +194,10 @@ export async function render(
   const fonts = new Map<string, FontName>();
   const images = new Map<number, string>();
   const imageByContent = new Map<string, string>();
-  const wrapped = new Set<Layer>();
 
   const survivingMade: Output[] = [];
   const survivingMappings = new Map<Layer, Mapping>();
+  const viewportMappings: Map<Layer, Mapping>[] = [];
   let activeMade: Output[] = [];
   let activeMappings = new Map<Layer, Mapping>();
 
@@ -212,7 +213,7 @@ export async function render(
     componentsCreated = 0,
     instancesCreated = 0;
 
-  async function font(t: Extract<Layer, { kind: "text" }>["text"]) {
+  async function font(t: CapturedTextStyle) {
     if (options.cancel?.()) throw Error("Import cancelled.");
     const weight = style(t.weight);
     const family = /^(ui-sans-serif|system-ui|-apple-system)$/i.test(t.family)
@@ -223,11 +224,13 @@ export async function render(
         ? "Italic"
         : weight + " Italic"
       : weight;
-    const key = t.family + " " + face;
+    const requested = t.family + " " + face;
+    const key = JSON.stringify([requested, t.localFonts]);
     if (!fonts.has(key)) {
       for (const candidate of [
         { family, style: face },
         ...(face === "Semi Bold" ? [{ family, style: "Semibold" }] : []),
+        ...(t.localFonts ?? []).filter(name => name !== family).map(name => ({ family: name, style: face })),
         { family: "Inter", style: face },
         { family: "Inter", style: "Regular" },
       ]) {
@@ -236,7 +239,7 @@ export async function render(
           await figma.loadFontAsync(candidate);
           fonts.set(key, candidate);
           if (candidate.family !== t.family || candidate.style !== face) {
-            const sub = key + " → " + candidate.family + " " + candidate.style;
+            const sub = requested + " → " + candidate.family + " " + candidate.style;
             warnings.add(sub);
             substitutions.push(sub);
           }
@@ -246,7 +249,7 @@ export async function render(
         }
       }
     }
-    if (!fonts.has(key)) throw Error("No usable font for " + key);
+    if (!fonts.has(key)) throw Error("No usable font for " + requested);
     return fonts.get(key)!;
   }
 
@@ -308,7 +311,10 @@ export async function render(
     n.opacity = d.opacity;
     if (n.type === "TEXT" && d.kind === "text") {
       const t = d.text;
-      n.fontName = await font(t);
+      const baseFont = await font(t);
+      const runs = [];
+      for (const run of t.runs ?? []) runs.push({ run, face: await font(run) });
+      n.fontName = baseFont;
       n.fontSize = Math.max(1, Math.min(2000, t.size));
       n.lineHeight = {
         unit: "PIXELS",
@@ -325,9 +331,20 @@ export async function render(
       )[t.align];
       n.fills = paint(t.color);
       n.characters = t.value;
-      n.textAutoResize = "HEIGHT";
-      n.resize(clampDim(d.box.w), clampDim(d.box.h));
-      if (n.height > d.box.h + 1) wrapped.add(d);
+      if (t.decoration) n.textDecoration = t.decoration;
+      for (const { run, face } of runs) {
+        const { start, end } = run;
+        if (run.href) n.setRangeHyperlink(start, end, { type: "URL", value: run.href });
+        if (face.family !== baseFont.family || face.style !== baseFont.style)
+          n.setRangeFontName(start, end, face);
+        if (run.size !== t.size) n.setRangeFontSize(start, end, Math.max(1, Math.min(2000, run.size)));
+        if (run.tracking !== t.tracking)
+          n.setRangeLetterSpacing(start, end, { unit: "PIXELS", value: run.tracking });
+        if (run.href || JSON.stringify(run.color) !== JSON.stringify(t.color))
+          n.setRangeFills(start, end, paint(run.color));
+        if (run.href || run.decoration !== t.decoration)
+          n.setRangeTextDecoration(start, end, run.decoration ?? "NONE");
+      }
       n.textAutoResize = "NONE";
     } else if (n.type !== "TEXT") {
       decorate(n, d, (m) => warnings.add(d.name + " · " + m));
@@ -673,12 +690,14 @@ export async function render(
       activeMade = [];
       activeMappings = new Map();
       try {
-        const builtRoot = await build(entry.layer);
+        const source = smart ? prepareDocumentFlow(entry.layer) : entry.layer;
+        const builtRoot = await build(source);
         builtRoot.name = entry.name;
-        if (smart) applySizing(activeMappings, entry.layer);
+        applySizing(activeMappings, source, smart);
         // Commit completed viewport nodes and mappings only after full viewport succeeds.
         for (const item of activeMade) survivingMade.push(item);
         for (const [k, v] of activeMappings) survivingMappings.set(k, v);
+        viewportMappings.push(activeMappings);
         roots.push(builtRoot);
         succeededViewports.push(entry.vpTag);
       } catch (err) {
@@ -707,18 +726,9 @@ export async function render(
     }
 
     const root = roots[0];
+    const integrity = auditLayout(viewportMappings, warnings, smart);
     for (const { node, source } of survivingMappings.values()) {
       if (node.removed) continue;
-      if (
-        wrapped.has(source) &&
-        node.type === "TEXT" &&
-        node.textAutoResize !== "WIDTH_AND_HEIGHT" &&
-        node.width <= source.box.w + 0.01
-      ) {
-        warnings.add(
-          source.name + " · Text exceeds the captured height. Check wrapping",
-        );
-      }
       const delta = drift(node, source);
       maxError = Math.max(maxError, delta);
       if (delta > 1) {
@@ -802,6 +812,7 @@ export async function render(
         (stylesCreated ? ` · ${stylesCreated} styles` : "") +
         (componentsCreated ? ` · ${componentsCreated} components` : ""),
       `${imageByContent.size}/${data.assets.length} unique assets · ${maxError.toFixed(2)} px max local box error`,
+      `Text integrity · ${integrity.sourceTextSegments} source segments · ${integrity.overlaps} unexpected overlaps · ${integrity.overflow} overflowing text boxes`,
       ...warnings,
     ].join("\n");
 
@@ -834,6 +845,7 @@ export async function render(
       maxError: Number(maxError.toFixed(2)),
       scrolls,
       substitutions,
+      integrity,
       warnings: [...warnings],
     };
     return { root, roots: liveRoots, summary, report, jobState };

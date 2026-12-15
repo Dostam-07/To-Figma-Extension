@@ -3,7 +3,7 @@ import { runInNewContext } from "node:vm";
 
 // A call recorder, deliberately without an implementation of Figma's typesetter.
 // Frames can simulate a failed reflow to exercise the geometry guard.
-export function plugin({ rejectFonts = false, drift = false } = {}) {
+export function plugin({ rejectFonts = false, drift = false, availableFonts = ["Inter"] } = {}) {
   const nodes = [],
     messages = [],
     images = [],
@@ -30,6 +30,16 @@ export function plugin({ rejectFonts = false, drift = false } = {}) {
       lockAspectRatio() {
         this.locked = true;
       },
+      setRangeHyperlink(start, end, link) {
+        (this.links ??= []).push({ start, end, link });
+      },
+      setRangeFontName(start, end, font) {
+        (this.rangeFonts ??= []).push({ start, end, font });
+      },
+      setRangeFontSize() {},
+      setRangeLetterSpacing() {},
+      setRangeFills() {},
+      setRangeTextDecoration() {},
       removed: false,
       resize(w, h) {
         this.width = w;
@@ -146,7 +156,7 @@ export function plugin({ rejectFonts = false, drift = false } = {}) {
       return { hash: "image" + images.length };
     },
     async loadFontAsync(f) {
-      if (rejectFonts || f.family !== "Inter") throw Error("No face");
+      if (rejectFonts || !availableFonts.includes(f.family)) throw Error("No face");
     },
   };
   runInNewContext(readFileSync("dist/plugin/main.js", "utf8"), {

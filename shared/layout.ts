@@ -8,6 +8,63 @@ export type Stack = {
   error: number;
 };
 
+/** Translate measured block margins into native spacing or child wrapper padding. */
+export function prepareDocumentFlow(node: Layer): Layer {
+  if (node.kind !== "frame") return node;
+  const children = node.children.map(prepareDocumentFlow);
+  const next = { ...node, children };
+  const items = children.filter(child => !child.floating);
+  if (!node.documentFlow || node.scroll || node.clip || items.length < 2 ||
+      !items.some(child => child.kind === "text" && child.text.metrics || child.kind === "frame" && child.documentFlow))
+    return next;
+
+  const [top, right, bottom, left] = node.padding;
+  const width = node.box.w - left - right;
+  const first = items[0].box;
+  const last = items[items.length - 1].box;
+  const trailing = node.box.h - (last.y + last.h);
+  const gaps = items.slice(1).map(({ box }, i) => box.y - items[i].box.y - items[i].box.h);
+  if (first.y < top - 0.2 || trailing < bottom - 0.2 || gaps.some(gap => gap < -0.1) ||
+      items.some(({ box }) => box.x < left - 0.2 || box.x + box.w > left + width + 0.2))
+    return next;
+
+  const gap = Math.max(0, Math.min(...gaps));
+  const spacing = new Map(items.map((child, i) => [child, Math.max(0, (gaps[i - 1] ?? gap) - gap)]));
+  const clear = { r: 0, g: 0, b: 0, a: 0 };
+  const arranged = children.map((child): Layer => {
+    if (child.floating) return child;
+    const inset = Math.max(0, child.box.x - left);
+    const lead = spacing.get(child)!;
+    if (lead < 0.05 && inset < 0.05) return child;
+    return {
+      kind: "frame",
+      name: child.name + " · Flow spacing",
+      box: { x: left, y: child.box.y - lead, w: width, h: child.box.h + lead },
+      children: [{ ...child, box: { ...child.box, x: inset, y: lead } }],
+      padding: [lead, Math.max(0, width - inset - child.box.w), 0, inset],
+      flow: "column",
+      documentFlow: true,
+      opacity: 1,
+      paint: clear,
+      radii: [0, 0, 0, 0],
+      stroke: { width: 0, color: clear },
+      shadows: [],
+      clip: false,
+      floating: false,
+      grow: false,
+    };
+  });
+  const stack: Layer = {
+    ...next,
+    flow: "column",
+    justify: "start",
+    align: "start",
+    padding: [Math.max(0, first.y), right, Math.max(0, trailing), left],
+    children: arranged,
+  };
+  return inferStack(stack) ? stack : next;
+}
+
 // Solve the inverse layout problem on observed border boxes. Keep CSS intent
 // as a tie breaker but require every predicted origin to pass the error gate.
 export function inferStack(node: Layer): Stack | null {

@@ -25,6 +25,32 @@ async function module(file, globals = {}) {
     ...globals,
   });
 }
+test("responsive measured block text keeps its captured column width", async () => {
+  const { applySizing } = await module("plugin/responsive.ts");
+  const count = {
+    kind: "text",
+    box: { x: 0, y: 0, w: 346, h: 18 },
+    text: { value: "6", line: 18 },
+    children: [],
+  };
+  const root = { kind: "frame", children: [count] };
+  const nativeCount = {
+    type: "TEXT",
+    width: 346,
+    set textAutoResize(mode) {
+      this.resizeMode = mode;
+      if (mode === "WIDTH_AND_HEIGHT") this.width = 13;
+    },
+  };
+  applySizing(new Map([
+    [root, { node: { type: "FRAME" }, stack: null }],
+    [count, { node: nativeCount, stack: null }],
+  ]), root);
+  assert.equal(nativeCount.resizeMode, "HEIGHT");
+  assert.equal(nativeCount.width, count.box.w);
+  assert.equal(nativeCount.layoutSizingHorizontal, undefined);
+});
+
 test("session retry preserves ordering, duplicate labels and completed results on cancellation", async () => {
   const s = await module("shared/session.ts");
   const capture = {

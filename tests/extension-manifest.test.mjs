@@ -44,6 +44,9 @@ test("dist/extension and dist/plugin manifests are valid and loadable in Chromiu
 
   const readme = await readFile("README.md", "utf8");
   assert.ok(!/[A-Za-z]:\\Users\\/i.test(readme), "README.md must not contain machine-specific paths");
+  for (const [path] of readme.matchAll(/docs\/media\/[\w.-]+/g)) {
+    await access(resolve(path));
+  }
 
   for (const channel of ["chromium", "msedge"]) {
     let ctx;

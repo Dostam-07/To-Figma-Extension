@@ -165,13 +165,13 @@ test("real keyboard URL paste, strict queue validation, true responsive captures
   // Reject wrong website capture cleanly WITHOUT advancing queue or clobbering #url-input.
   await pasteIntoBox(wrongSiteRaw);
   assert.equal(await page.locator("#conn").textContent(), "Import failed");
-  assert.match(await page.locator("p").textContent(), /Wrong website/);
+  assert.match(await page.locator('p[role="status"]').textContent(), /Wrong website/);
   assert.equal(await page.locator("#url-input").inputValue(), appUrl);
 
   // Reject Mobile capture submitted while expecting Desktop (1440).
   await pasteIntoBox(mobileRaw);
   assert.equal(await page.locator("#conn").textContent(), "Import failed");
-  assert.match(await page.locator("p").textContent(), /Wrong viewport/);
+  assert.match(await page.locator('p[role="status"]').textContent(), /Wrong viewport/);
 
   // Accept valid Desktop capture -> advances only after sandbox confirms done.
   await pasteIntoBox(desktopRaw);
@@ -198,7 +198,7 @@ test("real keyboard URL paste, strict queue validation, true responsive captures
 
   await pasteIntoBox(desktopRaw);
   assert.equal(await page.locator("#conn").textContent(), "Import failed");
-  assert.match(await page.locator("p").textContent(), /Duplicate capture rejected/);
+  assert.match(await page.locator('p[role="status"]').textContent(), /Duplicate capture rejected/);
 
   // Accept valid Mobile capture -> completes queue cleanly.
   await pasteIntoBox(mobileRaw);
@@ -323,6 +323,11 @@ test("real keyboard URL paste, strict queue validation, true responsive captures
     mimeType: "application/json",
     buffer: Buffer.from(finalJob.raw, "utf8"),
   });
+  await page.locator('#clip-vp-list input').nth(2).waitFor();
+  assert.equal(await page.locator('#clip-viewports').isVisible(),true);
+  assert.equal(await page.evaluate(()=>window.__posted.length),beforeFile);
+  await page.locator('#clip-vp-list input').nth(1).uncheck();
+  await page.locator('#clip-import').click();
   await page.waitForFunction(
     (n) => window.__posted.length > n,
     beforeFile,
@@ -331,7 +336,7 @@ test("real keyboard URL paste, strict queue validation, true responsive captures
   const fromFile = await page.evaluate(() => window.__posted.at(-1));
   assert.equal(fromFile.type, "import");
   assert.equal(fromFile.raw, finalJob.raw, "The file is imported unchanged");
-  assert.equal(fromFile.isMultiBundle, true);
+  assert.deepEqual(fromFile.selectedViewportIndices,[0,2]);
   assert.match(
     await page.locator("#bundle-name").textContent(),
     /to-figma-bundle\.json/,
