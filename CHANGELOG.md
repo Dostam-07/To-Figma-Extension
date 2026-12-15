@@ -2,7 +2,7 @@
 
 All notable changes to To Figma are documented here.
 
-## [0.3.6] — unreleased candidate
+## [0.3.6] — 2026-12-15
 
 - Rebuild the public README as a product page: hero, real screenshots, feature status labels,
   workflow, installation, privacy and a roadmap summary. Engineered evidence moved to `docs/`.
@@ -17,6 +17,10 @@ All notable changes to To Figma are documented here.
 - Move engineering documents under `docs/` and `docs/audits/`, remove the duplicated
   `docs/installation.md`, `docs/limitations.md` and the stale `docs/architecture.md`, drop the
   machine-specific `.claude` state from tracking, and fix the security advisory link.
+
+No capture, schema or rendering behaviour changed in this release beyond the picker width fix, so
+the native reconstruction results recorded for 0.3.5 still describe the engine. Figma Desktop
+startup of this build was not re-verified; the plugin bundle passes the SES compatibility gate.
 
 ## [0.3.5] — 2026-12-15
 
