@@ -43,21 +43,20 @@ Open the responsive bundle in the distributed plugin in Figma Desktop. For each 
 
 ### Desktop acceptance status for 0.3.9
 
-Version 0.3.9 has **no Figma Desktop evidence**. Only the browser capture, the real renderer through the API recorder, and the SES startup shim were run. An attempt to drive the installed Figma Desktop (126.13.5) from this machine failed for concrete reasons, and nothing below was simulated:
+The 0.3.9 plugin was run in **Figma Desktop 126.13.5** on this machine against the real IANA capture, on a blank scratch file (Untitled, page IANA v0.3.4):
 
-- No DevTools Protocol endpoint belongs to Figma (port 9222 is an Edge window), so the editor could not be attached to a browser driver.
-- UI Automation exposes the Figma window tree (tabs, panels, layers) but invoking the main menu or the Actions button through `InvokePattern` does not open them, so the Plugins menu cannot be reached that way.
-- Keyboard injection lands in whatever pane holds focus (a docked DevTools console), which is unsafe to automate in a live editor session.
+- The manifest `dist/plugin/manifest.json` was imported through Plugins, Development, Import plugin from manifest, and the plugin opened with its header reading **To Figma 0.3.9**. No sandbox import error appeared; the startup gate that CI runs in a shim also passes here in the real host.
+- Opening `artifacts/real-iana/Desktop-bundle.json` with **Open bundle file** produced status **Imported with visual warnings** and this report: **96 layers · 38 text · 33 Auto Layout**, 1/1 unique assets, **4.19 px max local box error**, **Text integrity 46 source segments · 0 unexpected overlaps · 0 overflowing text boxes**. Warnings: `img` SVG embedded as pixels in a native fill, `a · ::before` omitted. Those counts match the recorder run for the same bundle.
+- The imported root is a **Frame** named `body` with Auto Layout: **W 1440 Fixed**, **H 909.59 Hug**, gap 0. Its size badge reads 1440 × 909.59 Hug. The layer tree shows `body → header → div · Flow spacing → div → ul → li → a` (see [the desktop screenshot](media/figma-desktop-039.png)).
+- **Export comparison PNG** at 1× wrote an image **1440 × 910**, the same dimensions as the browser capture in `artifacts/real-iana/Desktop-browser.png`. Pixelmatch with the repository default settings reported **2.4349 % changed pixels** ([exported PNG](media/figma-export-039.png)); that stays above the unchanged 2 % gate, and the residue is the same glyph-edge noise recorded for earlier versions.
 
-To close this, the following needs a person at the machine:
+Not exercised in this session, and therefore still open:
 
-1. Plugins — Development — Import plugin from manifest, and select `dist/plugin/manifest.json` from the 0.3.9 package.
-2. Run the plugin on the IANA bundle produced by `node scripts/iana-native-check.mjs msedge artifacts/iana-native-v034` (or `artifacts/real-iana`), once per viewport variant.
-3. Record the import status line, the integrity rows (overlaps, text overflow, circular sizing, parent/child mismatch) and the numbers beside them, the Auto Layout count, and the layer tree for one article frame.
-4. Resize the content frame, confirm native wrapping and the parent height change, then undo.
-5. Save the exported 1× comparison PNG and note the OS, Figma version, fonts, zoom and DPR beside it.
+- Double-clicking into a paragraph to edit text, and the right panel typography read for a text layer.
+- Changing the content width and recording the Hug height growth and the displacement of following content.
+- Any import in **Measured** mode, and the multi-viewport bundle in one desktop import.
 
-Record those observations in `docs/progress.md`; until then the desktop row stays pending.
+The Figma window had to be driven through Windows UI Automation and real pointer events (there is no debugging endpoint on Figma Desktop, and the Plugins menu does not respond to `InvokePattern`). That is why the points above were left rather than automated: they need a person watching text flow and undo behaviour.
 
 1. Record the OS, Figma version, source browser, viewport, device pixel ratio, zoom, and installed fonts. Begin with 100% zoom, DPR 1, and a new blank Design file. Capture a real page element with the shipping extension (the synthetic test fixture from `npm test` is also acceptable for a controlled rerun, and is labeled as such).
 2. Import once in each mode. Move the first result aside before the second import. Check the layer tree, image fill, accessibility-based names, warning list, and undo behavior.
