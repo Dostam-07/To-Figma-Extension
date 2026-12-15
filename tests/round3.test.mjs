@@ -304,3 +304,42 @@ test("transfer validates byte counts, corruption, missing chunks and clipboard b
     );
   }
 });
+
+test("the audit separates invented Auto Layout sizing from an ancestor geometry escape", async () => {
+  const { auditLayout } = await module("plugin/layout-audit.ts");
+  const child = {
+    kind: "image",
+    name: "Badge",
+    box: { x: 40, y: 0, w: 20, h: 20 },
+    children: [],
+  };
+  const root = { kind: "frame", name: "Card", box: { x: 0, y: 0, w: 100, h: 40 }, children: [child] };
+  const rootNode = {
+    type: "FRAME",
+    layoutMode: "NONE",
+    x: 0,
+    y: 0,
+    width: 100,
+    height: 40,
+    absoluteTransform: [[1, 0, 0], [0, 1, 0]],
+  };
+  const childNode = {
+    type: "RECTANGLE",
+    layoutMode: "NONE",
+    // FILL with no Auto Layout parent, and pushed past the card's right edge.
+    layoutSizingHorizontal: "FILL",
+    x: 90,
+    y: 0,
+    width: 20,
+    height: 20,
+    absoluteTransform: [[1, 0, 90], [0, 1, 0]],
+  };
+  const map = new Map([
+    [root, { source: root, node: rootNode, stack: null }],
+    [child, { source: child, node: childNode, stack: null }],
+  ]);
+  const result = auditLayout([map], new Set(), false);
+  assert.equal(result.parentChildMismatch, 1);
+  assert.equal(result.ancestorOverflow, 1);
+  assert.equal(result.destroyedNodes, 0);
+});

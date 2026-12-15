@@ -13,6 +13,13 @@ export type LayoutIntegrity = {
   invalidSizing: number;
   missingLayouts: number;
   incomplete: boolean;
+  // New structural defect categories
+  textOverlappingImage: number;
+  textOverlappingText: number;
+  ancestorOverflow: number;
+  parentChildMismatch: number;
+  circularSizing: number;
+  destroyedNodes: number;
 };
 
 type Geometry = { source: Layer; expected: Box; actual: Box };
@@ -43,6 +50,8 @@ export function auditLayout(viewports: Map<Layer, Mapping>[], warnings: Set<stri
     sourceTextSegments: 0, duplicateOwners: 0, overlaps: 0, overflow: 0,
     unexpectedClipping: 0, outOfOrder: 0, absolute: 0, measuredBlocks: 0,
     invalidSizing: 0, missingLayouts: 0, incomplete: false,
+    textOverlappingImage: 0, textOverlappingText: 0, ancestorOverflow: 0,
+    parentChildMismatch: 0, circularSizing: 0, destroyedNodes: 0,
   };
   for (const mappings of viewports) {
     const root = mappings.keys().next().value;
@@ -91,12 +100,37 @@ function auditViewport(root: Layer, mappings: Map<Layer, Mapping>, warnings: Set
     if (smart && source.documentFlow && source.children.length > 1 && !hasLayout(node))
       result.measuredBlocks++;
     if (!absolute && ancestors.length) {
-      const parentNode = mappings.get(ancestors[ancestors.length - 1].source)?.node;
+      const parentEntry = ancestors[ancestors.length - 1];
+      const parentNode = mappings.get(parentEntry.source)?.node;
       if (parentNode && hasLayout(parentNode) &&
           (node.layoutSizingHorizontal === "FILL" && parentNode.layoutSizingHorizontal === "HUG" ||
            node.layoutSizingVertical === "FILL" && parentNode.layoutSizingVertical === "HUG") ) {
         result.invalidSizing++;
         warnings.add(label(source) + " · Fill child under a Hug parent on the same axis");
+      }
+      // An Auto Layout sizing mode on a child whose parent has no layout at all
+      // cannot be honoured: it is a mode the reconstruction invented.
+      if (parentNode && !hasLayout(parentNode) &&
+          [node.layoutSizingHorizontal, node.layoutSizingVertical].some(
+            (mode) => mode === "FILL" || mode === "HUG",
+          )) {
+        result.parentChildMismatch++;
+        warnings.add(
+          label(source) + " · Auto Layout sizing on a child whose parent has no layout",
+        );
+      }
+      // Geometry that left its ancestor although the source stayed inside.
+      // Text has its own counter (`overflow`), so it is excluded here.
+      if (
+        !overlay &&
+        source.kind !== "text" &&
+        outside(actual, parentEntry.actual) &&
+        !outside(expected, parentEntry.expected)
+      ) {
+        result.ancestorOverflow++;
+        warnings.add(
+          label(source) + " · Outside its ancestor bounds in Figma only",
+        );
       }
     }
 
@@ -151,6 +185,27 @@ function auditViewport(root: Layer, mappings: Map<Layer, Mapping>, warnings: Set
       }
     }
 
+    // Check for circular Hug/Fill dependencies
+    if (hasLayout(node) && ancestors.length) {
+      const parentNode = mappings.get(ancestors[ancestors.length - 1].source)?.node;
+      if (parentNode && hasLayout(parentNode)) {
+        const childHug = node.layoutSizingHorizontal === "HUG" || node.layoutSizingVertical === "HUG";
+        const parentHug = parentNode.layoutSizingHorizontal === "HUG" || parentNode.layoutSizingVertical === "HUG";
+        const childFill = node.layoutSizingHorizontal === "FILL" || node.layoutSizingVertical === "FILL";
+        const parentFill = parentNode.layoutSizingHorizontal === "FILL" || parentNode.layoutSizingVertical === "FILL";
+        if (childHug && parentFill && parentNode.layoutSizingHorizontal === node.layoutSizingHorizontal) {
+          result.circularSizing++;
+          warnings.add(label(source) + " · Circular HUG/FILL dependency with parent");
+        }
+      }
+    }
+
+    // Check for destroyed nodes
+    if (node.removed) {
+      result.destroyedNodes++;
+      warnings.add(label(source) + " · Node was destroyed during import");
+    }
+
     ancestors.push(entry);
     for (const child of source.children) visit(child, expected, overlay);
     ancestors.pop();
@@ -174,7 +229,18 @@ function auditViewport(root: Layer, mappings: Map<Layer, Mapping>, warnings: Set
       if (a.source.kind !== "text" && b.source.kind !== "text" ||
           !overlaps(a.actual, b.actual) || overlaps(a.expected, b.expected)) continue;
       result.overlaps++;
-      warnings.add(label(a.source) + " · Unexpected overlap with " + label(b.source));
+      if (a.source.kind === "text" && b.source.kind === "image") {
+        result.textOverlappingImage++;
+        warnings.add(label(a.source) + " · Text overlaps image: " + label(b.source));
+      } else if (a.source.kind === "image" && b.source.kind === "text") {
+        result.textOverlappingImage++;
+        warnings.add(label(b.source) + " · Text overlaps image: " + label(a.source));
+      } else if (a.source.kind === "text" && b.source.kind === "text") {
+        result.textOverlappingText++;
+        warnings.add(label(a.source) + " · Text overlaps text: " + label(b.source));
+      } else {
+        warnings.add(label(a.source) + " · Unexpected overlap with " + label(b.source));
+      }
     }
   }
 }
