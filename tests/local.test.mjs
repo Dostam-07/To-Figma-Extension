@@ -47,15 +47,25 @@ async function verify(raw, variant) {
   assert.ok(
     nodes.filter((n) => n.text).every((n) => n.text.family === "Inter"),
   );
-  assert.equal(data.assets.length, 7);
+  assert.equal(data.assets.length, 6);
   assert.ok(nodes.find((n) => n.name === "Media 2 artwork").background);
+  // The local SVG image is captured as vector markup, not as a raster asset.
+  const vector = nodes.find((n) => n.name === "Local SVG");
+  assert.equal(vector?.kind, "svg");
+  assert.match(vector.svg, /<svg/);
+  assert.ok(vector.svg.includes('viewBox="0 0 80 80"'));
   const bodyWithoutSourceUrl = JSON.stringify({
     ...data,
     meta: { ...data.meta, sourceUrl: undefined },
   });
+  // A vector asset carries the W3C namespace, which is not a source address.
+  const withoutNamespaces = bodyWithoutSourceUrl.replace(
+    /http:\\?\/\\?\/www\.w3\.org\\?\/[^"\\]*/gi,
+    "",
+  );
   assert.ok(
     !/(?:https?:|file:|blob:|data:image|LOCAL_PRIVATE_VALUE|LOCAL_HIDDEN_TEXT)/i.test(
-      bodyWithoutSourceUrl,
+      withoutNamespaces,
     ),
   );
   if (data.meta?.sourceUrl) {
@@ -65,10 +75,14 @@ async function verify(raw, variant) {
   await p.send({ type: "import", raw, mode: "smart" });
   const m = p.messages.at(-1);
   assert.ok(m.done, m.status);
-  assert.equal(p.images.length, 7);
+  assert.equal(p.images.length, 6);
   assert.equal(
     p.nodes.filter((n) => n.fills?.some((f) => f.type === "IMAGE")).length,
-    7,
+    6,
+  );
+  assert.ok(
+    p.nodes.some((n) => n.name === "Local SVG" && /<svg/.test(n.svg ?? "")),
+    "the SVG image reaches Figma through createNodeFromSvg",
   );
   assert.equal(
     p.nodes.filter((n) => n.type === "TEXT").length,

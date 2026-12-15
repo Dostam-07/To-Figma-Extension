@@ -468,3 +468,54 @@ test("the audit counts a fill-in-hug cycle once and accepts a hug-in-fill child"
   assert.equal(healthy.circularSizing, 0);
   assert.equal(healthy.invalidSizing, 0);
 });
+
+test("a flow row whose items carry margins becomes a native stack", async () => {
+  const { prepareDocumentFlow, inferStack } = await module("shared/layout.ts");
+  // Footer list from iana.org: inline items with 5px side margins, 5px lead.
+  const item = (name, x, w) => ({
+    kind: "text", name, box: { x, y: 0, w, h: 17 },
+    margin: [0, 5, 0, 5],
+    padding: [0, 0, 0, 0], opacity: 1, paint: { r: 0, g: 0, b: 0, a: 1 },
+    radii: [0, 0, 0, 0], stroke: { width: 0, color: { r: 0, g: 0, b: 0, a: 0 } },
+    shadows: [], clip: false, floating: false, grow: false, flow: "free",
+    text: { value: name, line: 17, size: 14 }, children: [],
+  });
+  const ul = {
+    kind: "frame", name: "ul", box: { x: 0, y: 5, w: 385.921875, h: 17 },
+    margin: [16, 0, 16, 0], padding: [0, 0, 0, 0], flow: "infer",
+    opacity: 1, paint: { r: 0, g: 0, b: 0, a: 0 },
+    radii: [0, 0, 0, 0], stroke: { width: 0, color: { r: 0, g: 0, b: 0, a: 0 } },
+    shadows: [], clip: false, floating: false, grow: false, children: [],
+  };
+  const list = { ...ul, children: [item("Number Registries", 5, 105.34375), item("RIR Allocation Data", 120.34375, 107.515625), item("Abuse Information", 237.859375, 105.984375)] };
+  assert.equal(inferStack(list), null, "margins alone do not solve");
+  const prepared = prepareDocumentFlow(list);
+  assert.equal(inferStack(prepared)?.axis, "row", "the margined list becomes a native row");
+  const wrapper = prepared.children[0];
+  assert.match(wrapper.name, /Margin$/);
+  assert.equal(wrapper.padding.join(","), "0,5,0,5");
+  assert.equal(wrapper.box.x, 0);
+  assert.equal(wrapper.box.w, 115.34375);
+});
+
+test("a container that cannot stack does not gain margin wrappers", async () => {
+  const { prepareDocumentFlow } = await module("shared/layout.ts");
+  const box = (x, y, w, h) => ({ x, y, w, h });
+  const child = (name, b) => ({
+    kind: "text", name, box: b, margin: [0, 7, 0, 3],
+    padding: [0, 0, 0, 0], opacity: 1, paint: { r: 0, g: 0, b: 0, a: 1 },
+    radii: [0, 0, 0, 0], stroke: { width: 0, color: { r: 0, g: 0, b: 0, a: 0 } },
+    shadows: [], clip: false, floating: false, grow: false, flow: "free",
+    text: { value: name, line: 17, size: 14 }, children: [],
+  });
+  const root = {
+    kind: "frame", name: "div", box: box(0, 0, 400, 300), padding: [0, 0, 0, 0], flow: "infer",
+    opacity: 1, paint: { r: 0, g: 0, b: 0, a: 0 },
+    radii: [0, 0, 0, 0], stroke: { width: 0, color: { r: 0, g: 0, b: 0, a: 0 } },
+    shadows: [], clip: false, floating: false, grow: false,
+    children: [child("one", box(3, 0, 100, 17)), child("two", box(200, 140, 100, 17))],
+  };
+  const prepared = prepareDocumentFlow(root);
+  assert.equal(prepared.children.length, 2);
+  assert.equal(prepared.children[0].kind, "text");
+});

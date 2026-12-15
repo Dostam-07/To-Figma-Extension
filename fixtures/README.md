@@ -1,9 +1,15 @@
 # Test fixtures
 
-Everything here is isolated regression input. It is never shipped in a distribution
-archive (`scripts/verify-release.mjs` rejects `fixtures/`, and the packaging script
-reads explicit file lists only), and it is never used as product evidence: the
-README screenshots come from the real extension on live pages.
+Everything here is isolated regression input. It is never shipped in a product
+installation archive (`scripts/verify-release.mjs` rejects `fixtures/`, and the
+product packaging script reads explicit file lists only), and it is never used as
+product evidence: the README screenshots come from the real extension on live pages.
+
+It is included in the developer source archive, `npm run package:source`
+(`dist/To-Figma-Source.zip`), because the downloaded source cannot run `npm test`
+without it. That archive is built from the committed git tree, records its commit
+in `SOURCE-REVISION`, and refuses to run on a dirty working tree unless
+`--allow-dirty` is passed.
 
 | File | What it is | Direct reader |
 | --- | --- | --- |

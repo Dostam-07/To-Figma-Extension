@@ -210,6 +210,9 @@ export function appearance(
   }
   const parsedZ = Number.parseInt(s.zIndex, 10);
   const gradient = parseGradient(s.backgroundImage);
+  // Box margins are what separate block siblings and shift flex items inside
+  // their line; without them a measured stack cannot tell a margin from a gap.
+  const margins = [s.marginTop, s.marginRight, s.marginBottom, s.marginLeft].map(px);
 
   return {
     paint: color(s.backgroundColor),
@@ -225,6 +228,7 @@ export function appearance(
     padding: [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].map(
       (v, i) => px(v) + widths[i],
     ) as Quad,
+    ...(margins.some((v) => v !== 0) ? { margin: margins as Quad } : {}),
     radii: corners.map(px) as Quad,
     shadows: shadows(s.boxShadow, warn),
     clip: [s.overflowX, s.overflowY].some((v) => v !== "visible"),

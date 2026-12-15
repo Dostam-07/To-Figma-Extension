@@ -116,6 +116,7 @@ const base = z.object({
   flow: z.enum(["row", "column", "infer", "free"]),
   documentFlow: z.literal(true).optional(),
   padding: edges,
+  margin: edges.optional(),
   scroll: z
     .object({
       x: number,

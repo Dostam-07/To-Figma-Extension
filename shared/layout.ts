@@ -64,11 +64,54 @@ export function inferGrid(node: Layer): Grid | null {
   return { rows, columns, rowGap, columnGap, cells };
 }
 
-/** Translate measured block margins into native spacing or child wrapper padding. */
+/**
+ * Fold CSS margins into transparent child wrappers. The stack solver and the
+ * document-flow spacer both read spacing from box edges, so a margin between
+ * siblings used to look like an unexplained offset on the first child and a
+ * different gap afterwards, and the container stayed measured. With the margin
+ * held as wrapper padding, the boxes the solver sees are the boxes CSS laid out.
+ */
+function marginWrapped(node: Layer): Layer {
+  if (node.gridAutoFlow || node.scroll) return node;
+  if (!node.children.some((child) => !child.floating &&
+    child.margin?.some((v) => Math.abs(v) >= 0.05)))
+    return node;
+  const children = node.children.map((child) => {
+    const margin = child.margin;
+    if (child.floating || !margin || !margin.some((v) => Math.abs(v) >= 0.05))
+      return child;
+    const [top, right, bottom, left] = margin.map((v) => Math.max(0, v));
+    return spacingFrame(
+      child.name + " \u00b7 Margin",
+      {
+        x: child.box.x - left,
+        y: child.box.y - top,
+        w: child.box.w + left + right,
+        h: child.box.h + top + bottom,
+      },
+      [{ ...child, box: { ...child.box, x: left, y: top } }],
+      [top, right, bottom, left],
+    );
+  });
+  return { ...node, children };
+}
+
+/**
+ * Translate measured block margins into native spacing or child wrapper padding.
+ * Margin wrappers are kept only when they are what turns a measured container
+ * into an Auto Layout one, so an unchanged tree gains no wrapper layers and no
+ * inert sizing modes.
+ */
 export function prepareDocumentFlow(node: Layer): Layer {
   if (node.kind !== "frame") return node;
   const children = node.children.map(prepareDocumentFlow);
-  return documentFlow({ ...node, children }, true);
+  const base = { ...node, children };
+  const planned = documentFlow(base, true);
+  if (inferStack(planned)) return planned;
+  const wrapped = marginWrapped(base);
+  if (wrapped === base) return planned;
+  const attempt = documentFlow(wrapped, true);
+  return inferStack(attempt) ? attempt : planned;
 }
 
 const transparent = { r: 0, g: 0, b: 0, a: 0 };

@@ -229,11 +229,21 @@ function serializeSvg(
       }
     }
   }
+  return finishSvg(clone, w, h, s, warn, el.viewBox?.baseVal);
+}
+
+function finishSvg(
+  clone: SVGSVGElement,
+  w: number,
+  h: number,
+  s: CSSStyleDeclaration,
+  warn: (m: string) => void,
+  vb?: { x: number; y: number; width: number; height: number },
+): string | null {
   clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
   clone.setAttribute("width", String(Math.max(1, Math.round(w * 100) / 100)));
   clone.setAttribute("height", String(Math.max(1, Math.round(h * 100) / 100)));
   if (!clone.getAttribute("viewBox")) {
-    const vb = el.viewBox?.baseVal;
     clone.setAttribute(
       "viewBox",
       vb && vb.width > 0 && vb.height > 0
@@ -256,6 +266,83 @@ function serializeSvg(
     warn("SVG serialization failed; kept placeholder frame");
     return null;
   }
+}
+
+/**
+ * An <img> pointing at an SVG can be imported as editable vectors instead of a
+ * raster fill when the markup can be read: data URIs decode locally, and
+ * same-origin or CORS-enabled files are fetched. Anything else keeps the pixel
+ * fallback and says so.
+ */
+async function svgImageText(
+  src: string,
+  w: number,
+  h: number,
+  s: CSSStyleDeclaration,
+  warn: (m: string) => void,
+): Promise<string | null> {
+  let text: string | null = null;
+  try {
+    if (/^data:image\/svg\+xml/i.test(src)) {
+      const comma = src.indexOf(",");
+      if (comma > 0) {
+        const header = src.slice(0, comma);
+        const body = src.slice(comma + 1);
+        text = /;base64/i.test(header) ? atob(body) : decodeURIComponent(body);
+      }
+    } else {
+      const response = await fetch(src, { credentials: "include" });
+      if (response.ok) text = await response.text();
+    }
+  } catch {
+    text = null;
+  }
+  if (!text || !/<svg[\s>]/i.test(text)) return null;
+  let root: Element | null = null;
+  try {
+    const doc = new DOMParser().parseFromString(text, "image/svg+xml");
+    if (doc.querySelector("parsererror")) return null;
+    root = doc.documentElement;
+  } catch {
+    return null;
+  }
+  if (!root || root.localName !== "svg") return null;
+  if (root.querySelector("foreignObject")) {
+    warn("SVG foreignObject omitted; kept pixels");
+    return null;
+  }
+  if (root.querySelectorAll("*").length > 250) {
+    warn("Complex SVG (> 250 shapes) kept as pixels");
+    return null;
+  }
+  for (const bad of Array.from(root.querySelectorAll("script"))) bad.remove();
+  const current = s.color || "rgb(0, 0, 0)";
+  for (const node of [root, ...Array.from(root.querySelectorAll("*"))]) {
+    for (const attr of Array.from(node.attributes)) {
+      const name = attr.name.toLowerCase();
+      const val = attr.value.trim();
+      if (name.startsWith("on") || /^javascript:/i.test(val)) {
+        node.removeAttribute(attr.name);
+        continue;
+      }
+      if (
+        (name === "href" || name === "xlink:href") &&
+        val &&
+        !val.startsWith("#") &&
+        !/^data:image\/(?:png|jpeg|webp|gif|svg\+xml)/i.test(val)
+      ) {
+        warn("SVG external reference omitted; kept pixels");
+        return null;
+      }
+      if (
+        (name === "fill" || name === "stroke" || name === "stop-color") &&
+        val.toLowerCase() === "currentcolor"
+      ) {
+        node.setAttribute(attr.name, current);
+      }
+    }
+  }
+  return finishSvg(root as SVGSVGElement, w, h, s, warn);
 }
 
 const excluded =
@@ -962,6 +1049,18 @@ export async function captureSelection(
     if (el instanceof HTMLImageElement || el.localName === "img") {
       const imgEl = el as HTMLImageElement;
       if (isSvg(imgEl.currentSrc)) {
+        const vector = await svgImageText(imgEl.currentSrc, b.width, b.height, s, warn);
+        if (vector) {
+          return [
+            {
+              ...base,
+              kind: "svg",
+              flow: "free",
+              svg: vector,
+              children: [],
+            },
+          ];
+        }
         warn("SVG image embedded as pixels in a native fill");
       }
       if (
@@ -1266,6 +1365,9 @@ export async function captureSelection(
         ...blank(),
         kind: "text",
         name: ownedText.text.value.slice(0, 50),
+        // The element's box becomes this text layer, so its margin has to
+        // travel with it or the parent sees an unexplained offset.
+        ...(node.margin ? { margin: node.margin } : {}),
         ...ownedText,
       });
     }
