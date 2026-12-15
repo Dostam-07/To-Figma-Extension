@@ -2,6 +2,25 @@
 
 All notable changes to To Figma are documented here.
 
+## [0.3.8] — unreleased candidate
+
+0.3.7 was published before two follow-up changes landed, so its plugin archive carries the older
+bundle. Rather than replace the bytes of a published version, this candidate ships them under a new
+patch number.
+
+- `repairReflow` skips children that never received a native node instead of dereferencing them, and
+  its row-fit guard counts only measured children. A partial reconstruction can no longer abort the
+  repair pass.
+- New regression test: a reflowed paragraph grows its Hug parent, keeps its FILL/HUG sizing, and
+  introduces neither an overlap nor an ancestor escape.
+- README tightened: shorter hero, one honest evidence paragraph, a milestone checklist instead of a
+  summary table, and the fidelity measurement described as an explanation rather than an excuse.
+- ROADMAP separates inferred Auto Layout (built, desktop acceptance pending) from semantic
+  document-flow Auto Layout (planned), and Grid pixel tracks from intrinsic/fractional tracks.
+
+Verification: 57 automated tests, cross-platform byte-identical archives, Figma bundle gate 2/2.
+No Figma Desktop session was run for this candidate.
+
 ## [0.3.7] — unreleased candidate
 
 - Compose text runs with the line height the browser computed for that run instead of inheriting

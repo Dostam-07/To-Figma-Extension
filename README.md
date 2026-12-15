@@ -1,15 +1,15 @@
 # To Figma
 
 <p align="center">
-  <img src="docs/media/logo.svg" alt="To Figma: a browser window with a stack of editable layers" width="112" height="112">
+  <img src="docs/media/logo.svg" alt="To Figma: a browser window with a stack of editable layers" width="104" height="104">
 </p>
 
 <h3 align="center">From the web to editable design.</h3>
 
 <p align="center">
-  An open-source, local-first website-to-Figma converter. Capture rendered websites and
-  localhost applications as native editable Figma layers, with responsive viewports, Smart
-  Auto Layout and optional design system extraction.
+  Open-source, local-first website-to-Figma converter. Capture a rendered page or a localhost app
+  and get native Figma layers: editable text, Smart Auto Layout, responsive viewports and optional
+  design system extraction.
 </p>
 
 <p align="center">
@@ -20,36 +20,36 @@
   <img alt="Requires Figma Desktop" src="https://img.shields.io/badge/figma-desktop%20plugin-F24E1E">
 </p>
 
-<p align="center">
-  <a href="#installation">Install</a> ·
-  <a href="#how-it-works">How it works</a> ·
-  <a href="#responsive-capture">Responsive capture</a> ·
-  <a href="#editable-figma-output">Figma output</a> ·
-  <a href="#roadmap">Roadmap</a> ·
-  <a href="#known-limitations">Limitations</a> ·
-  <a href="INSTALL.md">Full install guide</a>
-</p>
+**Get it:** [download a release](https://github.com/Dostam-07/To-Figma-Extension/releases/latest) ·
+[build from source](#build-from-source) · [full install guide](INSTALL.md)
 
-The capture and conversion workflow needs no To Figma account, subscription, commercial import
-credit or cloud conversion service. The browser extension reads the page it is pointed at, the
-local plugin builds Figma nodes, and the result travels between them through your clipboard or a
-local file. Figma itself is still Figma: the plugin runs inside Figma Desktop and your file syncs
-according to your own Figma plan and network.
+<a href="#see-it">See it</a> ·
+<a href="#capture">Capture</a> ·
+<a href="#responsive-capture">Responsive</a> ·
+<a href="#editable-figma-output">Figma output</a> ·
+<a href="#design-system-extraction">Design systems</a> ·
+<a href="#installation">Install</a> ·
+<a href="#roadmap">Roadmap</a> ·
+<a href="#known-limitations">Limitations</a>
 
-**Current version: 0.3.7** — extension and plugin are versioned together.
+No To Figma account, subscription, import credit or cloud conversion service is involved. The
+extension reads the tab you point it at, the plugin builds the nodes locally, and the capture moves
+between them through your clipboard or a file. Figma itself is still Figma: the plugin runs in Figma
+Desktop and your file syncs under your own plan and network.
+
+**Current version: 0.3.8** — extension and plugin are versioned together.
 
 ## See it
 
 <p align="center">
-  <img src="docs/media/picker-element-selection.webp" alt="The To Figma picker over the live IANA Example Domains page, with the h1 heading selected and its measured size shown" width="820">
+  <img src="docs/media/picker-element-selection.webp" alt="The To Figma picker over the live IANA Example Domains page with the h1 heading selected and its measured size shown" width="820">
 </p>
 
 <p align="center"><sub>The picker on a live public page: element selected, measured size, capture scope and viewport panel.</sub></p>
 
-The comparison below alternates a live browser capture of the [IANA Example Domains page](https://www.iana.org/help/example-domains)
-at 390 px with the frame the plugin built for it and Figma exported at 1×. This pair comes from the
-native trial recorded in [the progress log](docs/progress.md): text stayed editable and the layout
-stayed native.
+The pair below alternates a live browser capture of the [IANA Example Domains page](https://www.iana.org/help/example-domains)
+at 390 px with the frame the plugin built and Figma exported at 1×, recorded during the native trial
+logged in [the progress record](docs/progress.md). Text stayed editable and the layout stayed native.
 
 <p align="center">
   <img src="docs/media/iana-mobile-comparison.gif" alt="Alternating screenshots of the IANA page as captured in the browser and as the imported frame after Figma exported it" width="390">
@@ -62,78 +62,70 @@ stayed native.
 | <img src="docs/media/picker-responsive-viewports.webp" alt="Viewport panel with Desktop / Web, Tablet portrait and Mobile selected and the Capture 3 Viewports button ready" width="520"> | <img src="docs/media/picker-copy-confirmation.webp" alt="The picker reporting that the capture was copied, with the selected heading highlighted on the page" width="520"> |
 | <sub>Three viewports selected in one job. Sizes stay editable.</sub> | <sub>A completed capture, ready to paste into the plugin.</sub> |
 
-Screenshots come from the shipping extension on a live site via
-[`scripts/media.mjs`](scripts/media.mjs); nothing in them is mocked.
+Screenshots are regenerated from the shipping extension on a live page by
+[`scripts/media.mjs`](scripts/media.mjs). Figma-side measurements — the layer tree, Auto Layout
+properties, per-import diagnostics — are produced by the plugin's own import report; screenshots of
+those panels are added after the next desktop trial rather than mocked today.
 
-## Features
+## Capture
 
-Status labels are the project's own and are kept honest: **Verified** means an automated or recorded
-check passes, **Implemented** means it ships but its acceptance pass is still open, and **Partial**
-names a real boundary. The full matrix is in [known limitations](KNOWN_LIMITATIONS.md).
+- **Element, multi-selection, full page or visible region** — pick a subtree, the whole document, or
+  exactly what the current viewport shows.
+- **Real rendered DOM and CSS** — computed styles, box geometry, colour, opacity and readable assets
+  come from the live document.
+- **Hover inspection** — parent and child arrows, breadcrumbs, role, padding, margin and gap
+  readouts while you choose.
+- **Shadow DOM and same-origin frames** are traversed; closed roots and cross-origin documents are
+  reported, never bypassed.
+- **Authenticated and private pages** work through the tab grant you give by clicking the toolbar
+  icon. Pages that block injection, live in cross-origin frames, or render through WebGL have the
+  limits listed in [known limitations](KNOWN_LIMITATIONS.md).
 
-### Capture
+## Responsive capture
 
-- **Full page, element and visible-region capture** — pick a subtree, the whole document, or what
-  the viewport actually shows. *Verified* for element and full page.
-- **Multi-select and hover inspection** — parent and child arrows, breadcrumbs, role, padding,
-  margin and gap readouts. *Implemented.*
-- **Real rendered DOM and CSS** — computed styles, box geometry, colour, opacity and readable
-  assets come from the live document, not from markup guesses. *Verified.*
-- **Authenticated and private pages** — through the active-tab permission you grant by clicking the
-  toolbar icon on that tab. *Implemented.*
-- **Localhost applications** — the same active-tab path works on `localhost`, staging hosts and
-  private apps. It is not a guarantee for every site: pages that block injection, live inside
-  cross-origin frames, or render through WebGL behave differently, and those boundaries are listed
-  in [known limitations](KNOWN_LIMITATIONS.md). *Implemented, with the limits documented.*
-- **Shadow DOM and same-origin frames** — open shadow roots and readable iframes are traversed;
-  closed roots and cross-origin documents are reported, never bypassed. *Verified.*
+Select the presets you need and the extension runs them as one job:
 
-### Responsive capture
+- **Current viewport, Desktop / Web, Tablet, Mobile and custom sizes**, up to twelve viewports.
+- Each viewport is a real render: the window is resized, the page settles, then it is captured.
+- **Review before import**: completed viewports are listed with their sizes; retry only the ones
+  that failed, recapture the set, or discard it. A bundle is never auto-copied while a viewport is
+  missing.
+- **State is restored afterwards** — window bounds, state, zoom and every scroll position, in
+  `finally`, including after a cancel or a worker restart.
+- **Unreachable sizes are named**, never substituted. On a small display the documented fallback is
+  the browser's Device Toolbar with a **Current viewport** capture.
 
-- **Current viewport, Desktop / Web, Tablet, Mobile and custom sizes** — up to twelve viewports in a
-  single job. *Implemented.*
-- **Genuine re-rendering per viewport** — the extension resizes the real browser window, waits for
-  the page to settle, captures, then restores window bounds, state, zoom and scroll in `finally`.
-- **Review before import** — completed viewports are listed with their sizes; you can retry only the
-  ones that failed, recapture the set, or discard it. A bundle is never auto-copied while a viewport
-  is still missing.
-- **Honest failure reporting** — a viewport that cannot be reached is named with the reason instead
-  of being silently substituted. On a small display, the documented fallback is the browser's own
-  Device Toolbar plus **Current viewport**.
+## Editable Figma output
 
-### Editable Figma output
+The plugin does not paste pictures of a website. It builds Figma nodes:
 
-- **Editable text** — compatible inline formatting becomes one text layer with native style and
-  hyperlink ranges. *Implemented.*
-- **Native frames and Auto Layout** — row and column Smart Auto Layout with measured gaps and
-  Hug / Fill / Fixed sizing where the geometry supports it. *Implemented.*
-- **Images, SVG and canvas** — image fills for readable assets, sanitised inline SVG through
-  `createNodeFromSvg`, and readable `<canvas>` rasterised to a fill. *Verified.*
-- **Borders, radii, shadows** — inside strokes, per-corner radii and native effects where CSS and
-  Figma agree. *Verified.*
-- **Grid and wrapping** — disjoint cell placements map to native Grid with pixel tracks and spans;
-  compatible flex wrapping uses native Wrap. *Partial.*
+- Frames, rectangles, text, images and vectors as native layer types.
+- **Text that reflows when you edit it**, with styled ranges and links preserved where the browser's
+  own ranges allow.
+- **Auto Layout for normal document flow**, sized Hug / Fill / Fixed from measured geometry, so a
+  button that grows because of its label still behaves that way in Figma.
+- Independent fills, strokes, radii and effects rather than a flattened group.
+- A **report** with node counts, font substitutions, omitted assets, clipping, the largest geometry
+  deltas and any structural defect the audit found, so a mismatch is visible instead of silent.
 
-### Design system extraction
+Visual fidelity is measured, not asserted. The page-level pixel diff on the recorded trials is still
+above the 2% gate; attribution puts the residue beside glyph edges rather than in layout. That
+measurement explains the gap, it does not prove the remaining differences are harmless — read
+[known limitations](KNOWN_LIMITATIONS.md) for the current numbers and method.
+
+## Design system extraction
 
 Opt-in and off by default:
 
-- **Colour and text styles** built from the values the page actually uses. *Implemented.*
-- **Variables** inside a named collection, bound to fills and spacing. *Implemented.*
-- **Component detection** from repeated structures, plus a **Design System Only** mode that imports
-  tokens without page layers. *Implemented, verification pending.*
+- **Paint and text styles** built from the values the page actually uses.
+- **Variables** in a `To Figma · Tokens` collection, bound where they apply.
+- **Component detection** for structures that repeat clearly enough to be judged equivalent, plus a
+  **Design System Only** mode that imports tokens without page layers.
 - Tokens keep their source CSS names where the CSS exposes them, so explicit and inferred values
   stay distinguishable.
 
-### Local-first workflow
-
-- **Clipboard transfer** by default, over a checksummed capture envelope.
-- **Saved capture bundles** for anything above the configurable clipboard budget (24 MiB by
-  default): the picker writes a file and the plugin's **Open bundle file** reads it.
-- **Optional loopback bridge** (`127.0.0.1` plus a session token) for URL-driven capture. A
-  convenience, never a requirement.
-- **No server, no account, no import credits.** The limits are yours: memory, clipboard capacity
-  and Figma's own constraints.
+Token provenance, aliases, cross-page reuse and component variants still have open acceptance work;
+the [roadmap](ROADMAP.md) tracks each one.
 
 ## How it works
 
@@ -141,65 +133,16 @@ Opt-in and off by default:
 Website  →  Capture  →  Clipboard or bundle  →  Figma plugin  →  Editable layers
 ```
 
-1. **Point the extension at a page.** Click the toolbar icon on the tab you want. The picker reads
-   that tab through the `activeTab` grant you just gave it, so no site is pre-authorised.
-2. **Choose what to capture.** An element, a multi-selection, the full page, or just the visible
-   region — plus one or more viewports.
-3. **Capture.** The extension renders each viewport, serialises the document, and measures fonts,
-   boxes, paint and assets into a capture envelope.
-4. **Hand it over.** Small captures go to the clipboard; large ones are saved as a bundle file.
-5. **Import in Figma.** The plugin rebuilds the page as native nodes — frames, text, Auto Layout,
-   fills — inside a transaction you can cancel or roll back.
+1. Click the toolbar icon on the tab you want. The picker reads that tab through the `activeTab`
+   grant you just gave it, so no site is pre-authorised.
+2. Choose an element, a multi-selection, the full page or the visible region, and your viewports.
+3. The extension renders each viewport, serialises the document, and measures fonts, boxes, paint and
+   assets.
+4. Small captures go to the clipboard; large ones are saved as a bundle file the plugin opens.
+5. The plugin rebuilds the page as native nodes inside a transaction you can cancel or roll back.
 
-The optional bridge changes only step 4: instead of a paste, the plugin asks the local bridge for a
-queued capture from your authorised tab.
-
-## Responsive capture
-
-Sites are usually judged at more than one width. Select the presets you need and the extension runs
-them as one job:
-
-- Each viewport is a real render: window resized, page settled, then captured.
-- Partial results survive a failure or a cancel; **Retry failed** resumes only those viewports.
-- The same bundle is reviewed in the plugin, where you can import selected viewports only.
-- Window bounds, zoom and every scroll position are restored afterwards, including when the job is
-  cancelled or the worker restarts.
-
-Some sizes cannot be reached on some displays — a 1440 × 900 window on a 1280 × 720 screen, for
-example. The picker says so per viewport. The documented workaround is the browser's Device Toolbar
-with **Current viewport** capture; a same-origin live frame is available behind an explicit opt-in
-because it reloads the page.
-
-## Editable Figma output
-
-The plugin does not paste pictures of a website. It builds Figma nodes:
-
-- Frames, rectangles, text, images and vectors as native layer types.
-- Text that reflows when you edit it, with styled ranges and links preserved where the browser's own
-  ranges allow.
-- Auto Layout for normal document flow, sized Hug / Fill / Fixed from measured geometry, so a button
-  that grows because of its label still behaves that way in Figma.
-- Independent fills, strokes, radii and effects rather than a flattened group.
-- A diagnostic report: node counts, font substitutions, omitted assets, clipping and the largest
-  geometry deltas, so a mismatch is visible instead of silent.
-
-Visual fidelity is measured, not asserted. The page-level pixel diff on the recorded trials still
-exceeds the 2% gate, and attribution shows the residue sitting beside glyph edges rather than in
-layout. Numbers and method are in [known limitations](KNOWN_LIMITATIONS.md).
-
-## Design system extraction
-
-Enable it before importing and the plugin also creates:
-
-- **Paint styles** for the colours the page uses.
-- **Text styles** for its typography.
-- **Variables** in a `To Figma · Tokens` collection, bound where they apply.
-- **Components** for structures that repeat clearly enough to be judged equivalent.
-
-**Design System Only** skips the page layers and imports the tokens alone, which is useful for
-adopting a site's palette and type scale into an existing file. Token provenance, aliases,
-cross-page reuse and component variants still have open acceptance work — see the
-[roadmap](ROADMAP.md).
+The optional bridge changes step 4 only: the plugin asks a local service for a queued capture from
+your authorised tab.
 
 ## Installation
 
@@ -256,14 +199,13 @@ archives.
 2. Pick an element, or press **Full page**, and choose your viewports.
 3. Click **Copy to Figma**, or **Save bundle** for large captures.
 4. In Figma Desktop, run the plugin, paste into **Clipboard**, and import.
-5. Read the report at the bottom of the plugin: fonts, assets and geometry warnings.
+5. Read the report: fonts, assets, geometry warnings and any structural defect.
 
 ## Localhost and private applications
 
-The extension is not limited to public sites. Because it works from the active tab, anything your
-browser can already render can be captured: `localhost`, a staging URL, an authenticated dashboard,
-a design review build. It asks for no host patterns and no permanent site access; the grant is the
-click you make on that tab.
+The extension is not limited to public sites. Because it works from the active tab, the same path
+covers `localhost`, a staging URL, an authenticated dashboard or a design review build. It asks for
+no host patterns and no permanent site access; the grant is the click you make on that tab.
 
 For repeated URL-driven capture there is an optional loopback bridge. Start it, pair the extension
 once, and the plugin can request a capture for a permitted page instead of you copying and pasting.
@@ -291,34 +233,54 @@ The extension requests four permissions and nothing else. There are no host patt
 
 ## Roadmap
 
-The authoritative, evidence-linked roadmap is [ROADMAP.md](ROADMAP.md). A summary:
+[ROADMAP.md](ROADMAP.md) is the authoritative list, with an acceptance condition per item. Milestones
+in this order: verified work first, then what ships but still needs its acceptance pass.
 
-| Area | Verified | Implemented, verification pending | In progress | Planned |
-| --- | --- | --- | --- | --- |
-| Foundation | Clipboard transfer, packaging parity, CI | Chrome and Edge on real sites, bridge, responsive worker recovery | — | — |
-| Native conversion | Element and full-page capture, image fills, borders, diff attribution | Editable text ownership, Auto Layout wrapping, Grid spans, nested scroll | Text overlap elimination | Semantic flow Auto Layout, full CSS Grid and Flexbox |
-| Design system | Paint and text styles | Variables, component detection, Design System Only | Token provenance | Aliases, variants, cross-page reuse |
-| Workflows | — | Optional bridge | — | Batch import, MHTML import, re-import sync, local API, MCP |
+**Verified and delivered**
 
-Nothing above is a promise of a date. The project moves when the acceptance checks move.
+- [x] Clipboard transfer with a checksummed envelope
+- [x] Reproducible packaging: archives rebuild byte-for-byte across Linux and Windows
+- [x] CI green on both platforms, including the Figma bundle gate and the documentation gate
+- [x] Figma plugin imports the distributed manifest — recorded desktop trial, see [the progress record](docs/progress.md)
+- [x] Element and full-page capture, image fills, borders and radii
+
+**Implemented, acceptance pending**
+
+- [ ] Editable text ownership and per-run line height on a fresh desktop trial
+- [ ] Auto Layout wrapping, Hug / Fill / Fixed behaviour and parent reflow on a real page
+- [ ] Three real viewports captured in one job, restored, and imported
+- [ ] Design system extraction in a real Figma file: styles, variables, components
+- [ ] Optional bridge capture end to end on an authenticated localhost app
+
+**In progress**
+
+- [ ] Text overlap elimination with zero unexplained overlaps on the acceptance page
+- [ ] Token provenance: every token carries its CSS origin or is marked inferred
+
+**Planned**
+
+- [ ] Semantic document-flow Auto Layout beyond the current measured-geometry rules
+- [ ] Full CSS Grid and Flexbox track behaviour
+- [ ] Theme and locale capture, batch import, HTML/MHTML import, high-resolution assets
+- [ ] Interactive state capture, prototype links, non-destructive re-import
+- [ ] Local developer API and optional MCP integration
 
 ## Known limitations
 
-To Figma is under active development and reconstruction is not pixel-perfect. The short version:
+To Figma is under active development and reconstruction is not pixel-perfect.
 
-- **Visual diff is above the 2% gate** on the recorded trials; the residue is dominated by text
-  antialiasing differences between two renderers rather than layout error.
+- **Visual diff is above the 2% gate** on the recorded trials; attribution points at text
+  antialiasing rather than layout, which explains the gap but does not excuse it.
 - **Not every CSS feature maps to a native node.** Radial and conic gradients, masks, filters, 3D
-  transforms, multiple background layers and offset crops are approximated or omitted with a
-  warning.
-- **Text shaping is partial.** Mixed styles and links are preserved, but vertical writing, RTL
+  transforms, multiple background layers and offset crops are approximated or omitted with a warning.
+- **Text shaping is partial.** Mixed styles and links are preserved; vertical writing, RTL
   normalisation and some generated content differ.
 - **Virtualised lists only capture mounted rows.** Nothing is force-loaded.
 - **Viewport presets depend on window bounds.** Unreachable sizes are reported, not faked.
-- **Figma Desktop is required** for the plugin, and desktop WebGL memory is Figma's limit, not ours.
+- **Figma Desktop is required**, and desktop WebGL memory is Figma's limit, not ours.
 
 The full capability matrix, per-feature boundaries and the measurement method are in
-[known limitations](KNOWN_LIMITATIONS.md); historical engineering evidence is under [docs](docs/).
+[known limitations](KNOWN_LIMITATIONS.md); engineering evidence is under [docs](docs/).
 
 ## Development and contributing
 
@@ -327,7 +289,7 @@ Contributions are welcome — bug reports with a real page and viewport are espe
 ```bash
 npm ci
 npm run build      # extension and plugin
-npm test           # typecheck, documentation gate, build, 55 automated tests
+npm test           # typecheck, documentation gate, build, 57 automated tests
 npm run package    # four archives plus SHA256SUMS.txt, verified
 ```
 
@@ -339,8 +301,8 @@ npm run package    # four archives plus SHA256SUMS.txt, verified
 - [SECURITY.md](SECURITY.md) — reporting a vulnerability.
 
 The project follows a **real data only** rule: no demo applications, fabricated captures or mock
-product evidence. Test fixtures live in the regression suite and are never presented as product
-results.
+product evidence. Test fixtures live in the regression suite and never appear in a package or a
+product screenshot.
 
 ## License
 
