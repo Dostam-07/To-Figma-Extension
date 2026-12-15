@@ -112,6 +112,51 @@ export function repairReflow(mappings: Mappings) {
         }
       }
       const items = source.children.filter(child => !child.floating);
+      // Inline text fragments share a visual line, so same-line siblings start at
+      // the same y and the column reflow below would skip the frame entirely. Group
+      // the fragments into lines and push later lines down when a substituted font
+      // wraps an earlier fragment taller than its captured line box.
+      const inlineFragments = node.layoutMode === "NONE" && items.length > 1 &&
+        items.every(child => child.kind === "text") &&
+        items.some((child, i) => i > 0 &&
+          child.box.y < items[i - 1].box.y + items[i - 1].box.h - 0.5 &&
+          child.box.y + child.box.h > items[i - 1].box.y + 0.5);
+      if (inlineFragments) {
+        const lines: Layer[][] = [];
+        for (const child of items) {
+          const line = lines[lines.length - 1];
+          const first = line?.[0];
+          const sameLine = first !== undefined && child.box.x > first.box.x &&
+            child.box.y < first.box.y + first.box.h - 0.5 &&
+            child.box.y + child.box.h > first.box.y + 0.5;
+          if (sameLine) line.push(child);
+          else lines.push([child]);
+        }
+        let shift = 0;
+        for (const line of lines) {
+          let lineGrowth = 0;
+          for (const child of line) {
+            const native = mappings.get(child)?.node;
+            if (!native) continue;
+            const y = child.box.y + shift;
+            if (Math.abs(native.y - y) > 0.01) {
+              native.y = y;
+              repaired.add(source);
+              changed = true;
+            }
+            lineGrowth = Math.max(lineGrowth, Math.max(0, native.height - child.box.h));
+          }
+          shift += lineGrowth;
+        }
+        const height = source.box.h + shift;
+        if (shift > 0.01 && !source.clip && source.heightPolicy !== "fixed" &&
+            source.heightPolicy !== "relative" && Math.abs(node.height - height) > 0.01) {
+          node.resize(node.width, height);
+          repaired.add(source);
+          changed = true;
+        }
+        continue;
+      }
       // Handle document flow vertical reflow AND Auto Layout parent resizing
       if (items.some((child, i) => i > 0 && child.box.y < items[i - 1].box.y + items[i - 1].box.h - 0.1))
         continue;

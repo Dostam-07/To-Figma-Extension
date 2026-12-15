@@ -1,5 +1,12 @@
 # Engineering evidence
 
+## Inline fragment reflow for substituted fonts
+
+- The v0.3.11 desktop report on the homepage capture named the 3 unexpected overlaps: the fragmented inline paragraph ("The global coordination of the DNS Root...", "protocol resources is performed as the Internet As...", "Authority (IANA) functions.", "a[8] Learn more."), and both 22.0 px box errors on the first two fragments.
+- Cause: fragments on one captured line share the same `y`, which tripped the vertical reflow guard in `repairReflow`, so the paragraph was skipped and fragments that wrapped to a second line under Inter overlapped the lines below.
+- Fix: `repairReflow` groups the text-only children of a measured frame into visual lines and shifts later lines down by the tallest growth of the line above, growing the frame unless clipped or fixed. Regression tests in `tests/reflow-inline.test.mjs` (65 automated tests).
+- Desktop re-run (Figma Desktop 126.13.5, 0.3.12 candidate plugin header "To Figma 0.3.12", same homepage bundle): **Imported with visual warnings** (was structural defects), 123 layers, 45 text, 60 Auto Layout, 2 SVG, 0/0 assets, **0 unexpected overlaps** (was 3), 0 overflowing text boxes, 44.00 px max local box error, 45 source segments. The 44 px error is the two wrapped fragments (44 px taller in total) pushing the lines and ancestors below them down; the layout stays intact and no text overlaps.
+
 ## Homepage import on the published v0.3.11 plugin
 
 - Figma Desktop 126.13.5, plugin from the published v0.3.11 archive (header To Figma 0.3.11), Smart Auto Layout.
