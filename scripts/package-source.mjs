@@ -1,16 +1,25 @@
 #!/usr/bin/env node
 /**
- * Builds To-Figma-Source.zip from the committed file list, not from the working
- * directory. Only tracked files enter the archive, and anything generated,
- * private or local is excluded by path, so node_modules, .git, .claude, caches,
- * artifacts and local captures can never leak into a source download.
+ * Builds the developer source archive, To-Figma-Source.zip.
+ *
+ * Every file comes out of the committed git tree at HEAD (git cat-file), never
+ * out of the working directory, so a local edit can never leak into a source
+ * download. The working tree has to be clean for the tracked files unless
+ * --allow-dirty is passed, and the commit id and package version are recorded
+ * inside the archive as SOURCE-REVISION.
+ *
+ * Tests and the deterministic inputs under fixtures/ are part of this archive:
+ * without them the downloaded source cannot run its own suite. They stay out
+ * of every product archive, which verify-release enforces.
  *
  * Run: npm run package:source
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { crc32, deflateRawSync } from "node:zlib";
+
+const allowDirty = process.argv.includes("--allow-dirty");
 
 const EXCLUDED = [
   /^node_modules\//,
@@ -23,7 +32,6 @@ const EXCLUDED = [
   /^artifacts\//,
   /^dist\//,
   /^coverage\//,
-  /^fixtures\//, // regression inputs stay in the repository, not in a download
   /^.*\.local\.json$/,
   /^.*\.log$/,
   /^.*\.zip$/,
@@ -32,7 +40,20 @@ const EXCLUDED = [
   /^Thumbs\.db$/,
 ];
 
-const tracked = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" })
+const git = (args, options = {}) =>
+  execFileSync("git", args, { encoding: "utf8", ...options });
+
+const revision = git(["rev-parse", "HEAD"]).trim();
+const dirty = git(["status", "--porcelain", "--untracked-files=no"]).trim();
+if (dirty && !allowDirty) {
+  console.error(dirty);
+  throw Error(
+    "Working tree has uncommitted changes to tracked files. Commit them first, " +
+      "or pass --allow-dirty to package the committed HEAD contents anyway.",
+  );
+}
+
+const tracked = git(["ls-tree", "-r", "-z", "--name-only", "HEAD"])
   .split("\0")
   .filter(Boolean);
 const files = tracked.filter(
@@ -40,11 +61,27 @@ const files = tracked.filter(
 );
 const skipped = tracked.length - files.length;
 
+const entries = files.map((file) => ({
+  name: file,
+  data: execFileSync("git", ["cat-file", "blob", `${revision}:${file}`], {
+    maxBuffer: 64 * 1024 * 1024,
+  }),
+}));
+const version = JSON.parse(
+  git(["show", `${revision}:package.json`]),
+).version;
+entries.push({
+  name: "SOURCE-REVISION",
+  data: Buffer.from(
+    `commit ${revision}\nversion ${version}\n`,
+    "utf8",
+  ),
+});
+
 const parts = [];
 const headers = [];
 let offset = 0;
-for (const file of files) {
-  const input = await readFile(file);
+for (const { name: file, data: input } of entries) {
   const data = deflateRawSync(input, { level: 9 });
   const name = Buffer.from(file);
   const local = Buffer.alloc(30);
@@ -70,8 +107,8 @@ for (const file of files) {
 const index = Buffer.concat(headers);
 const end = Buffer.alloc(22);
 end.writeUInt32LE(0x06054b50);
-end.writeUInt16LE(files.length, 8);
-end.writeUInt16LE(files.length, 10);
+end.writeUInt16LE(entries.length, 8);
+end.writeUInt16LE(entries.length, 10);
 end.writeUInt32LE(index.length, 12);
 end.writeUInt32LE(offset, 16);
 const zip = Buffer.concat([...parts, index, end]);
@@ -81,18 +118,20 @@ await writeFile("dist/To-Figma-Source.zip", zip);
 const sum = createHash("sha256").update(zip).digest("hex");
 await writeFile("dist/To-Figma-Source.sha256", `${sum}  To-Figma-Source.zip\n`);
 console.log(
-  `To-Figma-Source.zip ${files.length} files (${skipped} excluded), ${zip.length} bytes`,
+  `To-Figma-Source.zip ${entries.length} files (${skipped} excluded), ${zip.length} bytes, commit ${revision.slice(0, 7)}${dirty && allowDirty ? " (dirty tree allowed)" : ""}`,
 );
 
 // A source download must never carry any of these paths.
-const forbidden = files.filter(
-  (file) =>
-    /^node_modules\//.test(file) ||
-    /^\.git\//.test(file) ||
-    /^\.claude\//.test(file) ||
-    /^artifacts\//.test(file) ||
-    /^dist\//.test(file) ||
-    /\.local\.json$/.test(file),
+const forbidden = entries.filter(
+  ({ name }) =>
+    /^node_modules\//.test(name) ||
+    /^\.git\//.test(name) ||
+    /^\.claude\//.test(name) ||
+    /^artifacts\//.test(name) ||
+    /^dist\//.test(name) ||
+    /\.local\.json$/.test(name),
 );
 if (forbidden.length)
-  throw Error(`Source archive contains excluded paths: ${forbidden.join(", ")}`);
+  throw Error(
+    `Source archive contains excluded paths: ${forbidden.map((f) => f.name).join(", ")}`,
+  );

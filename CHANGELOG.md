@@ -2,6 +2,37 @@
 
 All notable changes to To Figma are documented here.
 
+## [0.3.10] - unreleased candidate
+
+Conversion quality work on real captures, measured against the committed
+`artifacts/real-iana-m` capture of iana.org at 1440x900, 768x1024 and 390x844.
+
+- **CSS margins are captured and reconstructed as Auto Layout.** `margin` is now
+  recorded per layer from computed style and carried onto text layers whose element
+  box they belong to. When a container cannot stack from geometry alone, the margin
+  of each child is held as the padding of a transparent "· Margin" wrapper and the
+  container is solved again; wrappers are kept only when they are what makes the
+  container a stack. On the IANA page Auto Layout frames rise from 33 to 46
+  (Desktop), 32 to 45 (Tablet) and 31 to 38 (Mobile); overlaps, text overflow,
+  duplicate text owners and maximum local box error all stay at zero.
+- **SVG images import as editable vectors.** An `<img>` whose source is an SVG data
+  URI, a same-origin file or a CORS-enabled file is read, sanitized with the same
+  rules as inline SVG and imported through `figma.createNodeFromSvg`. When the
+  markup cannot be read the layer keeps the raster fill and reports it. On the IANA
+  capture the logo now arrives as vectors: assets drop from 1 to 0 and the
+  "SVG image embedded as pixels" warning disappears.
+- **Source archive is reproducible.** `npm run package:source` builds from the
+  committed git tree at HEAD (`git cat-file`), records the commit and version in a
+  `SOURCE-REVISION` entry, and refuses a dirty working tree unless `--allow-dirty`
+  is passed. `fixtures/` is included in the source archive so the downloaded source
+  can run `npm test`; it stays out of every product archive.
+
+Typography investigation on the 0.3.9 desktop export (browser capture vs Figma PNG,
+1440x910): 31907 changed pixels, 2.4349 %. `scripts/diff-attribution.mjs` shows no
+shift helps (0,0 is the minimum), 95.99 % of the difference sits beside ink, and the
+0.0975 % on flat colour is almost entirely the bottom rounding row of a 909.59 px
+frame exported at 910 px.
+
 ## [0.3.9] — 2026-12-15
 
 Two integrity-signal defects found by rendering real captures of iana.org through the real plugin
