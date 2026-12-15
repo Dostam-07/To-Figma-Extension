@@ -110,8 +110,8 @@ export function repairReflow(mappings: Mappings) {
           changed = true;
         }
       }
-      if (node.layoutMode !== "NONE" || !source.documentFlow || source.gridAutoFlow) continue;
       const items = source.children.filter(child => !child.floating);
+      // Handle document flow vertical reflow AND Auto Layout parent resizing
       if (items.some((child, i) => i > 0 && child.box.y < items[i - 1].box.y + items[i - 1].box.h - 0.1))
         continue;
       let growth = 0;
@@ -131,6 +131,26 @@ export function repairReflow(mappings: Mappings) {
         node.resize(node.width, height);
         repaired.add(source);
         changed = true;
+      }
+      // Also handle Auto Layout parents that need to grow due to text content
+      if (node.layoutMode !== "NONE" && !source.documentFlow && !source.gridAutoFlow) {
+        // Check if any text child has grown beyond its allocated space
+        let maxChildBottom = 0;
+        for (const child of items) {
+          const native = mappings.get(child)!.node;
+          if (native.type === "TEXT" && native.height > child.box.h + 0.5) {
+            maxChildBottom = Math.max(maxChildBottom, native.y + native.height);
+          } else {
+            maxChildBottom = Math.max(maxChildBottom, child.box.y + child.box.h);
+          }
+        }
+        const requiredHeight = maxChildBottom + source.padding[2]; // bottom padding
+        if (requiredHeight > node.height + 0.5 && !source.clip &&
+            source.heightPolicy !== "fixed" && source.heightPolicy !== "relative") {
+          node.resize(node.width, requiredHeight);
+          repaired.add(source);
+          changed = true;
+        }
       }
     }
     if (!changed) break;

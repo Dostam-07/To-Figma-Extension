@@ -207,7 +207,7 @@ export async function render(
     componentsCreated = 0,
     instancesCreated = 0;
 
-  async function font(t: CapturedTextStyle) {
+  async function font(t: CapturedTextStyle & { line?: number }) {
     if (options.cancel?.()) throw Error("Import cancelled.");
     const weight = style(t.weight);
     const family = /^(ui-sans-serif|system-ui|-apple-system)$/i.test(t.family)
@@ -311,7 +311,7 @@ export async function render(
       const t = d.text;
       const baseFont = await font(t);
       const runs = [];
-      for (const run of t.runs ?? []) runs.push({ run, face: await font(run) });
+      for (const run of t.runs ?? []) runs.push({ run, face: await font({ ...run, line: run.line ?? t.line }) });
       n.fontName = baseFont;
       n.fontSize = Math.max(1, Math.min(2000, t.size));
       n.lineHeight = {
@@ -333,12 +333,13 @@ export async function render(
       if (t.decoration) n.textDecoration = t.decoration;
       for (const { run, face } of runs) {
         const { start, end } = run;
+        const runLine = run.line ?? t.line;
         if (run.href) n.setRangeHyperlink(start, end, { type: "URL", value: run.href });
         if (face.family !== baseFont.family || face.style !== baseFont.style)
           n.setRangeFontName(start, end, face);
         if (run.size !== t.size) n.setRangeFontSize(start, end, Math.max(1, Math.min(2000, run.size)));
-        if (run.line !== t.line)
-          n.setRangeLineHeight(start, end, { unit: "PIXELS", value: Math.max(1, Math.min(4000, run.line)) });
+        if (runLine !== t.line)
+          n.setRangeLineHeight(start, end, { unit: "PIXELS", value: Math.max(1, Math.min(4000, runLine)) });
         if (run.textCase !== t.textCase) n.setRangeTextCase(start, end, run.textCase ?? "ORIGINAL");
         if (run.tracking !== t.tracking)
           n.setRangeLetterSpacing(start, end, { unit: "PIXELS", value: run.tracking });
@@ -616,7 +617,7 @@ export async function render(
           const layer = pending.pop()!;
           if (layer.kind === "text") {
             await font(layer.text);
-            for (const run of layer.text.runs ?? []) await font(run);
+            for (const run of layer.text.runs ?? []) await font({ ...run, line: run.line ?? layer.text.line });
           }
           pending.push(...layer.children);
         }
@@ -768,6 +769,8 @@ export async function render(
 
     const structural = integrity.overlaps + integrity.overflow + integrity.unexpectedClipping +
       integrity.duplicateOwners + integrity.outOfOrder + integrity.invalidSizing + integrity.missingLayouts +
+      integrity.textOverlappingImage + integrity.textOverlappingText + integrity.ancestorOverflow +
+      integrity.parentChildMismatch + integrity.circularSizing + integrity.destroyedNodes +
       Number(integrity.incomplete);
     const layoutStatus = structural ? "structural-defects" : warnings.size ? "visual-warnings" : "validated";
     const summary = [

@@ -54,6 +54,8 @@ const textStyle = z.object({
 const textRun = textStyle.extend({
   start: size.int(),
   end: size.int(),
+  // Per-run line height for precise typography control
+  line: number.positive().optional(),
 });
 const text = textStyle.extend({
   value: z.string(),

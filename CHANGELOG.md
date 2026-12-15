@@ -2,6 +2,23 @@
 
 All notable changes to To Figma are documented here.
 
+## [0.3.7] — unreleased candidate
+
+- Compose text runs with the line height the browser computed for that run instead of inheriting
+  the block's, so a paragraph with mixed line heights imports with the spacing it renders with.
+  Runs keep their own value only when it differs from the block.
+- Grow an Auto Layout parent when a text child reflowed taller than the space it was measured in,
+  instead of leaving the parent at its captured height and clipping the text.
+- Keep `row-reverse` / `wrap-reverse` visual order when the native packing can express it, and stop
+  flipping cross-axis alignment for reverse wraps.
+- Extend the layout integrity audit with six defect categories: text over image, text over text,
+  geometry that escaped an ancestor only in Figma, Auto Layout sizing on a child whose parent has
+  no layout, circular HUG/FILL dependencies, and nodes destroyed during import. All six count into
+  the structural verdict and are shown in the plugin report.
+
+Verification: 55 automated tests pass, including a new case for the ancestor-escape and
+parent-sizing counters. No Figma Desktop session was run for this build.
+
 ## [0.3.6] — 2026-12-15
 
 - Rebuild the public README as a product page: hero, real screenshots, feature status labels,

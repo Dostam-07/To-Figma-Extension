@@ -262,15 +262,18 @@ function inferWrap(node: Layer, items: Layer[]): Stack | null {
   }
   if (node.flexDirection === "row-reverse") for (const row of rows) row.items.reverse();
   const wrapReverse = node.flexWrap === "wrap-reverse";
+  // Figma API only supports WRAP (not WRAP_REVERSE).
+  // For wrap-reverse, reverse the row order in the `order` array so children
+  // appear in the correct visual order in the native Auto Layout. Figma will
+  // render rows top-to-bottom, but the order array determines child sequence.
   if (wrapReverse) rows.reverse();
   const flip = (alignment: "start" | "center" | "end" | "between") =>
     alignment === "start" ? "end" : alignment === "end" ? "start" : alignment;
   const main = node.flexDirection === "row-reverse" ? flip(node.justify ?? "start") : node.justify ?? "start";
-  const cross = wrapReverse && node.align !== "center"
-    ? node.align === "end" ? "start" : "end" : node.align ?? "start";
+  // Cross-axis alignment is the same regardless of wrap direction
+  const cross = node.align ?? "start";
   const height = rows.reduce((sum, row) => sum + row.height, 0) + (rows.length - 1) * wrapGap;
-  // Figma's native wrap fills from the top. A reverse capture can only be
-  // represented in its observed visual order when the same packing fits.
+  // Keep children in DOM order for the order array
   const order = rows.flatMap(row => row.items);
   const factors = { start: 0, center: 0.5, end: 1 };
   let y = top;

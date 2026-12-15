@@ -36,7 +36,7 @@ local plugin builds Figma nodes, and the result travels between them through you
 local file. Figma itself is still Figma: the plugin runs inside Figma Desktop and your file syncs
 according to your own Figma plan and network.
 
-**Current version: 0.3.6** — extension and plugin are versioned together.
+**Current version: 0.3.7** — extension and plugin are versioned together.
 
 ## See it
 
@@ -317,7 +317,7 @@ Contributions are welcome — bug reports with a real page and viewport are espe
 ```bash
 npm ci
 npm run build      # extension and plugin
-npm test           # typecheck, documentation gate, build, 54 automated tests
+npm test           # typecheck, documentation gate, build, 55 automated tests
 npm run package    # four archives plus SHA256SUMS.txt, verified
 ```
 

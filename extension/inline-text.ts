@@ -43,9 +43,10 @@ export function alignment(s: CSSStyleDeclaration): TextData["align"] {
 export function textStyle(s: CSSStyleDeclaration, line: number, hints?: FontHints): CapturedTextStyle {
   const size = px(s.fontSize);
   const family = s.fontFamily.split(",")[0].replace(/['"]/g, "").trim();
+  const computedLine = px(s.lineHeight) || line;
   return {
     size,
-    line,
+    line: computedLine,
     tracking: px(s.letterSpacing),
     family,
     localFonts: hints?.get(family.toLowerCase()),
@@ -121,7 +122,8 @@ export function inlineText(
       if (cs.display === "none" || cs.visibility !== "visible" || +cs.opacity === 0 ||
           cs.contentVisibility === "hidden") continue;
       if (child.matches("br")) {
-        pieces.push({ value: "\n", style: textStyle(s, measuredLine(style, []), hints), rects: [], lineBreak: true });
+        const lineH = px(cs.lineHeight) || measuredLine(style, []);
+        pieces.push({ value: "\n", style: textStyle(cs, lineH, hints), rects: [], lineBreak: true });
         continue;
       }
       if (!["inline", "contents"].includes(cs.display) ||
