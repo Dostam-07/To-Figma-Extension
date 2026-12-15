@@ -1,5 +1,11 @@
 # Engineering evidence
 
+## Desktop acceptance of the 0.3.10 candidate
+
+- Figma Desktop 126.13.5 loaded the plugin from the published v0.3.10 archive. A real multi-viewport capture of iana.org imported as three independent frames: 297 layers, 106 text, 129 Auto Layout, 3 SVG (one per viewport), 0 assets, 4.19 px maximum local box error, 138 source text segments with 0 unexpected overlaps and 0 overflowing text boxes, status Imported with visual warnings. The API recorder reports the same layer, text and Auto Layout totals for the same bundle.
+- Measured mode on the Desktop variant: 84 layers, 38 text, 0 Auto Layout, 1 SVG, 1.22 px maximum error, 1 unexpected text overlap, status Imported with structural defects. The recorder predicts 0 overlaps there, so the difference is real Figma text metrics after the Inter substitution.
+- Text editing, adding and removing children, parent resize with Hug growth, cancellation with rollback and the browser clipboard route remain untested in desktop; the doc keeps them open.
+
 ## Conversion quality on real captures - v0.3.10 candidate
 
 - Captured iana.org again with the updated extension (`scripts/iana-native-check.mjs chromium artifacts/real-iana-m`). The bundle now records CSS margins per layer, and a text layer keeps the margin of the element whose box it became.
