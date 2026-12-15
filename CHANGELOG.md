@@ -2,7 +2,7 @@
 
 All notable changes to To Figma are documented here.
 
-## [0.3.10] - unreleased candidate
+## [0.3.10] - 2026-12-15
 
 Conversion quality work on real captures, measured against the committed
 `artifacts/real-iana-m` capture of iana.org at 1440x900, 768x1024 and 390x844.
@@ -26,6 +26,21 @@ Conversion quality work on real captures, measured against the committed
   `SOURCE-REVISION` entry, and refuses a dirty working tree unless `--allow-dirty`
   is passed. `fixtures/` is included in the source archive so the downloaded source
   can run `npm test`; it stays out of every product archive.
+
+Figma Desktop 126.13.5, plugin imported from the published v0.3.10 archive:
+
+- Multi-viewport bundle (real iana.org capture at 1440x900, 768x1024 and 390x844)
+  imported as three independent frames through **Import selected viewports**:
+  **297 layers, 106 text, 129 Auto Layout, 3 SVG**, 0/0 unique assets, 4.19 px
+  maximum local box error, **138 source text segments, 0 unexpected overlaps, 0
+  overflowing text boxes**, status **Imported with visual warnings**. The recorder
+  reports the same totals for the same bundle (297 layers, 106 text,
+  46 + 45 + 38 Auto Layout).
+- **Measured** mode on the Desktop variant: 84 layers, 38 text, **0 Auto Layout**,
+  1 SVG, 1.22 px maximum local box error, 46 source segments with **1 unexpected
+  overlap**, status **Imported with structural defects**. The recorder estimates 0
+  overlaps for the same mode, so that one overlap comes from real Inter metrics
+  after font substitution, not from the geometry plan.
 
 Typography investigation on the 0.3.9 desktop export (browser capture vs Figma PNG,
 1440x910): 31907 changed pixels, 2.4349 %. `scripts/diff-attribution.mjs` shows no

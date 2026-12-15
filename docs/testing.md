@@ -58,6 +58,29 @@ Not exercised in this session, and therefore still open:
 
 The Figma window had to be driven through Windows UI Automation and real pointer events (there is no debugging endpoint on Figma Desktop, and the Plugins menu does not respond to `InvokePattern`). That is why the points above were left rather than automated: they need a person watching text flow and undo behaviour.
 
+### Desktop acceptance status for 0.3.10
+
+Run on the same machine with the plugin taken from the **published v0.3.10 archive**
+(`To-Figma-Figma-Plugin.zip`, imported by its `plugin/manifest.json`); the plugin header reads
+**To Figma 0.3.10**.
+
+- **Multi-viewport clipboard import.** `artifacts/real-iana-m/responsive-bundle.json` (real iana.org
+  capture at 1440x900, 768x1024 and 390x844) was opened with **Open bundle file**. The plugin listed
+  all three captured viewports, and **Import selected viewports** produced three independent frames
+  named Desktop, Tablet and Mobile. Report: **Imported with visual warnings**, **297 layers, 106
+  text, 129 Auto Layout, 3 SVG**, 0/0 unique assets, **4.19 px max local box error**, **138 source
+  text segments, 0 unexpected overlaps, 0 overflowing text boxes** ([screenshot](media/figma-desktop-0310-multi.png)).
+  The recorder gives the same totals for that bundle.
+- **Smart Auto Layout vs Measured.** Switching the toggle to **Measured** and importing the Desktop
+  bundle gave **84 layers, 38 text, 0 Auto Layout, 1 SVG**, 1.22 px maximum local box error, 46
+  source segments with **1 unexpected overlap**, status **Imported with structural defects**
+  ([screenshot](media/figma-desktop-0310-measured.png)). The recorder estimates zero overlaps for the
+  same mode, so that overlap is real Figma text metrics after font substitution.
+- Still not exercised on 0.3.10: editing text to longer and shorter content, adding and removing
+  children, resizing the parent frame and recording Hug growth, import cancellation with rollback,
+  and a three-viewport import through the browser-extension clipboard flow (the bundle was opened from
+  file).
+
 1. Record the OS, Figma version, source browser, viewport, device pixel ratio, zoom, and installed fonts. Begin with 100% zoom, DPR 1, and a new blank Design file. Capture a real page element with the shipping extension (the synthetic test fixture from `npm test` is also acceptable for a controlled rerun, and is labeled as such).
 2. Import once in each mode. Move the first result aside before the second import. Check the layer tree, image fill, accessibility-based names, warning list, and undo behavior.
 3. Before editing, click **Export comparison PNG** in the plugin. It requests [exportAsync](https://developers.figma.com/docs/plugins/api/properties/nodes-exportasync/) at 1× with absolute bounds. If host downloads fail, export the frame manually at 1× and verify the crop. Save the result to `artifacts/figma.png`.
