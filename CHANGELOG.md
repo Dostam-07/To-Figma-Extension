@@ -2,6 +2,11 @@
 
 All notable changes to To Figma are documented here.
 
+## [0.3.5] — 2026-12-15
+
+- Fix the plugin refusing to start with `SyntaxError: possible import expression rejected around line 1`. Figma runs plugin code in a SES compartment that rejects the text `import(` and `import.` anywhere in the bundle, comments included. Inline legal comments kept Zod's `import()` JSDoc in the bundle, and one error message ended in `import.`. The plugin bundle now builds minified with `legalComments: "none"` (licences ship as `ZOD-LICENSE.txt` and `HASHES-LICENSE.txt`), and the message reads "while importing".
+- Add a Figma-specific compatibility gate, `npm run verify:plugin`, run by every build and by CI: it parses the shipped bundle as a classic script, rejects dynamic imports, `import.meta`, module statements, `node:` builtins and `chrome.*`, then runs the real SES shim over the file. Two regression tests prove the gate rejects the exact 0.3.1 bundle text.
+
 ## [0.3.4] — 2026-12-15
 
 - Resolve fonts and measure native text before constructing Auto Layout. Preserve range-level line heights and supported case styles.

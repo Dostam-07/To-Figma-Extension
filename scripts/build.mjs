@@ -11,6 +11,7 @@ import {
 } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Script } from "node:vm";
+import { assertFigmaCompatibleBundle } from "./plugin-bundle.mjs";
 
 async function readUtf8Json(path) {
   const raw = await readFile(path, "utf8");
@@ -66,7 +67,6 @@ const ids=await build({entryPoints:["shared/identity.ts"],write:false,bundle:tru
     ["extension/pair.ts",stageExt+"/pair.js"],["extension/copy.ts", `${stageExt}/copy.js`],
     ["extension/worker.ts", `${stageExt}/worker.js`],
     ["extension/picker.ts", `${stageExt}/picker.js`],
-    ["plugin/main.ts", `${stagePlugin}/main.js`],
   ];
   for (const [entry, outfile] of bundles) {
     await build({
@@ -81,6 +81,27 @@ const ids=await build({entryPoints:["shared/identity.ts"],write:false,bundle:tru
       },
     });
   }
+
+  // The Figma sandbox runs plugin code through the SES shim, which rejects the
+  // literal text "import(" anywhere in the file, comments and strings included
+  // (see SES_IMPORT_REJECTED). Bundled Zod ships a JSDoc line containing
+  // `import()`, so keeping legal comments inline made Figma refuse to start the
+  // plugin. Licences travel beside the bundle as ZOD-LICENSE.txt and
+  // HASHES-LICENSE.txt, so nothing has to stay inline.
+  await build({
+    entryPoints: ["plugin/main.ts"],
+    outfile: `${stagePlugin}/main.js`,
+    bundle: true,
+    format: "iife",
+    target: "es2017",
+    splitting: false,
+    minify: true,
+    legalComments: "none",
+    define: {
+      __BUILD_VERSION__: JSON.stringify(pkg.version),
+    },
+  });
+  await assertFigmaCompatibleBundle(`${stagePlugin}/main.js`);
 
   // Validate extension manifest and all referenced files.
   const extManifest = await readUtf8Json(`${stageExt}/manifest.json`);
@@ -170,8 +191,11 @@ const ids=await build({entryPoints:["shared/identity.ts"],write:false,bundle:tru
     `Built to-figma-local v${pkg.version} -> dist/extension & dist/plugin/manifest.json`,
   );
 } catch (err) {
-  await rm(stageExt, { recursive: true, force: true });
-  await rm(stagePlugin, { recursive: true, force: true });
+  // Keep the stage on failure so the offending bundle can be inspected.
+  if (!process.env.KEEP_STAGE) {
+    await rm(stageExt, { recursive: true, force: true });
+    await rm(stagePlugin, { recursive: true, force: true });
+  }
   console.error("Build failed:", err instanceof Error ? err.message : String(err));
   process.exitCode = 1;
 }

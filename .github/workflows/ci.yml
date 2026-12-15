@@ -80,6 +80,9 @@ jobs:
       - name: Package
         run: npm run package
 
+      - name: Verify Figma plugin compatibility
+        run: npm run verify:plugin
+
       - name: Verify manifests
         run: |
           test -f dist/extension/manifest.json

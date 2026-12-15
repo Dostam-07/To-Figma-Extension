@@ -69,3 +69,18 @@ To investigate a discrepancy, locate the smallest affected subtree in the tree a
 ## Coverage backlog
 
 The checked-in tests cover a product card, a responsive local dashboard (`npm run local`) across `127.0.0.1`, `[::1]`, `localhost` (offline + server stopped before paste), `file://` (standalone and relative PNG/SVG/CSS-background assets), private/staging origins, authenticated cookie-gated sessions, light/dark themes, open modals/dropdowns, expanded/collapsed `<details>` accordions, `display: contents` wrappers, actual mobile CSS, nested scrolling (table and horizontal carousel), overlay classification, privacy omissions, missing and duplicate images, cancellation, invalid messages, font failures, layout fallback, sample replay, and PNG comparison. Extend with a sticky SaaS sidebar, marketing hero with gradients and custom fonts, grid product listing, social feed with recycled rows, tooltip and modal portals, SVG paths, open shadow slots, mixed-script paragraphs, and real breakpoints. Track long-task durations, peak memory, and paste failures by payload size before enabling page capture.
+
+## Figma plugin bundle
+
+`npm run verify:plugin` checks the file Figma actually loads, `dist/plugin/main.js`:
+
+- it parses as a classic script (dynamic `import()`, `import.meta` and module statements fail);
+- it contains no `import(` or `import.` text anywhere, because Figma's SES censorship is a
+  regular expression that also matches comments and string literals;
+- it does not reference `node:` builtins or `chrome.*`;
+- the real SES shim, the machinery Figma uses, accepts the file when evaluated.
+
+The gate runs inside `npm run build`, in CI, and as `tests/plugin-bundle.test.mjs`, which
+feeds it the exact 0.3.1 comment and message that broke startup. This is a static
+compatibility check: it proves the bundle is not rejected by Figma's loader, not that a
+plugin session started. Record a real Figma Desktop launch separately.

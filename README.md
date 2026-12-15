@@ -13,7 +13,7 @@ To Figma is an open-source, local-first browser extension and Figma development 
 
 Use the browser's own Device Toolbar to set the live viewport manually when window bounds prevent that size. Capture **Current viewport** in this mode. Independent live frames are an opt-in alternative that can rerun website initialization or fail due to frame restrictions.
 
-Version 0.3.4 preserves compatible paragraphs as single editable text layers with styled ranges and links. Install both updated packages and recapture older exports to pick up the new text ownership and geometry.
+Version 0.3.5 preserves compatible paragraphs as single editable text layers with styled ranges and links. Install both updated packages and recapture older exports to pick up the new text ownership and geometry.
 
 ## Real capture comparison
 

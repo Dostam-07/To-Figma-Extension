@@ -250,7 +250,7 @@ export async function render(
   async function build(d: Layer, parent?: FrameNode): Promise<Output> {
     if (options.cancel?.()) throw Error("Import cancelled.");
     if (figma.currentPage.id !== page.id) {
-      throw Error("Page changed during import.");
+      throw Error("Page changed while importing.");
     }
     if (d.kind === "svg") {
       let n: FrameNode;
