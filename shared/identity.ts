@@ -18,6 +18,29 @@ export function loopback(value:string){
  }catch{}
  return ""
 }
+/** Check if a URL is a localhost/loopback address that requires the local bridge. */
+export function isLocalhost(value:string): boolean {
+ try {
+   const u = new URL(value);
+   if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+   const hostname = u.hostname.toLowerCase();
+   // Match localhost, 127.0.0.1, [::1]/::1 (IPv6 loopback), and any valid development port
+   // URL.hostname returns [::1] with brackets for IPv6 addresses
+   return (
+     hostname === "localhost" ||
+     hostname === "127.0.0.1" ||
+     hostname === "[::1]" ||
+     hostname === "::1"
+   );
+ } catch {
+   return false;
+ }
+}
+/** Classify a URL as either "published" (remote) or "localhost" (local development). */
+export type UrlClassification = "published" | "localhost";
+export function classifyUrl(value: string): UrlClassification {
+ return isLocalhost(value) ? "localhost" : "published";
+}
 type Size={width:number;height:number}
 export function validateViews(doc:any, expected:Size[], key:string, source:string, requestId?:string){
  const parts=doc.variants??[{meta:doc.meta,viewport:doc.meta?.viewport}]

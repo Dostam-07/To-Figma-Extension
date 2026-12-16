@@ -11,6 +11,8 @@ import { parseMediaBreakpoints } from "../shared/viewports";
 import { appearance, clear, color, px } from "./style";
 import { captureFrameSurface, captureSurface, hasCanvasPixels, isMapFrame, tilePlane, tilesAreReadable, type ReadSurface, type SurfaceGeometry, type SurfaceImage } from "./surface";
 import { mapInfoOf, type MapInfo } from "./map-model";
+import { discoverHoverStates } from "./map-states";
+import { combineCaptureVariants } from "../shared/bundle";
 import { alignment as textAlignment, inlineText, localFontHints, measuredLine, textStyle } from "./inline-text";
 
 export function discoverBreakpoints(doc: Document = document): number[] {
@@ -187,6 +189,62 @@ function makeCaptureId(): string {
   );
 }
 
+function svgLength(value: string): string {
+  return value.trim().replace(/px$/i, "");
+}
+
+/**
+ * Copy the element's resolved presentation properties from the live document
+ * so stylesheet rules (for example `.district-outline { fill: none }`) survive
+ * into the serialized SVG. Without this Figma applies inherited defaults and a
+ * border-only path can paint as a solid silhouette over the map.
+ */
+function applyComputedSvgStyle(node: Element, source: Element) {
+  let style: CSSStyleDeclaration;
+  try {
+    style = getComputedStyle(source);
+  } catch {
+    return;
+  }
+  if (!style) return;
+  if (style.display === "none" || style.visibility === "hidden") {
+    node.remove();
+    return;
+  }
+  node.removeAttribute("style");
+  const fill = style.fill;
+  if (fill) node.setAttribute("fill", fill);
+  if (style.fillOpacity && style.fillOpacity !== "1")
+    node.setAttribute("fill-opacity", style.fillOpacity);
+  const fillRule = style.fillRule;
+  if (fillRule && fillRule !== "nonzero")
+    node.setAttribute("fill-rule", fillRule);
+  if (style.clipRule && style.clipRule !== "nonzero")
+    node.setAttribute("clip-rule", style.clipRule);
+  const stroke = style.stroke;
+  if (!stroke || stroke === "none") {
+    node.setAttribute("stroke", "none");
+  } else {
+    node.setAttribute("stroke", stroke);
+    if (style.strokeWidth)
+      node.setAttribute("stroke-width", svgLength(style.strokeWidth));
+    if (style.strokeOpacity && style.strokeOpacity !== "1")
+      node.setAttribute("stroke-opacity", style.strokeOpacity);
+    if (style.strokeLinecap && style.strokeLinecap !== "butt")
+      node.setAttribute("stroke-linecap", style.strokeLinecap);
+    if (style.strokeLinejoin && style.strokeLinejoin !== "miter")
+      node.setAttribute("stroke-linejoin", style.strokeLinejoin);
+    if (style.strokeDasharray && style.strokeDasharray !== "none")
+      node.setAttribute("stroke-dasharray", style.strokeDasharray.replace(/px/g, ""));
+    if (style.strokeDashoffset && style.strokeDashoffset !== "0px")
+      node.setAttribute("stroke-dashoffset", svgLength(style.strokeDashoffset));
+    if (style.strokeMiterlimit && style.strokeMiterlimit !== "4")
+      node.setAttribute("stroke-miterlimit", style.strokeMiterlimit);
+  }
+  if (style.opacity && style.opacity !== "1")
+    node.setAttribute("opacity", style.opacity);
+}
+
 function serializeSvg(
   el: SVGSVGElement,
   w: number,
@@ -203,10 +261,19 @@ function serializeSvg(
     return null;
   }
   const clone = el.cloneNode(true) as SVGSVGElement;
-  for (const bad of Array.from(clone.querySelectorAll("script"))) bad.remove();
-  const current = s.color || "rgb(0, 0, 0)";
+  const originals = [el, ...Array.from(el.querySelectorAll("*"))];
   const elements = [clone, ...Array.from(clone.querySelectorAll("*"))];
-  for (const node of elements) {
+  const current = s.color || "rgb(0, 0, 0)";
+  let omittedImage = false;
+  for (let i = 0; i < elements.length; i++) {
+    const node = elements[i];
+    const source = originals[i];
+    if (node.localName === "script") {
+      node.remove();
+      continue;
+    }
+    if (node !== clone && !clone.contains(node)) continue;
+    let removed = false;
     for (const attr of Array.from(node.attributes)) {
       const name = attr.name.toLowerCase();
       const val = attr.value.trim();
@@ -220,6 +287,17 @@ function serializeSvg(
         !val.startsWith("#") &&
         !/^data:image\/(?:png|jpeg|webp|gif|svg\+xml)/i.test(val)
       ) {
+        // External image references cannot load in Figma's sandbox. Drop only
+        // that paint layer so the surrounding vector geometry stays editable.
+        if (node.localName === "image" && node.parentNode) {
+          node.parentNode.removeChild(node);
+          if (!omittedImage) {
+            warn("SVG external image omitted; remaining vectors kept");
+            omittedImage = true;
+          }
+          removed = true;
+          break;
+        }
         warn("SVG external reference omitted; kept placeholder frame");
         return null;
       }
@@ -230,6 +308,8 @@ function serializeSvg(
         node.setAttribute(attr.name, current);
       }
     }
+    if (removed) continue;
+    applyComputedSvgStyle(node, source);
   }
   return finishSvg(clone, w, h, s, warn, el.viewBox?.baseVal);
 }
@@ -509,6 +589,8 @@ export type CaptureOptions = {
   readSurface?: ReadSurface;
   hideSurfaceOverlay?: () => () => void;
   surfaceNeedsCapture?: () => void;
+  captureMapStates?: boolean;
+  maxMapStates?: number;
 };
 
 export async function capture(
@@ -572,6 +654,8 @@ export async function captureSelection(
   let surfaceAttempts = 0;
   let surfaceBytes = 0;
   const unreadableFrameSurfaces = new WeakSet<Document>();
+  const svgLayerByElement = new WeakMap<Element, Layer>();
+  const svgTextByElement = new WeakMap<Element, string>();
 
   function addAsset(data: string) {
     if (!indexes.has(data)) indexes.set(data, assets.push(data) - 1);
@@ -1199,15 +1283,16 @@ export async function captureSelection(
     ) {
       const svg = serializeSvg(el as SVGSVGElement, b.width, b.height, s, warn);
       if (svg) {
-        return [
-          {
-            ...base,
-            kind: "svg",
-            flow: "free",
-            svg,
-            children: [],
-          },
-        ];
+        const svgLayer: Layer = {
+          ...base,
+          kind: "svg",
+          flow: "free",
+          svg,
+          children: [],
+        };
+        svgLayerByElement.set(el, svgLayer);
+        svgTextByElement.set(el, svg);
+        return [svgLayer];
       }
       return [
         {
@@ -1759,7 +1844,7 @@ export async function captureSelection(
         meta: buildMeta("visible", "full", 1),
       };
     }
-    return {
+    const baseCapture: Capture = {
       version: 1,
       root: layer,
       assets,
@@ -1770,6 +1855,74 @@ export async function captureSelection(
         1,
       ),
     };
+    if (!options.captureMapStates) return baseCapture;
+    const states = await discoverHoverStates(
+      ownerDoc,
+      root,
+      Math.max(1, Math.min(4, options.maxMapStates ?? 4)),
+      signal,
+    );
+    if (!states.length) return baseCapture;
+    const layerPaths = new Map<Layer, number[]>();
+    const svgLayerByText = new Map<string, Layer>();
+    const walkLayer = (node: Layer, path: number[]) => {
+      layerPaths.set(node, path);
+      if (node.kind === "svg" && node.svg)
+        svgLayerByText.set(node.svg, node);
+      node.children.forEach((child, index) =>
+        walkLayer(child, [...path, index]),
+      );
+    };
+    walkLayer(layer, []);
+    const variantCaptures: Array<{ label?: string; capture: Capture }> = [
+      { label: "Default", capture: baseCapture },
+    ];
+    const interactions: NonNullable<Capture["interactions"]> = [];
+    for (const state of states) {
+      signal.throwIfAborted();
+      await state.apply();
+      let variant: Capture | undefined;
+      try {
+        variant = await captureSelection(
+          roots,
+          signal,
+          progress,
+          requestPublicImages,
+          { ...options, captureMapStates: false },
+        );
+      } finally {
+        await state.release();
+      }
+      if (!variant) continue;
+      const svgLayer = svgLayerByElement.get(state.svg);
+      let layerPath = svgLayer ? layerPaths.get(svgLayer) : undefined;
+      if (!layerPath) {
+        // Layer flattening clones single-child wrappers, so identity can move;
+        // the serialized SVG text identifies the same node after cloning.
+        const svgText = svgTextByElement.get(state.svg);
+        const match = svgText ? svgLayerByText.get(svgText) : undefined;
+        layerPath = match ? layerPaths.get(match) : undefined;
+      }
+      if (!layerPath) continue;
+      const variantIndex = variantCaptures.length;
+      variantCaptures.push({ label: state.label, capture: variant });
+      interactions.push({
+        variant: variantIndex,
+        layerPath,
+        ...(state.svgPath ? { svgPath: state.svgPath } : {}),
+        trigger: "ON_HOVER",
+        label: state.label,
+      });
+    }
+    if (variantCaptures.length === 1) return baseCapture;
+    const combined = combineCaptureVariants(
+      variantCaptures,
+      options.requestId,
+      "first",
+    );
+    if (interactions.length) combined.interactions = interactions;
+    combined.warnings = [...new Set(combined.warnings)];
+    return combined;
   }
 
   const rects = targets.map((r) => r.getBoundingClientRect());

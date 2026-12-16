@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import {startBridge} from "../scripts/bridge.mjs"
-import {routeKey,validateViews} from "../shared/identity.ts"
+import {routeKey,validateViews,isLocalhost,classifyUrl} from "../shared/identity.ts"
 import {randomUUID} from "node:crypto"
 import {setTimeout as delay} from "node:timers/promises"
 const url="http://localhost:3000/dashboard"
@@ -30,6 +30,7 @@ test("route keys keep query, path, hash and drop single trailing slash",async t=
  assert.equal(hb.jobs.length,1)
  assert.ok(!JSON.stringify([hb,await request("health")]).includes("sample"))
  assert.equal((await beat(privateRoute+"-changed")).jobs.length,0)
+ // URLs with credentials are rejected (400 for invalid creds, 403 for published URLs)
  await request("jobs",{url:"https://name:password@example.org/"},client,400)
 })
 test("atomic claims, owner-only progression, cancellation and late submission",async t=>{
@@ -71,4 +72,52 @@ test("each variant needs matching actual dimensions and live source",()=>{
  for(const patch of [{viewport:{...v,height:843}},{sourceUrl:url+"/settings"},{routeKey:"other"},{captureType:"static"}]){
  Object.assign(second,meta,{captureId:"2"},patch);assert.throws(validate)
  }
+})
+
+test("URL classification: localhost detection",()=>{
+ // Localhost variations
+ assert.equal(isLocalhost("http://localhost:3000"),true)
+ assert.equal(isLocalhost("http://localhost:5173"),true)
+ assert.equal(isLocalhost("http://127.0.0.1:8080"),true)
+ // IPv6 loopback - URL.hostname returns [::1] with brackets for IPv6 addresses
+ assert.equal(isLocalhost("http://[::1]:3000"),true)
+ // Note: http://::1:3000 is not a valid URL format in Node.js
+ // Published URLs should not be classified as localhost
+ assert.equal(isLocalhost("https://youtube.com"),false)
+ assert.equal(isLocalhost("https://google.com"),false)
+ assert.equal(isLocalhost("https://slack.com"),false)
+ assert.equal(isLocalhost("https://calendar.google.com"),false)
+ assert.equal(isLocalhost("https://notion.so"),false)
+ assert.equal(isLocalhost("https://example.vercel.app"),false)
+ assert.equal(isLocalhost("https://example.netlify.app"),false)
+ assert.equal(isLocalhost("https://custom.domain.com"),false)
+ // URLs containing "localhost" in path but not hostname
+ assert.equal(isLocalhost("https://example.com/localhost"),false)
+ assert.equal(isLocalhost("https://localhost.example.com"),false)
+ // Private network IPs are not loopback
+ assert.equal(isLocalhost("http://192.168.1.100:3000"),false)
+ assert.equal(isLocalhost("http://10.0.0.1:8080"),false)
+})
+
+test("URL classification: classifyUrl returns correct type",()=>{
+ assert.equal(classifyUrl("http://localhost:3000"),"localhost")
+ assert.equal(classifyUrl("http://127.0.0.1:5173"),"localhost")
+ assert.equal(classifyUrl("https://youtube.com"),"published")
+ assert.equal(classifyUrl("https://google.com"),"published")
+ assert.equal(classifyUrl("https://example.vercel.app"),"published")
+ assert.equal(classifyUrl("http://192.168.1.100:3000"),"published") // Private network is published
+})
+
+test("bridge rejects published URLs",async t=>{
+ const b=await startBridge({port:0})
+ t.after(()=>b.stop())
+ async function request(path,body,who=client){
+  const res=await fetch(b.url+"/api/"+path,{method:body?"POST":"GET",headers:{"X-Client-Id":who,"X-To-Figma-Token":b.token},body:JSON.stringify(body)})
+  const data=await res.json()
+  return {status:res.status,data}
+ }
+ // Try to create a job with a published URL - should fail with 403
+ const result=await request("jobs",{url:"https://example.com"},client)
+ assert.equal(result.status,403)
+ assert.ok(result.data.error.includes("Bridge only supports localhost URLs"))
 })

@@ -418,12 +418,13 @@
 <div id="setup-box" class="guide" hidden style="margin-bottom: 10px">
   <strong>To Figma __VERSION__ · Local bridge</strong>
   <div style="font-size: 11.5px; margin-bottom: 6px;">
-    For automated URL capture across viewports, run <code>npm run bridge</code> and follow this two-step setup:
+    The local bridge is only required for <strong>localhost/loopback URLs</strong> (e.g., http://localhost:3000).
+    For published websites (https://example.com), use <strong>Guided Browser Capture</strong> via clipboard — no bridge needed.
     <ol style="margin: 6px 0 0 18px; padding: 0;">
+      <li>Run <code>npm run bridge</code> to start the local bridge.</li>
       <li>Connect this plugin to the bridge using the URL and token below.</li>
-      <li>Open the target page in Chrome/Edge, click the extension's <strong>Bridge</strong> button, enter the same bridge URL and token, and click <strong>Pair this page</strong>.</li>
+      <li>Open the target localhost page in Chrome/Edge, click the extension's <strong>Bridge</strong> button, enter the same bridge URL and token, and click <strong>Pair this page</strong>.</li>
     </ol>
-    Without the bridge, URL mode uses <strong>Guided Browser Capture</strong> via clipboard.
   </div>
   <div class="bridge-form">
     <input id="bridge-url" type="url" value="http://localhost:4179" aria-label="Bridge URL" placeholder="http://127.0.0.1:4179" />
@@ -493,10 +494,49 @@
 
 <section id="panel-img" class="panel card">
   <div id="img-drop" class="drop">
-    <strong>Image Reference (Pipeline B)</strong> — Raster reference frame (oversized images &gt;4096 px are resampled locally before import). Drop, paste, or choose a file:
+    <strong>Image Reference</strong> — Convert screenshots & UI references into editable Figma designs with Auto Layout.
     <div style="margin-top: 8px">
-      <input id="img-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
+      <input id="img-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" />
     </div>
+  </div>
+  <div id="img-preview" class="card" hidden style="margin-top: 8px; padding: 8px">
+    <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap">
+      <img id="img-preview-img" src="" alt="Preview" style="max-width: 120px; max-height: 90px; border-radius: 4px; border: 1px solid var(--border)" />
+      <div style="flex: 1; min-width: 150px">
+        <div id="img-preview-name" style="font-weight: 500; font-size: 12px"></div>
+        <div id="img-preview-dims" style="font-size: 11px; color: var(--ink-muted)"></div>
+        <div id="img-preview-size" style="font-size: 11px; color: var(--ink-muted)"></div>
+      </div>
+    </div>
+  </div>
+  <div class="checks" style="margin-top: 8px" aria-label="Reconstruction mode">
+    <label class="chk"><input type="radio" name="recon-mode" value="smart-auto-layout" checked /> Smart Auto Layout — Reconstruct editable UI with nested Auto Layout (default)</label>
+    <label class="chk"><input type="radio" name="recon-mode" value="visual-fidelity" /> Visual Fidelity — Preserve exact positions, editable where possible</label>
+    <label class="chk"><input type="radio" name="recon-mode" value="design-system-only" /> Design System Only — Extract tokens & components without screen layout</label>
+    <label class="chk"><input type="radio" name="recon-mode" value="image-only" /> Image Only — Place original image as reference (fallback)</label>
+  </div>
+  <div class="checks" style="margin-top: 8px" aria-label="Reconstruction options">
+    <label class="chk"><input type="checkbox" id="recon-extract-ds" checked /> Extract design system (colors, typography, spacing)</label>
+    <label class="chk"><input type="checkbox" id="recon-create-components" /> Create reusable components for repeated elements</label>
+  </div>
+  <div class="custom-dims" style="margin-top: 8px">
+    <label>Max dimension <input type="number" id="recon-max-dim" min="1024" max="8192" value="4096" step="256" style="width: 80px" /> px (larger = more detail, slower)</label>
+  </div>
+  <div class="custom-dims" style="margin-top: 4px">
+    <label>OCR language <input type="text" id="recon-lang" value="eng" style="width: 60px" placeholder="eng" /> (e.g., eng, chi_sim, jpn, kor)</label>
+  </div>
+  <div class="actions">
+    <button id="reconstruct-btn" class="primary" type="button" style="flex: 1" disabled>Reconstruct to Figma</button>
+    <button id="reconstruct-cancel" type="button" hidden>Cancel</button>
+  </div>
+  <div id="recon-progress" class="guide" hidden style="margin-top: 8px">
+    <div style="display: flex; align-items: center; gap: 8px">
+      <div id="recon-progress-bar" style="flex: 1; height: 4px; background: var(--border); border-radius: 2px; overflow: hidden">
+        <div style="width: 0%; height: 100%; background: var(--accent); transition: width 200ms"></div>
+      </div>
+      <span id="recon-progress-text" style="font-size: 11px; min-width: 80px">0%</span>
+    </div>
+    <div id="recon-progress-stage" style="font-size: 11px; color: var(--ink-muted); margin-top: 4px"></div>
   </div>
 </section>
 
@@ -602,6 +642,22 @@
     riskCancel = document.querySelector("#risk-cancel"),
     imgDrop = document.querySelector("#img-drop"),
     imgFile = document.querySelector("#img-file"),
+    imgPreview = document.querySelector("#img-preview"),
+    imgPreviewImg = document.querySelector("#img-preview-img"),
+    imgPreviewName = document.querySelector("#img-preview-name"),
+    imgPreviewDims = document.querySelector("#img-preview-dims"),
+    imgPreviewSize = document.querySelector("#img-preview-size"),
+    reconModeInputs = document.querySelectorAll('input[name="recon-mode"]'),
+    reconExtractDs = document.querySelector("#recon-extract-ds"),
+    reconCreateComponents = document.querySelector("#recon-create-components"),
+    reconMaxDim = document.querySelector("#recon-max-dim"),
+    reconLang = document.querySelector("#recon-lang"),
+    reconstructBtn = document.querySelector("#reconstruct-btn"),
+    reconstructCancel = document.querySelector("#reconstruct-cancel"),
+    reconProgress = document.querySelector("#recon-progress"),
+    reconProgressBar = document.querySelector("#recon-progress-bar div"),
+    reconProgressText = document.querySelector("#recon-progress-text"),
+    reconProgressStage = document.querySelector("#recon-progress-stage"),
     clipViewports = document.querySelector("#clip-viewports"),
     clipVpList = document.querySelector("#clip-vp-list"),
     clipVpStatus = document.querySelector("#clip-vp-status"),
@@ -625,6 +681,30 @@
   const channel = Array.from(crypto.getRandomValues(new Uint32Array(4))).join(
     "-",
   );
+
+  // Update bridge UI visibility based on URL type
+  function updateBridgeVisibility() {
+    if (!urlInput.value) {
+      setupBox.hidden = true;
+      return;
+    }
+    const check = validateUrl(urlInput.value);
+    if (check.error) {
+      setupBox.hidden = true;
+      return;
+    }
+    const isLocalhost = check.isLocalhost === true;
+    // Show bridge setup only for localhost URLs
+    if (isLocalhost) {
+      setupBox.hidden = false;
+    } else {
+      setupBox.hidden = true;
+    }
+  }
+
+  urlInput.addEventListener("input", updateBridgeVisibility);
+  urlInput.addEventListener("blur", updateBridgeVisibility);
+
   function makeId() {
     return typeof crypto.randomUUID === "function"
       ? crypto.randomUUID()
@@ -833,6 +913,7 @@
         url: parsed.href,
         fileWarning:
           "Local file:// tabs require 'Allow access to file URLs' enabled in extension Details and guided clipboard capture.",
+        isLocalhost: true,
       };
     }
     if (!["http:", "https:"].includes(parsed.protocol)) {
@@ -840,7 +921,8 @@
         error: "Only http://, https://, and permitted file:// URLs are supported.",
       };
     }
-    return { url: parsed.href };
+    const isLocalhost = Identity.classifyUrl(parsed.href) === "localhost";
+    return { url: parsed.href, isLocalhost };
   }
 
   function updateGuide() {
@@ -943,7 +1025,11 @@
     const reqId = makeId();
     let key
  try{key=await Identity.routeKey(check.url)}catch(e){info.textContent=String(e);return}
- if (bridge && !check.url.startsWith("file:")) {
+
+    const isLocalhost = check.isLocalhost === true;
+
+    if (bridge && !check.url.startsWith("file:") && isLocalhost) {
+      // Only use bridge for localhost URLs when bridge is connected
       try {
         const created = await bridgeApi("/api/jobs", "POST", {
           url: check.url,
@@ -975,6 +1061,7 @@
       }
     }
 
+    // For published URLs (or localhost without bridge), use guided clipboard capture
     queue = {
       key,requestId: reqId,
       url: check.url,
@@ -1054,6 +1141,15 @@
         ["Outside ancestor / parent sizing mismatch", `${r.integrity.ancestorOverflow} / ${r.integrity.parentChildMismatch}`],
         ["Circular HUG/FILL / destroyed nodes", `${r.integrity.circularSizing} / ${r.integrity.destroyedNodes}`],
         ["Repaired items", String(r.repairedLayouts ?? 0)],
+        ...(r.interactions && r.interactions.requested
+          ? [
+              [
+                "Map state prototype reactions",
+                `${r.interactions.created}/${r.interactions.requested} created` +
+                  (r.interactions.failed ? `, ${r.interactions.failed} skipped` : ""),
+              ],
+            ]
+          : []),
       ...(Array.isArray(r.maps) && r.maps.length
         ? [
             [
@@ -1363,7 +1459,10 @@
 
   imgFile.onchange = () => {
     const f = imgFile.files?.[0];
-    if (f) void submitImageFile(f);
+    if (f) {
+      void submitImageFile(f);
+      updateImagePreview(f);
+    }
     imgFile.value = "";
   };
   imgDrop.ondragover = (e) => {
@@ -1375,7 +1474,150 @@
     e.preventDefault();
     imgDrop.classList.remove("over");
     const f = e.dataTransfer?.files?.[0];
-    if (f) void submitImageFile(f);
+    if (f) {
+      void submitImageFile(f);
+      updateImagePreview(f);
+    }
+  };
+
+  // Image preview update
+  function updateImagePreview(file) {
+    const url = URL.createObjectURL(file);
+    imgPreviewImg.src = url;
+    imgPreviewName.textContent = file.name;
+    imgPreviewDims.textContent = `${file.type}`;
+    imgPreviewSize.textContent = `${(file.size / 1024).toFixed(1)} KB`;
+    imgPreview.hidden = false;
+
+    // Clean up object URL after a delay
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+
+  // Paste handling for images on Image tab
+  document.addEventListener("paste", (event) => {
+    if (activeTab !== "img") return;
+    if (isEditableInputTarget(event.target) || isEditableInputTarget(document.activeElement)) return;
+
+    const file = Array.from(event.clipboardData?.files ?? []).find((f) =>
+      f.type.startsWith("image/"),
+    );
+    if (file) {
+      event.preventDefault();
+      void submitImageFile(file);
+      updateImagePreview(file);
+      return;
+    }
+
+    // Also check for image data in clipboard
+    const items = event.clipboardData?.items;
+    if (items) {
+      for (const item of items) {
+        if (item.type.startsWith("image/")) {
+          event.preventDefault();
+          const blob = item.getAsFile();
+          if (blob) {
+            void submitImageFile(blob);
+            updateImagePreview(blob);
+          }
+          return;
+        }
+      }
+    }
+  });
+
+  // Reconstruction button handler
+  reconstructBtn.onclick = async () => {
+    if (busy) return;
+
+    const file = imgFile.files?.[0] || (imgPreviewImg.src && !imgPreview.hidden ? await fetch(imgPreviewImg.src).then(r => r.blob()) : null);
+    if (!file) {
+      info.textContent = "Please select or paste an image first.";
+      return;
+    }
+
+    // Get selected reconstruction mode
+    let mode = "smart-auto-layout";
+    for (const input of reconModeInputs) {
+      if (input.checked) {
+        mode = input.value;
+        break;
+      }
+    }
+
+    const maxDimension = Math.min(8192, Math.max(1024, Number(reconMaxDim.value) || 4096));
+    const language = reconLang.value.trim() || "eng";
+
+    busy = true;
+    save.hidden = true;
+    cancelBtn.disabled = false;
+    reconstructBtn.hidden = true;
+    reconstructCancel.hidden = false;
+    reconProgress.hidden = false;
+    reconProgressBar.style.width = "0%";
+    reconProgressText.textContent = "0%";
+    reconProgressStage.textContent = "Starting...";
+
+    currentRequestId = makeId();
+
+    try {
+      const bitmap = await createImageBitmap(file);
+      const origW = bitmap.width;
+      const origH = bitmap.height;
+      const scale = Math.min(1, maxDimension / Math.max(1, origW, origH));
+      const tw = Math.max(1, Math.round(origW * scale));
+      const th = Math.max(1, Math.round(origH * scale));
+
+      let bytes;
+      if (scale < 1) {
+        const canvas = document.createElement("canvas");
+        canvas.width = tw;
+        canvas.height = th;
+        const ctx = canvas.getContext("2d");
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(bitmap, 0, 0, tw, th);
+        bitmap.close();
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+        canvas.width = 0;
+        canvas.height = 0;
+        if (!blob) throw Error("Could not encode resampled PNG.");
+        bytes = new Uint8Array(await blob.arrayBuffer());
+      } else {
+        bitmap.close();
+        bytes = new Uint8Array(await file.arrayBuffer());
+      }
+
+      send({
+        type: "reconstruct-image",
+        requestId: currentRequestId,
+        name: file.name || "Image Reference",
+        bytes,
+        width: tw,
+        height: th,
+        originalWidth: origW,
+        originalHeight: origH,
+        mimeType: file.type,
+        mode,
+        maxDimension,
+        language,
+      });
+    } catch {
+      busy = false;
+      currentRequestId = null;
+      cancelBtn.disabled = !queue;
+      reconstructBtn.hidden = false;
+      reconstructCancel.hidden = true;
+      reconProgress.hidden = true;
+      setStatusBadge("Import failed", "err");
+      info.textContent = "Could not decode image file.";
+    }
+  };
+
+  // Cancel reconstruction
+  reconstructCancel.onclick = () => {
+    if (currentRequestId) {
+      send({ type: "cancel", requestId: currentRequestId });
+      info.textContent = "Cancelling reconstruction...";
+    }
   };
 
   const dsTokensEl = document.querySelector("#ds-tokens");
@@ -1481,6 +1723,14 @@
     }
     busy = !!pm.busy;
     info.textContent = pm.status;
+
+    // Handle reconstruction progress updates
+    if (pm.reconProgress) {
+      reconProgressBar.style.width = `${pm.reconProgress.percent}%`;
+      reconProgressText.textContent = `${pm.reconProgress.percent}%`;
+      reconProgressStage.textContent = pm.reconProgress.stage || "";
+    }
+
     if (pm.confirmNeeded && pm.estimate) {
       busy = false;
       riskBox.hidden = false;

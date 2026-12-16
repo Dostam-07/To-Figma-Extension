@@ -168,6 +168,7 @@ small:not(:empty){margin-top:6px}
       <button id="scope-visible" aria-pressed="false" title="Capture only what is visible in the viewport">Visible</button>
     </span>
     <label title="Include scrollable containers and their offscreen content"><input type="checkbox" id="scroll-opt" checked> Nested scroll</label>
+    <label title="Hover interactive map elements and capture each changed visible state as a selectable variant with a prototype link"><input type="checkbox" id="map-states"> Map states</label>
   </div>
   <div id="vp-viewports">
     <header>
@@ -225,7 +226,8 @@ const box = get("#box"),
   retryFailedButton = button("retry-failed"),
   recaptureButton = button("recapture"),
   discardButton = button("discard"),
-  allowFrameInput = get("#allow-frame") as HTMLInputElement;
+  allowFrameInput = get("#allow-frame") as HTMLInputElement,
+  mapStatesInput = get("#map-states") as HTMLInputElement;
 
 let target: Element | undefined,
   hovered: Element | undefined,
@@ -256,6 +258,7 @@ type Prefs = {
   maxScrollExtent: number;
   maxNodes: number;
   allowFrame: boolean;
+  mapStates: boolean;
   clipboardMB: number;
   showAllViewports: boolean;
 };
@@ -273,6 +276,7 @@ const prefs: Prefs = {
   maxScrollExtent: 12000,
   maxNodes: 2500,
   allowFrame: false,
+  mapStates: false,
   clipboardMB: 24,
   showAllViewports: false,
 };
@@ -334,6 +338,8 @@ function loadPrefs() {
       if (Number(saved.maxNodes) >= 50) prefs.maxNodes = Number(saved.maxNodes);
       if (typeof saved.allowFrame === "boolean")
         prefs.allowFrame = saved.allowFrame;
+      if (typeof saved.mapStates === "boolean")
+        prefs.mapStates = saved.mapStates;
       renderViewports();
       syncScope();
     })
@@ -519,6 +525,7 @@ function configSnapshot(
     maxScrollExtent: prefs.maxScrollExtent,
     maxNodes: prefs.maxNodes,
     allowFrame: prefs.allowFrame,
+    captureMapStates: prefs.mapStates,
     viewports: viewports.map((v) => ({
       id: v.id,
       label: v.label,
@@ -630,6 +637,7 @@ function syncScope() {
   (get("#vp-custom-w") as HTMLInputElement).value = String(prefs.custom.width);
   (get("#vp-custom-h") as HTMLInputElement).value = String(prefs.custom.height);
   allowFrameInput.checked = prefs.allowFrame;
+  mapStatesInput.checked = prefs.mapStates;
 }
 
 function notifyWorkerActive(active: boolean) {
@@ -1120,6 +1128,7 @@ function startSession(mode: "start" | "retry") {
     includeScrollable: prefs.includeScrollable,
     maxScrollExtent: prefs.maxScrollExtent,
     maxNodes: prefs.maxNodes,
+    captureMapStates: prefs.mapStates,
   };
   channel.postMessage(
     mode === "retry"
@@ -1258,6 +1267,11 @@ scrollOpt.onchange = () => {
   savePrefs();
   if (target) void runCapture();
 };
+mapStatesInput.onchange = () => {
+  prefs.mapStates = mapStatesInput.checked;
+  savePrefs();
+  if (target) void runCapture();
+};
 for (const [element, key, floor] of [
   [maxScrollEl, "maxScrollExtent", 400],
   [maxNodesEl, "maxNodes", 50],
@@ -1376,6 +1390,7 @@ async function runCapture(retry = false) {
         maxScrollExtent: prefs.maxScrollExtent,
         maxNodes: prefs.maxNodes,
         visible: prefs.scope === "visible",
+        captureMapStates: prefs.mapStates,
         surfaceNeedsCapture: () => { surfaceNeedsCapture = true; },
       },
     );

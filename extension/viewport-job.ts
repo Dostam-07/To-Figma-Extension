@@ -40,6 +40,8 @@ export type JobOptions = {
   maxScrollExtent?: number;
   maxNodes?: number;
   allowFrame?: boolean;
+  captureMapStates?: boolean;
+  maxMapStates?: number;
 };
 
 export type JobRequest = {

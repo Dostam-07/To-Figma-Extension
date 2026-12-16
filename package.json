@@ -1,7 +1,7 @@
 {
   "name": "to-figma-local",
   "private": true,
-  "version": "0.3.13",
+  "version": "0.3.14",
   "type": "module",
   "scripts": {
     "package": "npm run check && npm run build && npm run verify:plugin && node scripts/package.mjs && node scripts/verify-release.mjs",
@@ -35,6 +35,7 @@
     "pngjs": "7.0.0",
     "prettier": "3.10.2",
     "ses": "^1.15.1",
+    "tesseract.js": "^5.1.0",
     "typescript": "5.9.3",
     "zod": "4.6.7"
   }

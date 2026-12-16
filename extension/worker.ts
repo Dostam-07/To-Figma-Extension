@@ -1,5 +1,5 @@
 import { sanitizeSourceUrl } from "../shared/schema";
-import { routeKey, loopback } from "../shared/identity";
+import { routeKey, loopback, isLocalhost } from "../shared/identity";
 import {
   applyResults,
   capturedCount,
@@ -228,6 +228,10 @@ async function pairing(m: any, s: chrome.runtime.MessageSender) {
           : status,
     };
   if (m.type !== "pair-bridge") return;
+  // Bridge pairing is only allowed for localhost/loopback URLs
+  if (!isLocalhost(tab.url)) {
+    throw Error("Bridge pairing is only supported for localhost URLs. For published websites, use guided clipboard capture from the browser extension directly.");
+  }
   const endpoint = loopback(m.bridgeUrl);
   if (!endpoint || !m.token)
     throw Error("Enter only a loopback bridge URL and token.");
@@ -352,6 +356,10 @@ async function runSessionJob(
         ),
         maxNodes: Math.max(50, Number(options.maxNodes) || 2500),
         allowFrame: !!options.allowFrame,
+        ...(options.captureMapStates ? { captureMapStates: true } : {}),
+        ...(Number(options.maxMapStates) > 0
+          ? { maxMapStates: Number(options.maxMapStates) }
+          : {}),
         viewports: validated.viewports,
         multiPage: options.multiPage,
       };
@@ -409,6 +417,8 @@ async function runSessionJob(
           maxScrollExtent: session.config.maxScrollExtent,
           maxNodes: session.config.maxNodes,
           allowFrame: session.config.allowFrame,
+          captureMapStates: session.config.captureMapStates,
+          maxMapStates: session.config.maxMapStates,
         },
         existingResults: session.results,
       },
