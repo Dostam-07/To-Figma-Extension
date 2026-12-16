@@ -647,18 +647,21 @@ export async function render(
         .map((idx) => data.variants?.[idx])
         .filter((v): v is NonNullable<typeof data.variants>[0] => !!v);
     }
+    const selectedIndices = options.selectedViewportIndices ?? [];
     const entries =
       variantsToImport && variantsToImport.length > 0
-        ? variantsToImport.map((v) => ({
+        ? variantsToImport.map((v, i) => ({
             layer: v.root,
             name: `${v.label} (${v.viewport.width}×${v.viewport.height})`,
             vpTag: `${v.viewport.width}×${v.viewport.height}`,
+            variantIndex: selectedIndices.length > 0 ? selectedIndices[i] : i,
           }))
         : [
             {
               layer: data.root,
               name: data.root.name,
               vpTag: `${data.meta?.viewport?.width ?? Math.round(data.root.box.w)}×${data.meta?.viewport?.height ?? Math.round(data.root.box.h)}`,
+              variantIndex: 0,
             },
           ];
 
@@ -668,6 +671,11 @@ export async function render(
     const cancelledViewports: string[] = [];
     const skippedViewports: string[] = [];
     const roots: Output[] = [];
+    const entryRoots = new Map<(typeof entries)[number], Output>();
+    const entryMappings = new Map<
+      (typeof entries)[number],
+      Map<Layer, Mapping>
+    >();
 
     for (let idx = 0; idx < entries.length; idx++) {
       const entry = entries[idx];
@@ -714,6 +722,8 @@ export async function render(
         for (const [k, v] of activeMappings) survivingMappings.set(k, v);
         viewportMappings.push(activeMappings);
         roots.push(builtRoot);
+        entryRoots.set(entry, builtRoot);
+        entryMappings.set(entry, activeMappings);
         succeededViewports.push(entry.vpTag);
       } catch (err) {
         const wasCancelled =
@@ -815,6 +825,129 @@ export async function render(
         // Plugin data is best effort; the report still carries the summary.
       }
     }
+    const reactionReport = {
+      requested: data.interactions?.length ?? 0,
+      created: 0,
+      failed: 0,
+    };
+    if (data.interactions?.length && entries.length > 1) {
+      const byVariant = new Map(entries.map((entry) => [entry.variantIndex, entry]));
+      const defaultEntry = byVariant.get(0);
+      const defaultRoot = defaultEntry ? entryRoots.get(defaultEntry) : undefined;
+      const defaultMappings = defaultEntry ? entryMappings.get(defaultEntry) : undefined;
+      const returned = new Set<Output>();
+      const setReactions = async (node: SceneNode, reactions: Reaction[]) => {
+        const target = node as unknown as {
+          setReactionsAsync?: (value: Reaction[]) => Promise<void>;
+        };
+        if (typeof target.setReactionsAsync !== "function")
+          throw Error("setReactionsAsync is unavailable");
+        await target.setReactionsAsync(reactions);
+      };
+      for (const interaction of data.interactions) {
+        const destinationEntry = byVariant.get(interaction.variant);
+        const destinationRoot = destinationEntry ? entryRoots.get(destinationEntry) : undefined;
+        if (!defaultEntry || !defaultRoot || !defaultMappings || !destinationRoot) {
+          reactionReport.failed++;
+          warnings.add(
+            `Prototype reaction skipped for ${interaction.label ?? "captured state"}: its frame was not imported`,
+          );
+          continue;
+        }
+        try {
+          let source: Layer | undefined = defaultEntry.layer;
+          for (const index of interaction.layerPath) {
+            source = source?.children[index];
+            if (!source) break;
+          }
+          let mapping = source ? defaultMappings.get(source) : undefined;
+          if (!mapping && source?.kind === "svg") {
+            for (const candidate of defaultMappings.values()) {
+              if (
+                candidate.source.kind === "svg" &&
+                candidate.source.name === source.name &&
+                Math.abs(candidate.source.box.x - source.box.x) < 1 &&
+                Math.abs(candidate.source.box.y - source.box.y) < 1 &&
+                Math.abs(candidate.source.box.w - source.box.w) < 1 &&
+                Math.abs(candidate.source.box.h - source.box.h) < 1
+              ) {
+                mapping = candidate;
+                break;
+              }
+            }
+          }
+          if (!mapping) {
+            reactionReport.failed++;
+            warnings.add(
+              `Prototype reaction skipped for ${interaction.label ?? "captured state"}: its source layer was not found`,
+            );
+            continue;
+          }
+          let targetNode: SceneNode = mapping.node;
+          if (interaction.svgPath?.length) {
+            let current: SceneNode = mapping.node;
+            let pathOk = true;
+            for (const index of interaction.svgPath) {
+              if (!("children" in current)) {
+                pathOk = false;
+                break;
+              }
+              const children: readonly SceneNode[] = (current as unknown as { children: readonly SceneNode[] }).children;
+              const next: SceneNode | undefined = children[index];
+              if (!next) {
+                pathOk = false;
+                break;
+              }
+              current = next;
+            }
+            if (pathOk) targetNode = current;
+            else
+              warnings.add(
+                `Prototype reaction for ${interaction.label ?? "captured state"} attached to the map vector; the individual path was not addressable`,
+              );
+          }
+          await setReactions(targetNode, [
+            {
+              trigger: { type: "ON_CLICK" },
+              actions: [
+                {
+                  type: "NODE",
+                  destinationId: destinationRoot.id,
+                  navigation: "NAVIGATE",
+                  transition: null,
+                },
+              ],
+            },
+          ]);
+          if (!returned.has(destinationRoot)) {
+            await setReactions(destinationRoot, [
+              {
+                trigger: { type: "ON_CLICK" },
+                actions: [
+                  {
+                    type: "NODE",
+                    destinationId: defaultRoot.id,
+                    navigation: "NAVIGATE",
+                    transition: null,
+                  },
+                ],
+              },
+            ]);
+            returned.add(destinationRoot);
+          }
+          reactionReport.created++;
+        } catch (error) {
+          reactionReport.failed++;
+          warnings.add(
+            `Prototype reaction not created for ${interaction.label ?? "captured state"}: ${String(error).slice(0, 120)}`,
+          );
+        }
+      }
+    }
+    if (reactionReport.created > 0)
+      warnings.add(
+        `Prototype · ${reactionReport.created} map state reaction${reactionReport.created === 1 ? "" : "s"} created (click the map region to open the captured state; click the state frame to return)`,
+      );
     const integrity = auditLayout(viewportMappings, warnings, smart);
     for (const { node, source } of survivingMappings.values()) {
       if (node.removed) continue;
@@ -921,6 +1054,7 @@ export async function render(
       layoutStatus,
       repairedLayouts: repairedLayouts.size,
       maps,
+      interactions: reactionReport,
       warnings: [...warnings],
     };
     return { root, roots: liveRoots, summary, report, jobState };

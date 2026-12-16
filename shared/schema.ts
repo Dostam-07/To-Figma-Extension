@@ -318,6 +318,14 @@ const variant = z.object({
   meta: meta.optional(),
 });
 
+const mapInteraction = z.object({
+  variant: z.number().int().min(1).max(32),
+  layerPath: z.array(z.number().int().min(0).max(4096)).max(64),
+  svgPath: z.array(z.number().int().min(0).max(4096)).max(32).optional(),
+  trigger: z.enum(["ON_CLICK", "ON_HOVER"]),
+  label: z.string().max(80).optional(),
+});
+
 const capture = z.object({
   version: z.literal(1),
   root: layer,
@@ -325,6 +333,7 @@ const capture = z.object({
   assets: z.array(z.string().regex(/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/)),
   meta,
   variants: z.array(variant).optional(),
+  interactions: z.array(mapInteraction).max(32).optional(),
 });
 export type Capture = z.infer<typeof capture>;
 export type CaptureMeta = NonNullable<Capture["meta"]>;

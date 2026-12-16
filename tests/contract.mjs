@@ -14,8 +14,13 @@ export function plugin({ rejectFonts = false, drift = false, availableFonts = ["
   function make(type) {
     const n = {
       type,
+      id: "rec" + (nodes.length + 1),
       children: [],
       parent: null,
+      reactions: [],
+      async setReactionsAsync(reactions) {
+        this.reactions = reactions;
+      },
       layoutMode: "NONE",
       get gridRowSizes() { return this._gridRows ??= Array.from({ length: this.gridRowCount }, () => ({})); },
       get gridColumnSizes() { return this._gridColumns ??= Array.from({ length: this.gridColumnCount }, () => ({})); },

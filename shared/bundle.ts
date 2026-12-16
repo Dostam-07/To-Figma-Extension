@@ -40,17 +40,11 @@ function mergeCssTokenModes(
   return result;
 }
 
-export function bundleCaptures(
+export function combineCaptureVariants(
   captures: Array<{ label?: string; capture: Capture }>,
   requestId?: string,
-): string {
-  if (captures.length === 1 && !captures[0].label) {
-    const single = { ...captures[0].capture };
-    if (requestId) {
-      single.meta = { ...single.meta, requestId };
-    }
-    return prefix + JSON.stringify(single);
-  }
+  metaSource: "first" | "last" = "last",
+): Capture {
   const mergedAssets: string[] = [];
   const assetIndex = new Map<string, number>();
   const warnings = new Set<string>();
@@ -104,22 +98,34 @@ export function bundleCaptures(
       meta: cap.meta,
     };
   });
-  const baseMeta = captures[captures.length - 1].capture.meta;
+  const baseMeta =
+    (metaSource === "first" ? captures[0] : captures[captures.length - 1]).capture.meta;
   const mergedCssTokenModes = mergeCssTokenModes(allCssTokenModes as CssTokenModeEntry[]);
-  return (
-    prefix +
-    JSON.stringify({
-      version: 1,
-      root: variants[0].root,
-      assets: mergedAssets,
-      warnings: [...warnings],
-      meta: {
-        ...baseMeta,
-        ...(requestId ? { requestId } : {}),
-        viewport: variants[0].viewport,
-        ...(mergedCssTokenModes.length ? { cssTokenModes: mergedCssTokenModes } : {}),
-      },
-      variants,
-    } satisfies Capture)
-  );
+  return {
+    version: 1,
+    root: variants[0].root,
+    assets: mergedAssets,
+    warnings: [...warnings],
+    meta: {
+      ...baseMeta,
+      ...(requestId ? { requestId } : {}),
+      viewport: variants[0].viewport,
+      ...(mergedCssTokenModes.length ? { cssTokenModes: mergedCssTokenModes } : {}),
+    },
+    variants,
+  } satisfies Capture;
+}
+
+export function bundleCaptures(
+  captures: Array<{ label?: string; capture: Capture }>,
+  requestId?: string,
+): string {
+  if (captures.length === 1 && !captures[0].label) {
+    const single = { ...captures[0].capture };
+    if (requestId) {
+      single.meta = { ...single.meta, requestId };
+    }
+    return prefix + JSON.stringify(single);
+  }
+  return prefix + JSON.stringify(combineCaptureVariants(captures, requestId));
 }

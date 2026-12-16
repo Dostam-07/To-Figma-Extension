@@ -178,6 +178,59 @@ MDN OSM iframe `bounds` + `layer: mapnik`, Leaflet overlay roles. Editable-vecto
 layers in the report and screenshot; individual node edits and prototype interactions were not
 automated in this round and remain open.
 
+### Interactive map states and prototype reactions (0.3.14 candidate)
+
+Target: `https://dashboard.shikshagraha.org/dashboard` (Shikshagraha dashboard), where the India
+map is an inline SVG inside `#india-map-container` (37 `.state-path` regions, 5 external
+`<image>` icons, one `.district-outline` styled by CSS, and a `#map-tooltip` tooltip driven by real
+pointer listeners). Capture with the shipping extension and `Map states` enabled:
+
+    node artifacts/capture-map-states.mjs https://dashboard.shikshagraha.org/dashboard "#india-map-container" artifacts/maps/shiksha-states
+
+Recorded bundle: `artifacts/maps/shiksha-states/browser-bundle.json` (real capture, 4.2 MB).
+Variants: `Default`, `Mizoram`, `Tamil Nadu`, `Madhya Pradesh`, `Maharashtra` (each a real
+re-capture with its tooltip text). Four `ON_HOVER` interaction records carry the map SVG
+`layerPath [0,0,0,0,2,0,1]` with `svgPath [0]`, `[1]`, `[2]`, `[3]`.
+
+Two capture defects had to be fixed to make the map native:
+
+- The 366 KB inline SVG exceeded the 100 KB sanitizer cap and its five external `<image href>`
+  references rejected the whole SVG. Inline SVG now serializes up to 1 MB and external `<image>`
+  nodes are dropped individually with `svg · SVG external image omitted; remaining vectors kept`.
+- Stylesheet-only SVG paint was not copied into the serialized markup. `.district-outline`
+  (`fill: none; stroke: rgb(172,170,170); stroke-width: 0.1px`) therefore inherited the root black
+  fill in Figma and painted a solid black India silhouette over the colored states. `serializeSvg`
+  now inlines each element's computed fill, fill-opacity, fill-rule, clip-rule, stroke, stroke-width,
+  stroke-opacity, linecap, linejoin, dasharray, dashoffset, miterlimit and opacity and removes the
+  original `style` attribute. A synthetic regression check in `tests/map-states.test.mjs` asserts
+  `fill="none"` on a stylesheet border-only outline.
+
+Figma Desktop 126.13.5 (plugin header **To Figma 0.3.14**, plugin from the local build) imported
+the bundle through **Open bundle file** → **Import selected viewports** → **Import anyway** (the
+blueprint exceeded the 2.5 MB inline-SVG complexity warning and showed `High complexity warning ·
+975 layers, ~2.9 MB texture memory. High inline SVG vector complexity (55 SVGs, 2573 KB)`; it was
+explicitly confirmed, not auto-approved):
+
+- **Imported with structural defects** · 1089 layers · 315 text · 513 Auto Layout · 55 SVG ·
+  4/4 unique assets · 67.14 px max local box error · 315 source segments · 0 unexpected overlaps ·
+  5 overflowing text boxes.
+- `Prototype · 4 map state reactions created (click the map region to open the captured state; click the state frame to return)`.
+- The five variant frames render the India map with the real purple/white state fills and borders
+  (verified in the desktop screenshot after the computed-style fix); the old solid black silhouette
+  is gone.
+- Open: prototype playback/clicking through the reactions was not automated; the Figma report
+  confirms the reactions were written via `setReactionsAsync` and rendered frames exist. Manual
+  editing of individual state vectors and the four hover previews in Figma Desktop are still to be
+  reviewed by a person.
+
+Evidence: `media/maps/shiksha-states-browser.png` and `media/maps/shiksha-states-figma-desktop.png`
+(crop of the real desktop capture; the full capture is `artifacts/maps/shiksha-states/figma-desktop.png`,
+panel text `artifacts/maps/shiksha-states/figma-panel.txt`). A separate single-frame bundle with
+the same computed-style SVG confirmed `rgb(...)` fills render colored in Figma after the serializer
+switched from hex back to computed color syntax. Automated checks:
+`tests/map-states.test.mjs` (synthetic SVG map, stylesheet outline, tooltip hover states) and
+`tests/map-prototype.test.mjs` (variant frames, vector `svgPath`, prototype reactions).
+
 ## Score each dimension independently
 
 | Signal | Metric and investigation |

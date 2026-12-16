@@ -4,7 +4,7 @@ import {createServer} from "node:http"
 import {randomBytes,randomUUID,timingSafeEqual} from "node:crypto"
 import {pathToFileURL} from "node:url"
 import {unpack,sanitizeSourceUrl} from "../shared/schema.ts"
-import {validateViews,routeKey} from "../shared/identity.ts"
+import {validateViews,routeKey,isLocalhost} from "../shared/identity.ts"
 
 const MiB=1024*1024, CHUNK=256*1024
 const random=()=>randomBytes(24).toString("hex")
@@ -82,6 +82,8 @@ export async function startBridge({port=4179,token=random(),leaseMs=15000,waitMs
  let key,url
  try{const target=new URL(b.url);key=await routeKey(target.href);url=sanitizeSourceUrl(target.href)}catch{}
  requireThat(key&&url&&url.length<=512,"Invalid target URL or credentials")
+ // Bridge only supports localhost/loopback URLs (after credentials validation)
+ requireThat(isLocalhost(b.url),"Bridge only supports localhost URLs. For published websites, use guided browser capture.",403)
  const viewports=b.viewports??[{label:"Current",width:0,height:0}]
  requireThat(Array.isArray(viewports)&&viewports.length>0&&viewports.length<=12&&viewports.every(v=>v&&typeof v.label==="string"&&v.label.length<=48&&((v.width===0&&v.height===0)||[v.width,v.height].every(n=>Number.isInteger(n)&&n>=240&&n<=3840))),"Invalid viewport list")
  requireThat(jobs.size<24&&[...jobs.values()].filter(j=>!terminal.has(j.status)).length<8,"Bridge queue full. Finish or cancel a job.",429)

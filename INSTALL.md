@@ -1,4 +1,4 @@
-# Install To Figma 0.3.13
+# Install To Figma 0.3.14
 
 Use these three packages or unpack **To-Figma-Complete.zip** once. Keep the extracted folders in place. A browser or Figma development registration points at the folder you choose.
 
@@ -12,7 +12,7 @@ For this build, use the supplied archives or run `npm ci` and `npm run package` 
 
 For an existing source checkout the equivalent folders are `dist/extension`, `dist/plugin` and `dist/bridge`. Never load the source folder named `extension` or a test build under artifacts.
 
-Check the build you loaded in the extension's **Details** and the plugin footer. The **0.3.13** build includes the **Capture viewports** panel and scoped visual capture for maps. If the picker has only a **+ Viewport** button, run `npm.cmd run package`, remove the old folder from `chrome://extensions` (or `edge://extensions`), and load the new one.
+Check the build you loaded in the extension's **Details** and the plugin footer. The **0.3.14** build includes the **Capture viewports** panel and scoped visual capture for maps. If the picker has only a **+ Viewport** button, run `npm.cmd run package`, remove the old folder from `chrome://extensions` (or `edge://extensions`), and load the new one.
 
 ## Windows
 
@@ -27,12 +27,23 @@ Extract the ZIPs in Finder. Use the browser and Figma steps above. Install Node.
 
 ## Pair and import localhost
 
+**The local bridge is only required for localhost/loopback URLs** (e.g., `http://localhost:3000`, `http://127.0.0.1:5173`). For published websites (https://example.com, https://github.com, etc.), you **never need the bridge** — use guided browser capture directly from the extension.
+
 1. Start your app and open its **exact URL** in Chrome or Edge. Keep that tab active in its browser window. You can include a port, query and hash route. Keep passwords and access keys out of the URL.
 2. Click the **To Figma** toolbar icon on the target page, then **Bridge**. In the separate extension window enter the printed address and token. In the launcher, type **u** then Enter for the address or **t** then Enter for the token. You can also select and copy them manually. Keep tokens private. Clipboard history can sync. Choose **Pair this page**. Close the small pairing window. Keep the picker open.
 3. Run **To Figma · Local** in Figma Desktop. Open **Bridge & Setup**, enter `http://localhost:4179` and the same token, then **Connect / Test**. Check the browser and tab. The service binds only to IPv4 loopback. The plugin uses the equivalent localhost address because Figma rejects numeric dev domains in this build.
 4. In **URL to Figma**, enter the tab URL including path, query and hash. Leave **Current tab** selected for the original state. For three sizes, clear **Current tab** and select **Desktop** (1440 × 900), **Tablet** (768 × 1024) and **Mobile** (390 × 844). Leave nested scrollables and Auto Layout checked. Design system generation and component extraction are optional. Keep components off unless testing.
 5. **Allow live frame reloads** is off by default. Enable it only if it is safe for the site to load again. It helps when a window cannot fit a requested size. Frames can run app scripts again, lose unsaved state or be blocked. Keep it off for sensitive apps. Unsupported sizes are reported. **Import** can resize the browser temporarily. Avoid changing tabs or windows until it finishes. Use **Cancel** to stop. Check the diagnostics and edit the native layers.
 6. Esc in the picker ends pairing. Stop the bridge with Ctrl+C. A new launch creates a fresh token. Reconnect both clients after restarting. Pair again after navigation, extension reload or restarting the browser.
+
+## Capture published websites (no bridge needed)
+
+For any published website (https://example.com, https://github.com, https://notion.so, etc.):
+1. Click the **To Figma** toolbar icon on the target page.
+2. Choose **Element**, **Full page**, or **Visible**, and select your viewports.
+3. Click **Copy to Figma** (or **Save bundle** for large captures).
+4. In Figma Desktop, run the plugin and paste into the **Clipboard** tab.
+5. The plugin will show guided browser capture instructions — no bridge required.
 
 ## Capture desktop, tablet and mobile in one paste
 

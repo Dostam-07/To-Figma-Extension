@@ -45,6 +45,8 @@ export type CaptureConfig = {
   maxScrollExtent: number;
   maxNodes: number;
   allowFrame: boolean;
+  captureMapStates?: boolean;
+  maxMapStates?: number;
   viewports: ViewportSpec[];
   multiPage?: MultiPageConfig;
 };
@@ -190,6 +192,7 @@ export function configKey(config: CaptureConfig): string {
     maxScrollExtent: config.maxScrollExtent,
     maxNodes: config.maxNodes,
     allowFrame: config.allowFrame,
+    mapStates: !!config.captureMapStates,
     viewports: config.viewports.map((v) => [v.id, v.width, v.height]),
   });
 }

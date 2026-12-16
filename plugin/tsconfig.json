@@ -1,5 +1,6 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": { "types": ["@figma/plugin-typings"], "lib": ["ES2020", "WebWorker"] },
-  "include": ["*.ts"]
+  "include": ["*.ts", "image-reconstruction.ts"],
+  "exclude": ["workers", "workers/*"]
 }

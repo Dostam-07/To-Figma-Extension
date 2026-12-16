@@ -2,6 +2,17 @@
 
 All notable changes to To Figma are documented here.
 
+## [0.3.14] - unreleased candidate
+
+Interactive map states and native prototype reactions.
+
+- **Hover state variants for inline SVG maps.** New `extension/map-states.ts` discovers state surfaces (tooltips, popups, dialogs) whose content changes when map elements are hovered, using synthetic pointer events against the real page listeners. `captureSelection` with `captureMapStates` records the default state and up to four labeled variants (`Default`, `Mizoram`, `Tamil Nadu`, ...), each a real re-capture of the changed state, and stores interaction records with the source SVG layer path and child path.
+- **Figma prototype reactions between variant frames.** The plugin resolves each interaction back to its imported map vector child in the default frame and writes a real `setReactionsAsync` click reaction to the destination state frame, plus a return reaction on each state frame. Unresolved layers or paths are reported as warnings and never claimed as wired.
+- **Large inline SVG maps stay native.** Inline SVG maps above 100 KB (for example the 366 KB Shikshagraha India map with 37 state paths) now serialize up to 1 MB, and external `<image href>` references are dropped individually with a warning so the surrounding vector geometry remains editable instead of rejecting the whole SVG.
+- **Map states option in the picker.** The Map states checkbox now propagates through both the quick capture path and the viewport job session path.
+- **Map state labels use the tooltip's first visible line** and capture it while the state is active, so variant names stay short (`Tamil Nadu`) instead of concatenating every tooltip statistic.
+- **Serialized SVG keeps computed styles.** `serializeSvg` now copies resolved fill, stroke, opacity and related SVG presentation properties from the live document and removes inline `style` attributes. On the Shikshagraha dashboard the stylesheet-only `.district-outline { fill: none }` had inherited the root black fill in Figma and painted a solid black silhouette over the colored states; the fixed import renders the real purple/white state fills and borders.
+
 ## [0.3.13] - unreleased candidate
 
 - Preserve visible canvas maps, tiled maps with unreadable image bytes, and identifiable cross-origin map embeds as scoped PNG fills. Keep accessible DOM, SVG, controls, text and surrounding layout in native layers.

@@ -2,7 +2,7 @@ export type SvgCheckResult =
   | { ok: true; svg: string }
   | { ok: false; reason: string };
 
-const MAX_SVG_BYTES = 100_000;
+const MAX_SVG_BYTES = 1_000_000;
 const MAX_SVG_ELEMENTS = 250;
 
 /** Validate and sanitize SVG markup at both capture and import boundaries. */
@@ -11,7 +11,7 @@ export function sanitizeSvgText(raw: string): SvgCheckResult {
     return { ok: false, reason: "Empty SVG markup" };
   }
   if (raw.length > MAX_SVG_BYTES) {
-    return { ok: false, reason: "Complex SVG (> 100 KB) omitted; kept placeholder frame" };
+    return { ok: false, reason: "Complex SVG (> 1 MB) omitted; kept placeholder frame" };
   }
   if (/<foreignObject\b/i.test(raw)) {
     return { ok: false, reason: "SVG foreignObject omitted; kept placeholder frame" };

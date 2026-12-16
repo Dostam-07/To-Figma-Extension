@@ -1,5 +1,14 @@
 # Engineering evidence
 
+## Interactive map state variants and prototype reactions
+
+- Target: the live Shikshagraha dashboard (`https://dashboard.shikshagraha.org/dashboard`) renders its India map as an inline 366 KB SVG inside `#india-map-container` with 37 `.state-path` regions, 5 external `<image>` icons, a CSS-styled `.district-outline` and a `#map-tooltip` tooltip updated by real pointer listeners.
+- The map SVG was previously rejected by the capture sanitizer (over the 100 KB limit and external image hrefs), leaving a placeholder frame with no vector content. Inline SVG now serializes up to 1 MB and drops only external `<image>` nodes with the warning `svg · SVG external image omitted; remaining vectors kept`.
+- The first Figma import of the serialized map rendered a solid black India silhouette: stylesheet-only paint was lost and `.district-outline { fill: none; stroke: ... }` inherited the root black fill. `serializeSvg` now copies each element's computed fill/stroke/opacity presentation properties before removing inline styles, and the desktop re-import shows the real purple/white state fills and borders.
+- `captureMapStates` captures the default state plus up to four hover states as real re-captures (`Default`, `Mizoram`, `Tamil Nadu`, `Madhya Pradesh`, `Maharashtra`) and records `interactions` with the source SVG `layerPath` and child `svgPath`.
+- Figma Desktop 126.13.5 (To Figma 0.3.14, local build) imported all five variants: **Imported with structural defects**, 1089 layers, 315 text, 513 Auto Layout, 55 SVG, 4/4 assets, 67.14 px max local box error, 315 source segments, 0 unexpected overlaps, 5 overflowing text boxes, and `Prototype · 4 map state reactions created (click the map region to open the captured state; click the state frame to return)`. The map renders with colored states; prototype playback was not automated and remains open, as does manual vector editing.
+- Automated regression inputs: `tests/map-states.test.mjs` (synthetic SVG map, stylesheet border-only outline, tooltip hover states) and `tests/map-prototype.test.mjs` (variant frames, vector paths, prototype reactions); 74 automated tests.
+
 ## Structured map model: what stays editable and what cannot be flattened less
 
 - **Audit of the 0.3.13 raster fallback.** Accessible map DOM was already native before this step: on a real Leaflet page the zoom buttons, attribution, popup text and close control import as native frames, text and vectors; only the composited tile plane, a blank/tainted canvas, cleared WebGL surface or cross-origin iframe map becomes an image fill. The new model makes that split explicit instead of implicit.

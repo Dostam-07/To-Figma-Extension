@@ -26,7 +26,7 @@ Two distinctions this file keeps, because the README has to stay accurate agains
 Likewise CSS Grid supports disjoint pixel tracks and spans today; intrinsic and fractional tracks do
 not exist yet.
 
-Current version: **0.3.13**. Evidence lives in [the progress log](docs/progress.md),
+Current version: **0.3.14**. Evidence lives in [the progress log](docs/progress.md),
 [the competitive audit](docs/audits/competitive-audit.md), [the round 3 audit](docs/audits/round3-audit.md)
 and [the capability matrix](KNOWN_LIMITATIONS.md).
 
@@ -42,6 +42,7 @@ and [the capability matrix](KNOWN_LIMITATIONS.md).
 | [x] Reproducible packaging | Implemented and verified | Consecutive package runs produce identical SHA-256 and every archive entry matches the built files |
 | [x] CI stability | Implemented and verified | Consecutive runs on `main` green, including the Figma bundle gate and the docs gate |
 | Windows developer path | Implemented, verification pending | `npm run check`, `build` and the Figma bundle gate pass on a Windows runner |
+| Local-first architecture (no cloud services) | Implemented and verified | All features work without internet, no external API keys or accounts required |
 
 ## Native conversion quality
 
@@ -59,6 +60,7 @@ and [the capability matrix](KNOWN_LIMITATIONS.md).
 | CSS Grid pixel tracks and spans (subset) | Implemented, verification pending | Disjoint cell placements map to native Grid with fixed pixel tracks and spans |
 | Intrinsic and fractional Grid tracks | Planned | `fr` units, auto tracks and padded grids reproduce the browser's track sizing |
 | Maps, canvas and WebGL surfaces | Implemented, verification pending | Readable canvases stay image fills; blank or tainted canvases, unreadable tile grids and map iframes capture a scoped compositor PNG with diagnostics, keeping DOM, SVG and layout native. Verified in Figma Desktop on the 0.3.13 candidate for Leaflet, MapLibre, Google Maps, ArcGIS, Bing and an embedded OSM iframe; published-release verification pending |
+| Map hover states and prototype reactions | Implemented, verification pending | Inline SVG map tooltip/popup hover states are recorded as real re-captured variants (up to four) and the plugin writes ON_CLICK prototype navigation reactions between state frames. Candidate desktop import verified 4 reactions created on the Shikshagraha dashboard; prototype playback, manual vector editing and non-map states remain open |
 | Nested scroll capture | Implemented, verification pending | Nested scrollable content keeps its offsets and mounted rows through import |
 | Geometry validation and repair | Implemented, verification pending | Box error reported per import; repair never rasterises a subtree to pass a threshold |
 | [x] Pixel-diff attribution | Implemented and verified | Diff CLI separates flat-colour error from glyph-edge disagreement |
@@ -85,13 +87,15 @@ and [the capability matrix](KNOWN_LIMITATIONS.md).
 | Variable aliases and existing style reuse | Planned | Re-import maps to existing styles instead of duplicating |
 | Component variants | Planned | Repeated structures with state differences produce a component set |
 | Shared foundations across pages | Planned | Two pages of one product reuse one token set |
+| [x] Image Reference raster import | Implemented and verified | PNG, JPEG and GIF uploads import as one native frame with an image fill; files over 4096 px are resampled and report a raster-only warning. Covered by the plugin image-tab browser test |
+| Image Reference reconstruction pipeline | In progress | Shared plan schema, local worker modules (preprocess, OCR, region detection, classification, layout inference, style extraction, plan assembly) and four mode controls exist; the plugin orchestrator still returns "Not yet implemented" and creates no editable reconstruction or desktop evidence yet |
 
 ## Advanced workflows
 
 | Item | State | Acceptance condition |
 | --- | --- | --- |
-| Interactive state capture (hover, focus, open menu) | Planned | States are recorded by explicit user action, never simulated |
-| Native prototype connections | Planned | Documented interactions become supported Figma reactions |
+| Interactive state capture (hover, focus, open menu) | Planned | States are recorded by explicit user action, never simulated. The map-only hover tooltip/popup slice is tracked under Native conversion quality; general component states remain planned |
+| Native prototype connections | Planned | Documented interactions become supported Figma reactions. Map state navigation reactions are tracked under Native conversion quality; general prototype wiring remains planned |
 | Non-destructive re-import | Planned | Re-import reconciles with manual edits and never overwrites them |
 | Design synchronisation | Planned | A source change is reviewable as a diff before it is applied |
 | Local developer API | Planned | Authenticated, loopback-only, documented and opt-in |
