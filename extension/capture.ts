@@ -9,6 +9,8 @@ import {
 import { sanitizeSvgText } from "../shared/svg";
 import { parseMediaBreakpoints } from "../shared/viewports";
 import { appearance, clear, color, px } from "./style";
+import { captureFrameSurface, captureSurface, hasCanvasPixels, isMapFrame, tilePlane, tilesAreReadable, type ReadSurface, type SurfaceGeometry, type SurfaceImage } from "./surface";
+import { mapInfoOf, type MapInfo } from "./map-model";
 import { alignment as textAlignment, inlineText, localFontHints, measuredLine, textStyle } from "./inline-text";
 
 export function discoverBreakpoints(doc: Document = document): number[] {
@@ -504,6 +506,9 @@ export type CaptureOptions = {
   requestId?: string;
   suppliedFiles?: Map<string, File>;
   sourceUrlOverride?: string;
+  readSurface?: ReadSurface;
+  hideSurfaceOverlay?: () => () => void;
+  surfaceNeedsCapture?: () => void;
 };
 
 export async function capture(
@@ -564,6 +569,14 @@ export async function captureSelection(
   let scrollClamped = false;
   let imagesDownscaled = 0;
   let inaccessibleFrames = 0;
+  let surfaceAttempts = 0;
+  let surfaceBytes = 0;
+  const unreadableFrameSurfaces = new WeakSet<Document>();
+
+  function addAsset(data: string) {
+    if (!indexes.has(data)) indexes.set(data, assets.push(data) - 1);
+    return indexes.get(data)!;
+  }
 
   function encode(
     source: HTMLImageElement | HTMLCanvasElement | ImageBitmap,
@@ -587,12 +600,68 @@ export async function captureSelection(
       c.getContext("2d")!.drawImage(source, 0, 0, tw, th);
       const data = c.toDataURL("image/png").split(",")[1];
       if (!data) throw Error();
-      if (!indexes.has(data)) indexes.set(data, assets.push(data) - 1);
-      return indexes.get(data)!;
+      return addAsset(data);
     } finally {
       c.width = 0;
       c.height = 0;
     }
+  }
+
+  async function readGraphicalSurface(el: Element, warn: (m: string) => void, geometry?: SurfaceGeometry) {
+    const fail = (detail: string) => {
+      const message = "Graphical surface capture failed: " + detail;
+      warn(message);
+      truncationReasons.add(message);
+    };
+    const nested = el.ownerDocument !== document;
+    if (nested && el.ownerDocument === ownerDoc) {
+      fail("the independent responsive frame is offscreen");
+      return;
+    }
+    if (!options.readSurface) {
+      options.surfaceNeedsCapture?.();
+      fail("the visible surface requires browser capture");
+      return;
+    }
+    if (++surfaceAttempts > 8 || surfaceBytes >= 8 * 1024 * 1024) {
+      fail("surface budget reached");
+      return;
+    }
+    const restoreOverlay = options.hideSurfaceOverlay?.();
+    let result;
+    try {
+      result = nested
+        ? await captureFrameSurface(el, options.readSurface, signal, maxImageDimension, exploreScroll)
+        : await captureSurface(el, options.readSurface, signal, maxImageDimension, exploreScroll, geometry);
+    } finally {
+      restoreOverlay?.();
+    }
+    if (!result) {
+      fail("visible pixels were blank, obscured, offscreen, or unavailable");
+      return;
+    }
+    if (!indexes.has(result.data)) {
+      const size = Math.ceil(result.data.length * 0.75);
+      if (surfaceBytes + size > 8 * 1024 * 1024) {
+        fail("surface budget reached");
+        return;
+      }
+      surfaceBytes += size;
+    }
+    if (result.partial) {
+      const message = "Graphical surface partially captured; clipped or overlapping regions omitted";
+      warn(message);
+      truncationReasons.add(message);
+    }
+    return result;
+  }
+
+  function surfaceLayer(surface: SurfaceImage, name: string, map?: MapInfo): Layer {
+    return {
+      ...blank(), kind: "image", name,
+      box: surface.box, asset: addAsset(surface.data), fit: "cover", floating: true,
+      ...(map ? { map } : {}),
+    };
   }
 
   const fileImages = new Map<string, Promise<number | null>>();
@@ -918,6 +987,27 @@ export async function captureSelection(
       return [];
     }
     const b = el.getBoundingClientRect();
+    if (el.localName === "div" && el.childElementCount >= 2) {
+      const tiles = tilePlane(el, parentWin);
+      if (tiles) {
+        const warn = warnFor(el);
+        // Probe native image access first and let the usual DOM walk preserve
+        // each editable image layer when every loaded tile is readable.
+        if (!tilesAreReadable(tiles.images)) {
+          const bounds = tiles.geometry.bounds();
+          const surface = await readGraphicalSurface(el, warn, tiles.geometry);
+          if (surface) {
+            warn("Map tiles captured visually from the browser compositor");
+            const layer = surfaceLayer(surface, "Map tiles", mapInfoOf(el, parentWin, "tile"));
+            layer.box.x += bounds.left - left;
+            layer.box.y += bounds.top - top;
+            return [layer];
+          }
+        } else {
+          warn("Map image tiles extracted as independent image fills");
+        }
+      }
+    }
     if (s.display === "contents" || !b.width || !b.height) {
       const hasBox = s.display !== "contents";
       // Floats can paint outside a zero-height list. A zero-size border box
@@ -1020,11 +1110,13 @@ export async function captureSelection(
       if (el.querySelector("[data-private], [role=button], a, button, input, textarea, select")) score -= 5;
       return score;
     })();
+    const mapInfo = mapInfoOf(el, parentWin);
     const base = {
       widthPolicy: sizing("width"),
       heightPolicy: sizing("height"),
       role,
       interactiveState,
+      ...(mapInfo ? { map: mapInfo } : {}),
       ...appeared,
       name,
       box: { x: b.left - left, y: b.top - top, w: b.width, h: b.height },
@@ -1036,11 +1128,17 @@ export async function captureSelection(
       let asset: number | null = null;
       try {
         const c = el as HTMLCanvasElement;
-        asset = encode(c, c.width, c.height, warn);
-      } catch {
-        warn("Unreadable canvas. Empty rectangle retained");
+        if (hasCanvasPixels(c)) asset = encode(c, c.width, c.height, warn);
+      } catch { /* The backing canvas can be origin-tainted. */ }
+      if (asset === null) {
+        const visual = await readGraphicalSurface(el, warn);
+        if (visual) warn("Canvas captured visually from the browser compositor");
+        return [{
+          ...base, kind: "frame", flow: "free", clip: true, name: name === "canvas" ? "Canvas" : name,
+          children: visual ? [surfaceLayer(visual, "Canvas surface", mapInfoOf(el, parentWin, "surface"))] : [],
+        }];
       }
-      warn("Canvas captured as a local image layer");
+      warn("Canvas bitmap captured");
       return [
         {
           ...base,
@@ -1222,8 +1320,9 @@ export async function captureSelection(
     }
 
     if (el.localName === "iframe") {
+      const frame = el as HTMLIFrameElement;
+      const mapFrame = isMapFrame(frame);
       try {
-        const frame = el as HTMLIFrameElement;
         const subDoc = frame.contentDocument;
         const subWin = frame.contentWindow;
         if (subDoc?.body && subWin) {
@@ -1240,21 +1339,42 @@ export async function captureSelection(
             subDoc,
             subWin,
           );
+          if (unreadableFrameSurfaces.has(subDoc)) {
+            if (mapFrame && frame.ownerDocument === document) {
+              const visual = await readGraphicalSurface(frame, warn);
+              if (visual) {
+                node.clip = true;
+                if (node.name === "iframe") node.name = "Map";
+                node.children.push(surfaceLayer(visual, "Map surface", mapInfoOf(frame, parentWin, "surface")));
+                warn("Embedded map captured visually in a native image fill");
+                return [node];
+              }
+            } else {
+              unreadableFrameSurfaces.add(parentDoc);
+              const message = "Graphical surface capture failed inside a nested frame";
+              warn(message);
+              truncationReasons.add(message);
+            }
+          } else if (mapFrame && subKids.length) {
+            warn("Map frame extracted from accessible DOM");
+          }
           node.children.push(...subKids);
           return [node];
         }
-      } catch (e) {
-        // Check if it's a cross-origin frame
-        try {
-          const frame = el as HTMLIFrameElement;
-          if (frame.src && new URL(frame.src).origin !== parentWin.location.origin) {
-            warn("Cross-origin iframe omitted (cross-origin policy)");
-          } else {
-            warn("Inaccessible iframe omitted");
-          }
-        } catch {
-          warn("Iframe access error");
+      } catch (error) {
+        if (signal.aborted) throw error;
+      }
+      if (mapFrame) {
+        node.clip = true;
+        if (node.name === "iframe") node.name = "Map";
+        const surface = await readGraphicalSurface(frame, warn);
+        if (surface) {
+          node.children.push(surfaceLayer(surface, "Map surface", mapInfoOf(frame, parentWin, "surface")));
+          warn("Embedded map captured visually in a native image fill");
+          return [node];
         }
+      } else {
+        warn("Inaccessible iframe contents omitted");
       }
       inaccessibleFrames++;
       return [node];
@@ -1544,7 +1664,8 @@ export async function captureSelection(
       nodesOmitted > 0 ||
       scrollClamped ||
       imagesDownscaled > 0 ||
-      inaccessibleFrames > 0;
+      inaccessibleFrames > 0 ||
+      truncationReasons.size > 0;
     if (ownerWin.location.href !== initialUrl)
       throw Error("Page changed during capture");
     return {

@@ -178,6 +178,54 @@ export type JobState =
   | "cancelled"
   | "failed";
 
+type MapCounts = {
+  provider: string;
+  state?: unknown;
+  markers: number;
+  controls: number;
+  popups: number;
+  labels: number;
+  vectors: number;
+  tiles: number;
+  surfaces: number;
+  other: number;
+};
+
+function collectMaps(root: Layer): MapCounts[] {
+  const result: MapCounts[] = [];
+  const visit = (layer: Layer, current?: MapCounts) => {
+    let summary = current;
+    if (layer.map?.role === "container") {
+      summary = {
+        provider: layer.map.provider,
+        state: layer.map.state,
+        markers: 0,
+        controls: 0,
+        popups: 0,
+        labels: 0,
+        vectors: 0,
+        tiles: 0,
+        surfaces: 0,
+        other: 0,
+      };
+      result.push(summary);
+    } else if (summary && layer.map?.role) {
+      const role = layer.map.role;
+      if (role === "marker") summary.markers++;
+      else if (role === "control") summary.controls++;
+      else if (role === "popup") summary.popups++;
+      else if (role === "label") summary.labels++;
+      else if (role === "vector") summary.vectors++;
+      else if (role === "tile") summary.tiles++;
+      else if (role === "surface") summary.surfaces++;
+      else summary.other++;
+    }
+    for (const child of layer.children) visit(child, summary);
+  };
+  visit(root);
+  return result;
+}
+
 export async function render(
   data: Capture,
   smart: boolean,
@@ -756,6 +804,17 @@ export async function render(
       for (const mappings of viewportMappings)
         for (const repaired of repairReflow(mappings)) repairedLayouts.add(repaired);
     }
+    const maps = entries.flatMap((entry) => collectMaps(entry.layer));
+    for (const { node, source } of survivingMappings.values()) {
+      if (source.map?.role !== "container") continue;
+      const counts = collectMaps(source)[0];
+      if (!counts) continue;
+      try {
+        node.setPluginData("to-figma:map", JSON.stringify({ v: 1, ...counts }));
+      } catch {
+        // Plugin data is best effort; the report still carries the summary.
+      }
+    }
     const integrity = auditLayout(viewportMappings, warnings, smart);
     for (const { node, source } of survivingMappings.values()) {
       if (node.removed) continue;
@@ -816,6 +875,16 @@ export async function render(
         (componentsCreated ? ` · ${componentsCreated} components` : ""),
       `${imageByContent.size}/${data.assets.length} unique assets · ${maxError.toFixed(2)} px max local box error`,
       `Text integrity · ${integrity.sourceTextSegments} source segments · ${integrity.overlaps} unexpected overlaps · ${integrity.overflow} overflowing text boxes`,
+      ...(maps.length
+        ? [
+            `Maps · ${maps
+              .map(
+                (m) =>
+                  `${m.provider}: ${m.markers} markers, ${m.controls} controls, ${m.popups} popups, ${m.vectors} vectors native; ${m.surfaces + m.tiles} raster base`,
+              )
+              .join(" · ")}`,
+          ]
+        : []),
       ...warnings,
     ].join("\n");
 
@@ -851,6 +920,7 @@ export async function render(
       integrity,
       layoutStatus,
       repairedLayouts: repairedLayouts.size,
+      maps,
       warnings: [...warnings],
     };
     return { root, roots: liveRoots, summary, report, jobState };

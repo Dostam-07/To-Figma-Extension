@@ -1054,6 +1054,19 @@
         ["Outside ancestor / parent sizing mismatch", `${r.integrity.ancestorOverflow} / ${r.integrity.parentChildMismatch}`],
         ["Circular HUG/FILL / destroyed nodes", `${r.integrity.circularSizing} / ${r.integrity.destroyedNodes}`],
         ["Repaired items", String(r.repairedLayouts ?? 0)],
+      ...(Array.isArray(r.maps) && r.maps.length
+        ? [
+            [
+              "Maps (native markers/controls/popups/vectors; raster bases)",
+              r.maps
+                .map(
+                  (m) =>
+                    `${m.provider} ${m.markers + m.controls + m.popups + m.vectors}/${m.surfaces + m.tiles}`,
+                )
+                .join(", "),
+            ],
+          ]
+        : []),
         ["Absolute layers / measured block groups", `${r.integrity.absolute} / ${r.integrity.measuredBlocks}`],
         ["Font substitutions", String(r.substitutions?.length ?? 0)],
       ] : []),

@@ -1,5 +1,52 @@
 # Engineering evidence
 
+## Structured map model: what stays editable and what cannot be flattened less
+
+- **Audit of the 0.3.13 raster fallback.** Accessible map DOM was already native before this step: on a real Leaflet page the zoom buttons, attribution, popup text and close control import as native frames, text and vectors; only the composited tile plane, a blank/tainted canvas, cleared WebGL surface or cross-origin iframe map becomes an image fill. The new model makes that split explicit instead of implicit.
+- **Provider-independent `extension/map-model.ts`.** Detects map containers from generic cues and adapter patterns (`leaflet-container`, `maplibregl-map`, `mapboxgl-map`, `esri-view`, `#embedMap`, Google's `role="application"` map div, map iframes), assigns semantic roles (container, surface, tile, vector, marker, control, search, legend, popup, attribution, label) from accessible names/roles first and provider conventions second, and reads state only where the DOM or URL actually carries it: OSM embed iframe `bbox`/`marker`/`layer`, OSM `#map=zoom/lat/lon`, Google `@lat,lon,zoom`, Mapbox `#zoom/lat/lon`. Missing state stays missing; no default centre, zoom or geometry is invented.
+- **Schema and renderer.** `Layer.map` stores provider, role and optional discovered state. The renderer counts native markers, controls, popups, vectors, labels and raster surfaces per map, writes `to-figma:map` plugin data on the container and reports a line such as `Maps · leaflet: 1 markers, 3 controls, 1 popups, 4 vectors native; 1 raster base`.
+- **Real map evidence.** Leaflet full example (`leafletjs.com/examples/quick-start/example.html`, real marker, circle, polygon and open popup): capture tags container/tile/vector/marker/popup/control/attribution; Figma Desktop 126.13.5 (plugin header To Figma 0.3.13) imported **Imported with visual warnings**, 32 layers, 6 text, 4 Auto Layout, 5 SVG, 1/1 assets, 17.11 px max local box error, 6 source text segments, 0 unexpected overlaps, 0 overflowing text boxes, with the map line above. The canvas shows the raster tile base plus editable native marker, polygon/circle vectors, popup frame and text, zoom controls and attribution, without duplicates. Google Maps place page tags its application map container with real state `{ center: [51.5074, -0.1278], zoom: 12 }` from its URL; the MDN nested OSM embed iframe tags the container and surface with the embed's real `bounds` and `layer: mapnik`.
+- **What remains flattened by necessity.** Google Maps, MapLibre/Mapbox WebGL, ArcGIS, Bing, HERE and cross-origin iframe base maps expose no accessible vector geometry; their labels, roads and in-canvas markers stay pixels in the base map. Converting those pixels into invented vectors would violate the real-data policy. Marker/popup/search/control DOM overlays around those canvases remain native where the page renders them as DOM.
+
+## Missing maps: cause, repair and real-map evidence
+
+- **Root cause (why maps were missing).** Map content is painted in three ways the capture did not
+  read: a cross-origin `<iframe>` map (Google Maps embed, Bing, OpenStreetMap embed, Mapbox docs)
+  threw on `contentDocument` and was dropped with "Cross-origin iframe omitted"; a map drawn on a
+  `<canvas>`/WebGL element had its backing store cleared after compositing, tainted, or unreadable,
+  so `toDataURL` produced an empty rectangle; and a tiled Leaflet/OSM map consists of cross-origin
+  `<img>` tiles without CORS, so every tile failed `encode()` and became an empty rectangle.
+- **Repair.** New `extension/surface.ts` + `extension/surface-worker.ts`. Readable non-blank canvases
+  still become PNG fills ("Canvas bitmap captured"). Blank, tainted, cleared-WebGL canvases, clipped
+  image-tile planes and identifiable map iframes (attribute heuristic, not provider classes) take a
+  scoped capture of the visible surface: the worker checks the active capture session, tab and route
+  key, calls `chrome.tabs.captureVisibleTab`, crops and rounds/masks locally, discards the full
+  screenshot, rate-limits to 550 ms and returns only the scoped PNG. Same-origin nested frames are
+  mapped into top-viewport coordinates. Capture records partial masks, private-field masks, and fails
+  loudly when pixels are blank or unavailable.
+- **Real captures (Chromium, shipping extension, full-page picker capture).** Leaflet + OSM tiles
+  (1 asset, map tiles composited; 3 SVG controls/marker + 4 text native), OpenStreetMap (map tiles
+  1280×745), MapLibre GL JS WebGL canvas (1 asset 1280×800 composited), Mapbox GL JS example iframe
+  (640×399 image fill), Google Maps London (canvas bitmap 1280×800 via canvas), Google Maps embed on
+  research.ncl.ac.uk (600×450 image fill), ArcGIS Map Viewer WebGL (1280×744 composited, 54 text,
+  44 SVG chrome), Bing Maps embed (600×400 composited, 7 text), HERE WeGo WebGL (1280×800 composited
+  with DOM chrome masked) and an OpenStreetMap embed iframe inside MDN's same-origin preview wrapper
+  (302×200 image fill; failed before the nested-frame mapping fix).
+- **Figma Desktop 126.13.5, plugin header To Figma 0.3.13.** Leaflet: Imported with visual warnings,
+  21 layers, 4 text, 3 Auto Layout, 3 SVG, 1/1 assets, 5.28 px max box error, 0 overlaps. MapLibre:
+  visual warnings, 11 layers, 1 text, 2 Auto Layout, 2 SVG, 1/1 assets, 20.00 px. Google Maps:
+  visual warnings, 188 layers, 43 text, 57 Auto Layout, 1 SVG, 2/2 assets, 22.00 px, 0 overlaps.
+  ArcGIS: visual warnings, 413 layers, 54 text, 199 Auto Layout, 44 SVG, 1/1 assets, 24.00 px, 0
+  overlaps; canvas shows the real Map Viewer chrome, layers panel, basemap and attribution. Bing:
+  visual warnings, 26 layers, 7 text, 6 Auto Layout, 4 SVG, 1/1 assets, 90.00 px (a hidden aria-live
+  "Map style: road." string re-wrapped in Inter, not map geometry). OSM embed iframe nested in MDN's
+  preview: structural defects, 42 layers, 1/1 assets, 16.01 px, 0 overlaps; the only structural
+  warning is a page heading outside its ancestor (`Menlo` → Inter), the map fill is present.
+- **Regression inputs.** `tests/surface.test.mjs` covers readable canvas, cleared WebGL canvas,
+  blank canvas diagnostic, tiled cross-origin iframe with private-field mask and scroll restore, and
+  a cross-origin map iframe inside a same-origin wrapper frame. Synthetic graphics only, never
+  presented as product evidence.
+
 ## Inline fragment reflow for substituted fonts
 
 - The v0.3.11 desktop report on the homepage capture named the 3 unexpected overlaps: the fragmented inline paragraph ("The global coordination of the DNS Root...", "protocol resources is performed as the Internet As...", "Authority (IANA) functions.", "a[8] Learn more."), and both 22.0 px box errors on the first two fragments.

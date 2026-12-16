@@ -26,7 +26,7 @@ Two distinctions this file keeps, because the README has to stay accurate agains
 Likewise CSS Grid supports disjoint pixel tracks and spans today; intrinsic and fractional tracks do
 not exist yet.
 
-Current version: **0.3.12**. Evidence lives in [the progress log](docs/progress.md),
+Current version: **0.3.13**. Evidence lives in [the progress log](docs/progress.md),
 [the competitive audit](docs/audits/competitive-audit.md), [the round 3 audit](docs/audits/round3-audit.md)
 and [the capability matrix](KNOWN_LIMITATIONS.md).
 
@@ -58,6 +58,7 @@ and [the capability matrix](KNOWN_LIMITATIONS.md).
 | Flex wrapping and gaps | Implemented, verification pending | Native wrap used only where packing matches; otherwise stays measured and says why |
 | CSS Grid pixel tracks and spans (subset) | Implemented, verification pending | Disjoint cell placements map to native Grid with fixed pixel tracks and spans |
 | Intrinsic and fractional Grid tracks | Planned | `fr` units, auto tracks and padded grids reproduce the browser's track sizing |
+| Maps, canvas and WebGL surfaces | Implemented, verification pending | Readable canvases stay image fills; blank or tainted canvases, unreadable tile grids and map iframes capture a scoped compositor PNG with diagnostics, keeping DOM, SVG and layout native. Verified in Figma Desktop on the 0.3.13 candidate for Leaflet, MapLibre, Google Maps, ArcGIS, Bing and an embedded OSM iframe; published-release verification pending |
 | Nested scroll capture | Implemented, verification pending | Nested scrollable content keeps its offsets and mounted rows through import |
 | Geometry validation and repair | Implemented, verification pending | Box error reported per import; repair never rasterises a subtree to pass a threshold |
 | [x] Pixel-diff attribution | Implemented and verified | Diff CLI separates flat-colour error from glyph-edge disagreement |
