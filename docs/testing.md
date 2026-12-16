@@ -147,6 +147,28 @@ npm.cmd run diff -- artifacts/reference.png artifacts/figma.png artifacts/diff.p
 5. Inspect the difference map. Dimensions must match. Pixelmatch uses threshold 0.1, includes antialiasing, and exits nonzero above 2% changed pixels. This is an initial investigation threshold, not a measured production target. **Text antialiasing differences between Chrome and Figma renderers typically produce 2–4% changed pixels on text-heavy pages despite identical geometry** (see `scripts/diff-attribution.mjs` for per-pixel breakdown). The reference crops to the border box. Rounded corners can contain the browser backdrop. Check exterior shadows separately against the uncropped source. Never rescale a failed comparison to hide drift.
 6. Change a real text title to a longer one, add a text sibling to a details frame, and widen a purchase row by 80 px. Record clipping, reflow, spacing, and manual fixes. Undo and repeat with a second paste.
 
+### Map and graphical surface capture (0.3.13 candidate)
+
+Run `node scripts/map-browser-check.mjs <url> <map selector> artifacts/maps/<label>` against a real
+public map page (shipping extension, full-page picker capture via the real toolbar action), then
+import the saved bundle in the plugin with **Open bundle file** → **Import selected viewports** and
+record the report. Compare `browser-map.png` with the Figma window.
+
+| Provider / page | Capture result | Figma Desktop 0.3.13 |
+| --- | --- | --- |
+| Leaflet + OSM tiles (leafletjs.com quick start) | 1 asset, "Map tiles captured visually from the browser compositor", partial (controls masked) | Imported with visual warnings · 21 layers · 4 text · 3 Auto Layout · 3 SVG · 1/1 assets · 5.28 px · 0 overlaps |
+| MapLibre GL JS (WebGL canvas) | 1 asset, "Canvas captured visually from the browser compositor", partial | Imported with visual warnings · 11 layers · 1 text · 2 Auto Layout · 2 SVG · 1/1 assets · 20.00 px · 0 overlaps |
+| Google Maps (London place page) | canvas bitmap captured via canvas, 1280×800 real map pixels | Imported with visual warnings · 188 layers · 43 text · 57 Auto Layout · 1 SVG · 2/2 assets · 22.00 px · 0 overlaps |
+| ArcGIS Map Viewer (WebGL) | 1 asset, canvas captured visually, 1280×744 | Imported with visual warnings · 413 layers · 54 text · 199 Auto Layout · 44 SVG · 1/1 assets · 24.00 px · 0 overlaps |
+| Bing Maps embed | 1 asset, canvas captured visually, 600×400 | Imported with visual warnings · 26 layers · 7 text · 6 Auto Layout · 4 SVG · 1/1 assets · 90.00 px (hidden aria-live text wrapped in Inter) · 0 overlaps |
+| OpenStreetMap embed iframe inside MDN preview | 1 asset, "Embedded map captured visually in a native image fill", 302×200 | Imported with structural defects (a page heading outside its ancestor, Menlo → Inter) · 42 layers · 1/1 assets · 16.01 px · 0 overlaps |
+
+Browser captures also ran on the OpenStreetMap main map (map tiles 1280×745), the Mapbox GL JS
+example embed (640×399 image fill), the NCL external-media Google embed (600×450 image fill) and
+HERE WeGo (1280×800 canvas with DOM chrome masked); those four were captured but not imported into
+Figma Desktop in this round. Comparison screenshots: `docs/media/maps/<label>-browser-vs-figma.png`.
+
+
 ## Score each dimension independently
 
 | Signal | Metric and investigation |

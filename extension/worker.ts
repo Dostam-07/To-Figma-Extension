@@ -17,8 +17,10 @@ import {
   captureViewports,
   readMetrics,
   recoverInterrupted,
+  surfaceJobs,
   type Channel,
 } from "./viewport-job";
+import { cropSurfacePng, validSurfaceCrop } from "./surface-worker";
 import {
   interruptedLocks,
   pendingRestoreRecords,
@@ -528,6 +530,10 @@ chrome.runtime.onConnect.addListener((port) => {
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return;
+  if (message?.type === "read-rendered-surface") {
+    void readRenderedSurface(message, sender).then(reply, () => reply(null));
+    return true;
+  }
   if (
     [
       "pair-status",
@@ -574,3 +580,43 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     );
   return true;
 });
+
+let surfaceQueue: Promise<unknown> = Promise.resolve();
+let lastScreenshot = -Infinity;
+const tabActivity = new Map<number, object>();
+chrome.tabs.onActivated.addListener(({ windowId }) => tabActivity.set(windowId, {}));
+chrome.windows.onRemoved.addListener((id) => tabActivity.delete(id));
+
+function readRenderedSurface(message: { requestId: string; crop: unknown }, sender: chrome.runtime.MessageSender) {
+  const tab = sender.tab;
+  const job = tab?.id === undefined ? undefined : surfaceJobs.get(tab.id);
+  if (!tab || tab.id === undefined || !job || sender.frameId !== 0 || !sender.documentId ||
+      (job.channel.documentId && job.channel.documentId !== sender.documentId) ||
+      job.requestId !== message.requestId || job.signal.aborted ||
+      !validSurfaceCrop(message.crop as Parameters<typeof validSurfaceCrop>[0])) return Promise.resolve(null);
+  const crop = message.crop as Parameters<typeof cropSurfacePng>[1];
+  const current = async () => {
+    if (job.signal.aborted || surfaceJobs.get(tab.id!) !== job) return false;
+    const [active] = await chrome.tabs.query({ active: true, windowId: tab.windowId });
+    return active?.id === tab.id && !!active.url && /^(https?|file):/.test(active.url) &&
+      (await routeKey(active.url)) === job.channel.key;
+  };
+  const task = surfaceQueue.then(async () => {
+    const delay = 550 - (performance.now() - lastScreenshot);
+    if (delay > 0) await new Promise((done) => setTimeout(done, delay));
+    const activity = tabActivity.get(tab.windowId);
+    if (!(await current()) || activity !== tabActivity.get(tab.windowId)) return null;
+    lastScreenshot = performance.now();
+    const png = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+    if (!(await current()) || activity !== tabActivity.get(tab.windowId)) return null;
+    const live = await chrome.tabs.sendMessage(tab.id!, {
+      type: "confirm-rendered-surface",
+      requestId: job.requestId,
+    }, { documentId: sender.documentId });
+    if (!live?.ok || job.signal.aborted) return null;
+    const bytes = await cropSurfacePng(png, crop);
+    return bytes && !job.signal.aborted ? toBase64(bytes) : null;
+  });
+  surfaceQueue = task.catch(() => {});
+  return task;
+}

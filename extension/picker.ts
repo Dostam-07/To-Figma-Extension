@@ -1361,6 +1361,7 @@ async function runCapture(retry = false) {
     target,
     ...extras.filter((n) => n !== target && n.isConnected),
   ];
+  let surfaceNeedsCapture = false;
   try {
     const data = await captureSelection(
       prefs.scope === "visible" || prefs.scope === "full"
@@ -1375,6 +1376,7 @@ async function runCapture(retry = false) {
         maxScrollExtent: prefs.maxScrollExtent,
         maxNodes: prefs.maxNodes,
         visible: prefs.scope === "visible",
+        surfaceNeedsCapture: () => { surfaceNeedsCapture = true; },
       },
     );
     if (signal.aborted) return;
@@ -1382,7 +1384,7 @@ async function runCapture(retry = false) {
     button("retry").hidden =
       retry ||
       !data.warnings.some((w) => w.includes("Unreadable or unloaded image"));
-    payload = prefix + JSON.stringify(data);
+    payload = surfaceNeedsCapture ? "" : prefix + JSON.stringify(data);
     quickKey = fingerprint;
     renderStates();
     updateCopyLabel();
@@ -1390,7 +1392,9 @@ async function runCapture(retry = false) {
       allTargets.length > 1
         ? `Captured ${allTargets.length} selected elements (${data.meta?.viewport?.width ?? window.innerWidth}px).`
         : "Copies text and images, including offscreen content.",
-      ...data.warnings,
+      ...(surfaceNeedsCapture
+        ? ["Capture the current viewport to include visible map or canvas surfaces."]
+        : data.warnings),
       ...(button("retry").hidden
         ? []
         : ["Retry contacts public image hosts without cookies or a referrer."]),
@@ -1462,6 +1466,10 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
   ) => {
     if (sender.id !== chrome.runtime.id) return;
     const id = msg.requestId;
+    if (msg.type === "confirm-rendered-surface") {
+      reply({ ok: active?.id === id && !active?.ctrl.signal.aborted });
+      return;
+    }
     if (msg.type === "read-metrics") {
       void routeKey(location.href).then(
         (key) =>
@@ -1558,9 +1566,20 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
         targets.push(found.element);
       }
       const roots = targets.length ? targets : [document.body];
+      const readSurface: import("./surface").ReadSurface = async (crop) => {
+        const data = await chrome.runtime.sendMessage({ type: "read-rendered-surface", requestId: id, crop });
+        return typeof data === "string" ? data : undefined;
+      };
       const cap =
         msg.type === "capture-live-tab"
-          ? await captureSelection(roots, signal, () => {}, false, opts)
+          ? await captureSelection(roots, signal, () => {}, false, {
+              ...opts, suppliedFiles,
+              readSurface,
+              hideSurfaceOverlay: () => {
+                host.style.setProperty("visibility", "hidden", "important");
+                return () => host.style.removeProperty("visibility");
+              },
+            })
           : await captureViewportInIframe(
               msg.width,
               msg.height,

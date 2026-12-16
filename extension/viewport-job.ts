@@ -92,6 +92,12 @@ export async function send(channel: Channel, message: object) {
     : await chrome.tabs.sendMessage(channel.tabId, message);
 }
 
+export const surfaceJobs = new Map<number, {
+  channel: Channel;
+  requestId: string;
+  signal: AbortSignal;
+}>();
+
 export async function readMetrics(channel: Channel): Promise<Metrics> {
   return (await send(channel, { type: "read-metrics" })) as Metrics;
 }
@@ -392,15 +398,21 @@ export async function captureViewports(
           continue;
         }
         const method: CaptureMethod = frame ? "live-iframe" : "live-tab";
-        const res = await send(channel, {
-          type: frame ? "capture-iframe-viewport" : "capture-live-tab",
-          width: wanted.width,
-          height: wanted.height,
-          key: channel.key,
-          requestId: request.sessionId,
-          scope: request.scope,
-          options: request.options,
-        });
+        let res;
+        if (!frame) surfaceJobs.set(channel.tabId, { channel, requestId: request.sessionId, signal });
+        try {
+          res = await send(channel, {
+            type: frame ? "capture-iframe-viewport" : "capture-live-tab",
+            width: wanted.width,
+            height: wanted.height,
+            key: channel.key,
+            requestId: request.sessionId,
+            scope: request.scope,
+            options: request.options,
+          });
+        } finally {
+          if (!frame) surfaceJobs.delete(channel.tabId);
+        }
         if (signal.aborted) {
           cancelled.push(viewport.id);
           hooks.state(viewport.id, "cancelled");

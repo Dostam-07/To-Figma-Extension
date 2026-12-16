@@ -27,6 +27,7 @@ Do not open public issues for security vulnerabilities.
 ### What Captures Can Include
 - Visible and offscreen DOM text, accessibility names, image pixels
 - Form values are excluded by selector, but visible labels can be captured
+- Explicit graphical capture can use the active tab's composited pixels. The worker checks the active capture session and tab, crops locally, discards the original screenshot, and masks intersecting private fields it can inspect. A visible cross-origin map embed is an opaque image that can include labels or other information inside the map.
 - Never import sensitive content into unauthorized Figma files
 
 ### Threat Model

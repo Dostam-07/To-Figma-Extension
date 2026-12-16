@@ -37,7 +37,7 @@ extension reads the tab you point it at, the plugin builds the nodes locally, an
 between them through your clipboard or a file. Figma itself is still Figma: the plugin runs in Figma
 Desktop and your file syncs under your own plan and network.
 
-**Current version: 0.3.12** — extension and plugin are versioned together.
+**Current version: 0.3.13** — extension and plugin are versioned together.
 
 ## See it
 
@@ -77,6 +77,10 @@ those panels are added after the next desktop trial rather than mocked today.
   readouts while you choose.
 - **Shadow DOM and same-origin frames** are traversed; closed roots and cross-origin documents are
   reported, never bypassed.
+- **Maps and graphical surfaces** — readable canvases import as image fills; blank or tainted
+  canvases, unreadable tile grids and map iframes capture the visible surface as a scoped image fill
+  inside a native map frame, with diagnostics. DOM, SVG controls, text and surrounding Auto Layout
+  stay native and editable.
 - **Authenticated and private pages** work through the tab grant you give by clicking the toolbar
   icon. Pages that block injection, live in cross-origin frames, or render through WebGL have the
   limits listed in [known limitations](KNOWN_LIMITATIONS.md).
@@ -289,7 +293,7 @@ Contributions are welcome — bug reports with a real page and viewport are espe
 ```bash
 npm ci
 npm run build      # extension and plugin
-npm test           # typecheck, documentation gate, build, 65 automated tests
+npm test           # typecheck, documentation gate, build, 67 automated tests
 npm run package    # four archives plus SHA256SUMS.txt, verified
 ```
 
