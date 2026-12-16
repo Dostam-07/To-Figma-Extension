@@ -1,4 +1,4 @@
-# Install To Figma 0.3.11
+# Install To Figma 0.3.12
 
 Use these three packages or unpack **To-Figma-Complete.zip** once. Keep the extracted folders in place. A browser or Figma development registration points at the folder you choose.
 
@@ -12,7 +12,7 @@ For this build, use the supplied archives or run `npm ci` and `npm run package` 
 
 For an existing source checkout the equivalent folders are `dist/extension`, `dist/plugin` and `dist/bridge`. Never load the source folder named `extension` or a test build under artifacts.
 
-Check the build you loaded: the extension's **Details** and the plugin footer both show the version. This release is **0.3.11** and includes the **Capture viewports** panel. If the picker has only a **+ Viewport** button, an older build is loaded: run `npm.cmd run package`, remove the old folder from `chrome://extensions` (or `edge://extensions`), and load the new one.
+Check the build you loaded: the extension's **Details** and the plugin footer both show the version. This release is **0.3.12** and includes the **Capture viewports** panel. If the picker has only a **+ Viewport** button, an older build is loaded: run `npm.cmd run package`, remove the old folder from `chrome://extensions` (or `edge://extensions`), and load the new one.
 
 ## Windows
 

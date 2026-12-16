@@ -113,6 +113,28 @@ Run with Figma Desktop 126.13.5 and the plugin taken from the **published v0.3.1
   the homepage still shows 3 text overlaps in desktop, which the recorder does not predict. That is
   the next fidelity item and is not claimed as fixed.
 
+### Desktop acceptance status for 0.3.12
+
+Ran in Figma Desktop 126.13.5 with the 0.3.12 candidate plugin (header **To Figma 0.3.12**,
+Smart Auto Layout) on the same real homepage bundle:
+
+| | 0.3.11 | 0.3.12 |
+|---|---|---|
+| Status | Imported with structural defects | **Imported with visual warnings** |
+| Layers / text / Auto Layout / SVG | 123 / 45 / 60 / 2 | 123 / 45 / 60 / 2 |
+| Assets | 0/0 | 0/0 |
+| Unexpected overlaps | 3 | **0** |
+| Overflowing text boxes | 0 | 0 |
+| Max local box error | 22.00 px | 44.00 px |
+| Source text segments | 45 | 45 |
+
+The 44 px error is the inline paragraph growing by two line boxes under the substituted font:
+the lines below it and their ancestors move down by 22 px each (22 + 22 = 44 px drift from the
+captured position). The 0.3.11 report named the three overlaps and both 22 px fragments
+(`The global coordination of the DNS Root...`, `protocol resources is performed as the Internet As...`
+against each other, `Authority (IANA) functions.` and `a[8] Learn more.`); after the line-group
+reflow those overlaps are gone. Screenshot: [figma-desktop-0312-homepage.png](media/figma-desktop-0312-homepage.png).
+
 1. Record the OS, Figma version, source browser, viewport, device pixel ratio, zoom, and installed fonts. Begin with 100% zoom, DPR 1, and a new blank Design file. Capture a real page element with the shipping extension (the synthetic test fixture from `npm test` is also acceptable for a controlled rerun, and is labeled as such).
 2. Import once in each mode. Move the first result aside before the second import. Check the layer tree, image fill, accessibility-based names, warning list, and undo behavior.
 3. Before editing, click **Export comparison PNG** in the plugin. It requests [exportAsync](https://developers.figma.com/docs/plugins/api/properties/nodes-exportasync/) at 1× with absolute bounds. If host downloads fail, export the frame manually at 1× and verify the crop. Save the result to `artifacts/figma.png`.

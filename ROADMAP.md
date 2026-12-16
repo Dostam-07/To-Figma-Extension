@@ -26,7 +26,7 @@ Two distinctions this file keeps, because the README has to stay accurate agains
 Likewise CSS Grid supports disjoint pixel tracks and spans today; intrinsic and fractional tracks do
 not exist yet.
 
-Current version: **0.3.11**. Evidence lives in [the progress log](docs/progress.md),
+Current version: **0.3.12**. Evidence lives in [the progress log](docs/progress.md),
 [the competitive audit](docs/audits/competitive-audit.md), [the round 3 audit](docs/audits/round3-audit.md)
 and [the capability matrix](KNOWN_LIMITATIONS.md).
 

@@ -2,6 +2,23 @@
 
 All notable changes to To Figma are documented here.
 
+## [0.3.12] - unreleased candidate
+
+Found from the Figma Desktop report on the v0.3.11 homepage import.
+
+- **Inline text fragments no longer overlap when the substituted font wraps a line.**
+  A paragraph captured as individual rendered text fragments (inline flow the capture
+  could not rebuild as one text layer) has several fragments on the same line, so the
+  column reflow in `repairReflow` skipped the paragraph: same-line siblings start at the
+  same `y` and tripped its "children are not stacked vertically" guard. Under Inter the
+  first two fragments wrapped to one extra line (22 px each), so the desktop import
+  reported 3 unexpected text overlaps and 22.00 px max local box error on those two
+  fragments. `repairReflow` now groups fragments into visual lines for measured
+  (non-Auto Layout) frames and pushes later lines down by the tallest growth of the
+  line above, growing the frame when clipping or a fixed height does not forbid it.
+  On the real homepage capture the fragments are untouched when heights match
+  (recorder 123 layers, 45 text, 60 Auto Layout, 2 SVG, 0 overlaps).
+
 ## [0.3.11] - unreleased candidate
 
 Found by capturing the iana.org homepage with the published 0.3.10 extension.
