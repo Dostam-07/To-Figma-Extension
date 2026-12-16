@@ -79,8 +79,10 @@ those panels are added after the next desktop trial rather than mocked today.
   reported, never bypassed.
 - **Maps and graphical surfaces** — readable canvases import as image fills; blank or tainted
   canvases, unreadable tile grids and map iframes capture the visible surface as a scoped image fill
-  inside a native map frame, with diagnostics. DOM, SVG controls, text and surrounding Auto Layout
-  stay native and editable.
+  inside a native map frame, with diagnostics. Accessible map markers, vector overlays, popups,
+  controls, attribution and text stay native and editable; the report lists native overlays per map
+  provider and the state discovered in DOM attributes or permalinks. Base geometry painted only into
+  WebGL or a cross-origin frame stays raster and is not claimed as editable.
 - **Authenticated and private pages** work through the tab grant you give by clicking the toolbar
   icon. Pages that block injection, live in cross-origin frames, or render through WebGL have the
   limits listed in [known limitations](KNOWN_LIMITATIONS.md).
@@ -293,7 +295,7 @@ Contributions are welcome — bug reports with a real page and viewport are espe
 ```bash
 npm ci
 npm run build      # extension and plugin
-npm test           # typecheck, documentation gate, build, 67 automated tests
+npm test           # typecheck, documentation gate, build, 69 automated tests
 npm run package    # four archives plus SHA256SUMS.txt, verified
 ```
 

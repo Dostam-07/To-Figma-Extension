@@ -162,12 +162,21 @@ record the report. Compare `browser-map.png` with the Figma window.
 | ArcGIS Map Viewer (WebGL) | 1 asset, canvas captured visually, 1280×744 | Imported with visual warnings · 413 layers · 54 text · 199 Auto Layout · 44 SVG · 1/1 assets · 24.00 px · 0 overlaps |
 | Bing Maps embed | 1 asset, canvas captured visually, 600×400 | Imported with visual warnings · 26 layers · 7 text · 6 Auto Layout · 4 SVG · 1/1 assets · 90.00 px (hidden aria-live text wrapped in Inter) · 0 overlaps |
 | OpenStreetMap embed iframe inside MDN preview | 1 asset, "Embedded map captured visually in a native image fill", 302×200 | Imported with structural defects (a page heading outside its ancestor, Menlo → Inter) · 42 layers · 1/1 assets · 16.01 px · 0 overlaps |
+| Leaflet full example (marker, circle, polygon, popup) | 1 asset tile plane, native marker/vector/popup/control/attribution layers | Imported with visual warnings · 32 layers · 6 text · 4 Auto Layout · 5 SVG · 1/1 assets · 17.11 px · 0 overlaps · `Maps · leaflet: 1 markers, 3 controls, 1 popups, 4 vectors native; 1 raster base` |
 
 Browser captures also ran on the OpenStreetMap main map (map tiles 1280×745), the Mapbox GL JS
 example embed (640×399 image fill), the NCL external-media Google embed (600×450 image fill) and
 HERE WeGo (1280×800 canvas with DOM chrome masked); those four were captured but not imported into
 Figma Desktop in this round. Comparison screenshots: `docs/media/maps/<label>-browser-vs-figma.png`.
 
+
+Structured map metadata is checked by `tests/map-model.test.mjs` (state parsed only from real
+URL attributes/permalinks, no invented defaults; renderer separates native overlays from the raster
+base) and by the real captures above: Google Maps container state `center [51.5074, -0.1278], zoom 12`,
+MDN OSM iframe `bounds` + `layer: mapnik`, Leaflet overlay roles. Editable-vector interaction in Figma
+(clicking an overlay vector, editing its fill or moving it) was observed only as rendered native
+layers in the report and screenshot; individual node edits and prototype interactions were not
+automated in this round and remain open.
 
 ## Score each dimension independently
 

@@ -10,6 +10,7 @@ import { sanitizeSvgText } from "../shared/svg";
 import { parseMediaBreakpoints } from "../shared/viewports";
 import { appearance, clear, color, px } from "./style";
 import { captureFrameSurface, captureSurface, hasCanvasPixels, isMapFrame, tilePlane, tilesAreReadable, type ReadSurface, type SurfaceGeometry, type SurfaceImage } from "./surface";
+import { mapInfoOf, type MapInfo } from "./map-model";
 import { alignment as textAlignment, inlineText, localFontHints, measuredLine, textStyle } from "./inline-text";
 
 export function discoverBreakpoints(doc: Document = document): number[] {
@@ -655,10 +656,11 @@ export async function captureSelection(
     return result;
   }
 
-  function surfaceLayer(surface: SurfaceImage, name: string): Layer {
+  function surfaceLayer(surface: SurfaceImage, name: string, map?: MapInfo): Layer {
     return {
       ...blank(), kind: "image", name,
       box: surface.box, asset: addAsset(surface.data), fit: "cover", floating: true,
+      ...(map ? { map } : {}),
     };
   }
 
@@ -996,7 +998,7 @@ export async function captureSelection(
           const surface = await readGraphicalSurface(el, warn, tiles.geometry);
           if (surface) {
             warn("Map tiles captured visually from the browser compositor");
-            const layer = surfaceLayer(surface, "Map tiles");
+            const layer = surfaceLayer(surface, "Map tiles", mapInfoOf(el, parentWin, "tile"));
             layer.box.x += bounds.left - left;
             layer.box.y += bounds.top - top;
             return [layer];
@@ -1108,11 +1110,13 @@ export async function captureSelection(
       if (el.querySelector("[data-private], [role=button], a, button, input, textarea, select")) score -= 5;
       return score;
     })();
+    const mapInfo = mapInfoOf(el, parentWin);
     const base = {
       widthPolicy: sizing("width"),
       heightPolicy: sizing("height"),
       role,
       interactiveState,
+      ...(mapInfo ? { map: mapInfo } : {}),
       ...appeared,
       name,
       box: { x: b.left - left, y: b.top - top, w: b.width, h: b.height },
@@ -1131,7 +1135,7 @@ export async function captureSelection(
         if (visual) warn("Canvas captured visually from the browser compositor");
         return [{
           ...base, kind: "frame", flow: "free", clip: true, name: name === "canvas" ? "Canvas" : name,
-          children: visual ? [surfaceLayer(visual, "Canvas surface")] : [],
+          children: visual ? [surfaceLayer(visual, "Canvas surface", mapInfoOf(el, parentWin, "surface"))] : [],
         }];
       }
       warn("Canvas bitmap captured");
@@ -1341,7 +1345,7 @@ export async function captureSelection(
               if (visual) {
                 node.clip = true;
                 if (node.name === "iframe") node.name = "Map";
-                node.children.push(surfaceLayer(visual, "Map surface"));
+                node.children.push(surfaceLayer(visual, "Map surface", mapInfoOf(frame, parentWin, "surface")));
                 warn("Embedded map captured visually in a native image fill");
                 return [node];
               }
@@ -1365,7 +1369,7 @@ export async function captureSelection(
         if (node.name === "iframe") node.name = "Map";
         const surface = await readGraphicalSurface(frame, warn);
         if (surface) {
-          node.children.push(surfaceLayer(surface, "Map surface"));
+          node.children.push(surfaceLayer(surface, "Map surface", mapInfoOf(frame, parentWin, "surface")));
           warn("Embedded map captured visually in a native image fill");
           return [node];
         }

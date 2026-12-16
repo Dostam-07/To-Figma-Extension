@@ -7,6 +7,7 @@ All notable changes to To Figma are documented here.
 - Preserve visible canvas maps, tiled maps with unreadable image bytes, and identifiable cross-origin map embeds as scoped PNG fills. Keep accessible DOM, SVG, controls, text and surrounding layout in native layers.
 - Report unreadable, blank, and partially visible surfaces. Crop in the extension worker using the existing active-tab permission and reuse the same image asset transfer for clipboard, files, and the local bridge.
 - Capture cross-origin map iframes nested inside a same-origin wrapper frame in top-viewport coordinates.
+- Structured map model: provider-independent container/role detection (`extension/map-model.ts`), accessible state only from real attributes and permalinks, `Layer.map` metadata, native overlay vs raster base counts in the plugin report and `to-figma:map` plugin data. Accessible markers, vectors, popups, controls, attribution and text stay native; base maps that exist only as canvas/WebGL/cross-origin pixels stay raster and are not claimed as editable.
 - Verified on real maps: Leaflet/OSM tiles, OpenStreetMap, MapLibre GL JS, Mapbox GL JS example, Google Maps page and embed, ArcGIS Map Viewer, Bing Maps embed, HERE WeGo and an OpenStreetMap embed iframe inside MDN's preview frame. Figma Desktop 0.3.13 imported six of them with native layers plus one image fill and 0 unexpected text overlaps; details in `docs/progress.md` and `docs/testing.md`.
 
 ## [0.3.12] - unreleased candidate

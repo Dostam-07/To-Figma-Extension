@@ -161,6 +161,43 @@ const base = z.object({
   tableRows: z.number().optional(),
   tableColumns: z.number().optional(),
   interactiveState: z.enum(["normal", "hover", "focus", "active"]).optional(),
+  map: z
+    .object({
+      provider: z.enum([
+        "leaflet",
+        "maplibre",
+        "mapbox",
+        "google",
+        "arcgis",
+        "bing",
+        "here",
+        "openstreetmap",
+        "generic",
+      ]),
+      role: z.enum([
+        "container",
+        "surface",
+        "tile",
+        "vector",
+        "marker",
+        "control",
+        "search",
+        "legend",
+        "popup",
+        "attribution",
+        "label",
+      ]),
+      state: z
+        .object({
+          center: z.tuple([number, number]).optional(),
+          zoom: number.optional(),
+          bounds: z.tuple([number, number, number, number]).optional(),
+          marker: z.tuple([number, number]).optional(),
+          layer: z.string().max(40).optional(),
+        })
+        .optional(),
+    })
+    .optional(),
   containerName: z.string().optional(),
   inShadowDom: z.boolean().optional(),
   shadowHostTag: z.string().optional(),
