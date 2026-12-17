@@ -2,7 +2,7 @@
 
 The automated suite exercises the exact distributed extension folder and the Figma API recorder. See the [Round 3 audit](audits/round3-audit.md) for actual desktop evidence. For a manual round, review and import a bundle containing desktop, tablet and mobile, edit labels and padding, inspect scroll content and export at 1×.
 
-Use this protocol to separate browser evidence, API calls, and actual Figma output. Follow [the setup guide](../README.md#build-the-project) before running the tests.
+Use this protocol to separate browser evidence, API calls, and actual Figma output. Follow [the setup guide](../README.md#installation) before running the tests.
 
 This repository follows the [REAL DATA ONLY policy](../AGENTS.md#real-data-only-non-negotiable). Synthetic fixtures exist only inside the test suite as labeled regression inputs; they are never product evidence. Claims about real-world fidelity must come from a real website captured in a real browser session.
 
@@ -40,6 +40,17 @@ The recorder has no Figma layout engine, so this is evidence for the bundle and 
 For the IANA inline-text regression, run `node scripts/iana-native-check.mjs msedge artifacts/iana-native-v034` after building. The shipping picker captures **Current viewport** in three independent, deliberately sized browser sessions. The script verifies two source paragraphs, the three Further Reading entries and their hyperlink ranges, and the visible navigation links. It saves real browser screenshots and a combined bundle to the selected artifact directory. The script needs network access to IANA and verifies the browser side of the handoff.
 
 Open the responsive bundle in the distributed plugin in Figma Desktop. For each variant, inspect the Example Domains article at 100%, follow the link ranges in the Further Reading list, and verify the matching RFC suffixes. Record the content frame's dimensions and its paragraph children's horizontal and vertical sizing modes. Resize it and record native wrapping, changes to the parent height, and displacement of following content. Undo the edit before exporting at 1×. Review the import status, repaired items, font substitutions, and unresolved structural findings.
+
+### Desktop acceptance status for 0.3.14
+
+Recorded in Figma Desktop 126.13.5 on the real Shikshagraha pages after the browser toolkit and direct-paste work:
+
+- **Browser toolkit on https://shikshagraha.org/** (Chromium 1280 × 760): the shipping extension rendered the compact dock at 586.9 × 52, dark and light themes, all popovers, 80 asset cards and 3 colour swatches. Browser-only screenshots are in `docs/media/` and are not presented as Figma Desktop evidence.
+- **Quick Copy (plugin and bridge closed):** a real Shikshagraha **Footprints of the Movement** card produced a 39,721-byte clipboard envelope with `figmeta`/`figma` spans; pasting into Figma Desktop opened the missing-font modal for Comfortaa and Source Sans 3, replacing them with Inter created the native frame **Card content** at 1152 × 186 Hug with editable text layers. Decoding the Kiwi payload found 8 nodes and 0 blobs. Animation settle time matters: early copies had opacity below 1, while waiting produced opacity 1 on every layer.
+- **Native edit trial:** changing the heading text to a longer string wrapped it and grew the parent frame from 186 px to 238 px Hug; undo restored 186 px and redo returned 238 px, recorded as `docs/media/native-autolayout.gif` with `docs/media/native-layer-hierarchy.png`.
+- **Advanced Import:** the extension captured https://shikshagraha.org/ at Desktop / Web, Tablet portrait and Mobile with live frame reloads. The 20,087,013-byte bundle opened in Figma Desktop as three native frames with Generate design system on and Extract components off, status **Imported with structural defects**: 2,183 layers, 588 text, 845 Auto Layout, 3 SVG, 82 styles, 95/95 unique assets, 2007.22 px max local box error, 651 text segments, 20 unexpected overlaps, 47 overflowing, 0 scrollables; Variables showed **To Figma · Tokens** with 70 variables. With Extract components on the same bundle failed twice with `Import failed / in get_y: The node with id "15:2642" does not exist`; this remains open.
+- **Image Reference:** after fixing the disabled Reconstruct button in `plugin/ui.html`, a real 1440 × 1088 website section reconstructed 71 layers, 40 text, 2 Auto Layout, 9/9 assets, 288 px max local box error, 26 overlaps and 21 overflow, using offline geometric text blocks and falling back from Variables to Styles under the Figma plan limit. A full 1440 × 900 viewport screenshot produced 0 regions. OCR is reserved and not implemented.
+- **Maps:** real hover frames for Default, Mizoram, Tamil Nadu, Madhya Pradesh and Maharashtra were captured from the live dashboard; the earlier Figma Desktop state import evidence remains 1,089 layers, 315 text, 513 Auto Layout, 55 SVG, 0 unexpected overlaps, 4 map state prototype reactions. Prototype playback and manual vector editing remain open.
 
 ### Desktop acceptance status for 0.3.9
 

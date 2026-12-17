@@ -168,20 +168,24 @@ test("floating design dock: toolkit panels, localhost-only bridge, dual transfer
 
   // Move mouse to #card-b and assert Measure SVG renders segments + guides
   await page.mouse.move(boxB.x + 20, boxB.y + 20);
-  await page.waitForTimeout(80);
-  const measureSvgCount = await sw.evaluate(async (tabId) => {
-    const [out] = await chrome.scripting.executeScript({
-      target: { tabId },
-      func: () => {
-        const root = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"));
-        return {
-          lines: root.querySelectorAll("#measure-svg line").length,
-          texts: Array.from(root.querySelectorAll("#measure-svg text")).map((n) => n.textContent),
-        };
-      },
-    });
-    return out.result;
-  }, localTabId);
+  let measureSvgCount = { lines: 0, texts: [] };
+  for (let i = 0; i < 15; i++) {
+    await page.waitForTimeout(50);
+    measureSvgCount = await sw.evaluate(async (tabId) => {
+      const [out] = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: () => {
+          const root = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"));
+          return {
+            lines: root.querySelectorAll("#measure-svg line").length,
+            texts: Array.from(root.querySelectorAll("#measure-svg text")).map((n) => n.textContent),
+          };
+        },
+      });
+      return out.result;
+    }, localTabId);
+    if (measureSvgCount.lines >= 3) break;
+  }
   assert.ok(measureSvgCount.lines >= 3, "expected crosshair + distance line");
   assert.ok(measureSvgCount.texts.some((t) => /^\d+px$/.test(t)), "expected pixel gap label");
 

@@ -1,77 +1,147 @@
 # Install To Figma 0.3.14
 
-Use these three packages or unpack **To-Figma-Complete.zip** once. Keep the extracted folders in place. A browser or Figma development registration points at the folder you choose.
+To Figma ships as a browser extension plus a Figma Desktop development plugin. The optional local
+bridge is only needed for repeated URL imports of localhost applications. No account, API key or
+cloud conversion service is involved.
 
-For this build, use the supplied archives or run `npm ci` and `npm run package` to create them under `dist/`. Published versions are listed on the [releases page](https://github.com/Dostam-07/To-Figma-Extension/releases/latest). Each archive contains its own `extension/`, `plugin/` or `bridge/` folder. The matching `SHA256SUMS.txt` covers all four files.
+## What you need
 
-| Package | Contains | Select |
+- Chrome or Edge with Manifest V3 support.
+- Figma Desktop for the companion plugin.
+- Node.js 24 or newer only if you build from source or run the optional localhost bridge.
+- The built or extracted `extension/` and `plugin/` folders. Keep them in a stable place; both
+  browsers and Figma remember the folder you select.
+
+The current build is **0.3.14**. Package it with `npm ci && npm run package` to create archives in
+`dist/`, or use the archives attached to the [latest release](https://github.com/Dostam-07/To-Figma-Extension/releases/latest).
+Each archive contains its own folder: `extension/`, `plugin/` or `bridge/`. The matching
+`SHA256SUMS.txt` covers all four archives.
+
+| Package | Contains | Select when registering |
 | --- | --- | --- |
-| To-Figma-Browser-Extension.zip | `extension/` | The folder containing manifest.json, worker.js and picker.js |
-| To-Figma-Figma-Plugin.zip | `plugin/` | The manifest.json beside main.js and ui.html |
-| To-Figma-Local-Bridge.zip | `bridge/` | The launcher for your operating system |
+| `To-Figma-Browser-Extension.zip` | `extension/` | The folder containing `manifest.json`, `worker.js` and `picker.js` |
+| `To-Figma-Figma-Plugin.zip` | `plugin/` | `manifest.json` beside `main.js` and `ui.html` |
+| `To-Figma-Local-Bridge.zip` | `bridge/` | The launcher for your operating system |
+| `To-Figma-Complete.zip` | All three folders | Extract once and use the folders above |
 
-For an existing source checkout the equivalent folders are `dist/extension`, `dist/plugin` and `dist/bridge`. Never load the source folder named `extension` or a test build under artifacts.
+Never load the source `extension/` folder or a test build under `artifacts/` into the browser. The
+compiled files live in `dist/extension` (or the extracted release folder).
 
-Check the build you loaded in the extension's **Details** and the plugin footer. The **0.3.14** build includes the **Capture viewports** panel and scoped visual capture for maps. If the picker has only a **+ Viewport** button, run `npm.cmd run package`, remove the old folder from `chrome://extensions` (or `edge://extensions`), and load the new one.
+## Install the extension
 
-## Windows
+### Windows and macOS
 
-1. Use **Extract All** for each ZIP. Install [Node.js 24 or newer](https://nodejs.org/) for URL import. Restart the terminal after installation.
-2. Go to `chrome://extensions` or `edge://extensions`. Turn on Developer mode and choose **Load unpacked**. Choose the extracted **extension** folder. Pin To Figma. On updates click **Reload** and reopen the picker.
-3. In Figma Desktop, open a blank Design file, then choose **Plugins → Development → Import plugin from manifest**. Select **plugin/manifest.json**. Run **To Figma · Local**. Close and relaunch the plugin after updating its files.
-4. In the **bridge** folder double-click **Start Bridge.cmd**. Alternatively run `node bridge.mjs` there. Keep its window open.
+1. Extract the release archive, keeping the `extension/` folder together.
+2. Open `chrome://extensions` or `edge://extensions`, enable **Developer mode**, choose **Load
+   unpacked**, and select the `extension/` folder.
+3. Pin **To Figma** to the toolbar. On updates, click **Reload** in the extensions page and reopen
+   the picker; the compact dock replaces the older full-width toolbar.
+4. Open any page and click the To Figma icon. A compact single-row dock appears in the bottom-right
+   corner. On first run, dismiss the short onboarding tip.
 
-## macOS
+The dock supports dark and light themes through **More → Settings → Theme**. It needs only
+`activeTab`, `scripting`, `storage` and `alarms`; no host permissions are granted.
 
-Extract the ZIPs in Finder. Use the browser and Figma steps above. Install Node.js 24 or newer. Open **Start Bridge.command** in the extracted bridge folder. If the script cannot run, open Terminal in that folder and run `node bridge.mjs` directly. Use Command instead of Ctrl for clipboard shortcuts. macOS has not been tested in this release.
+## Install the Figma plugin
 
-## Pair and import localhost
+1. Open Figma Desktop and open a blank Design file.
+2. Choose **Plugins → Development → Import plugin from manifest**.
+3. Select `plugin/manifest.json` from the extracted release or `dist/plugin`.
+4. Run **Plugins → Development → To Figma · Local**. The plugin header should read **To Figma
+   0.3.14**.
+5. After updating plugin files, close the plugin, restart Figma if the old version remains cached,
+   and run the plugin again.
 
-**The local bridge is only required for localhost/loopback URLs** (e.g., `http://localhost:3000`, `http://127.0.0.1:5173`). For published websites (https://example.com, https://github.com, etc.), you **never need the bridge** — use guided browser capture directly from the extension.
+The plugin has four tabs: **Clipboard**, **URL to Figma**, **Bridge & Setup** and **Image
+Reference**. Quick Copy does not need the plugin open at all.
 
-1. Start your app and open its **exact URL** in Chrome or Edge. Keep that tab active in its browser window. You can include a port, query and hash route. Keep passwords and access keys out of the URL.
-2. Click the **To Figma** toolbar icon on the target page, then **Bridge**. In the separate extension window enter the printed address and token. In the launcher, type **u** then Enter for the address or **t** then Enter for the token. You can also select and copy them manually. Keep tokens private. Clipboard history can sync. Choose **Pair this page**. Close the small pairing window. Keep the picker open.
-3. Run **To Figma · Local** in Figma Desktop. Open **Bridge & Setup**, enter `http://localhost:4179` and the same token, then **Connect / Test**. Check the browser and tab. The service binds only to IPv4 loopback. The plugin uses the equivalent localhost address because Figma rejects numeric dev domains in this build.
-4. In **URL to Figma**, enter the tab URL including path, query and hash. Leave **Current tab** selected for the original state. For three sizes, clear **Current tab** and select **Desktop** (1440 × 900), **Tablet** (768 × 1024) and **Mobile** (390 × 844). Leave nested scrollables and Auto Layout checked. Design system generation and component extraction are optional. Keep components off unless testing.
-5. **Allow live frame reloads** is off by default. Enable it only if it is safe for the site to load again. It helps when a window cannot fit a requested size. Frames can run app scripts again, lose unsaved state or be blocked. Keep it off for sensitive apps. Unsupported sizes are reported. **Import** can resize the browser temporarily. Avoid changing tabs or windows until it finishes. Use **Cancel** to stop. Check the diagnostics and edit the native layers.
-6. Esc in the picker ends pairing. Stop the bridge with Ctrl+C. A new launch creates a fresh token. Reconnect both clients after restarting. Pair again after navigation, extension reload or restarting the browser.
+## Quick Copy: paste directly onto the canvas (no plugin needed)
 
-## Capture published websites (no bridge needed)
+Use Quick Copy for one selected element, card or small subtree.
 
-For any published website (https://example.com, https://github.com, https://notion.so, etc.):
-1. Click the **To Figma** toolbar icon on the target page.
-2. Choose **Element**, **Full page**, or **Visible**, and select your viewports.
-3. Click **Copy to Figma** (or **Save bundle** for large captures).
-4. In Figma Desktop, run the plugin and paste into the **Clipboard** tab.
-5. The plugin will show guided browser capture instructions — no bridge required.
+1. Open a public page or localhost app and click the To Figma toolbar icon.
+2. Hover and click the element you want, or use the selection controls. Wait for page entrance
+   animations to settle so opacity and transforms reach their final values.
+3. Open the copy menu and choose **Quick Copy**. Wait for the copied confirmation.
+4. In Figma Desktop, close the plugin panel and press **Ctrl+V** on a blank canvas.
+5. If Figma says fonts are missing (for example Comfortaa or Source Sans 3), choose an installed
+   fallback such as **Inter** and click **Replace fonts**.
+6. Inspect the native frame, text layers and Auto Layout controls. Quick Copy creates editable
+   frames, text, rectangles and image fills, not a screenshot.
 
-## Capture desktop, tablet and mobile in one paste
+Quick Copy handles small inline SVG icons by rasterising them individually with a warning. For
+complex vector sites, multiple viewports, design tokens or map states, use Advanced Import.
 
-1. Click **To Figma** on the page you want. The picker's bottom bar shows **Capture viewports** with **Desktop / Web 1440×900**, **Tablet portrait 768×1024** and **Mobile 390×844** visible immediately, plus Large desktop, Laptop, Tablet landscape and Small mobile. **Current viewport** is selected on first use, so a single click still copies what you see.
-2. Tick the sizes you want. Numbers next to each preset are editable, **Custom** adds any width and height between 240 and 3840 px, **Select all** and **Clear** change the whole set, and the selection is remembered next time. The button reads **Copy 3 Viewports to Figma** so the count is explicit.
-3. Choose what to capture: **Element** (the selected element, multi-selection supported), **Full page** (the whole document) or **Visible** (only the current viewport, clipped). **Nested scroll** keeps scrollable containers and their content.
-4. Click **Copy**. The extension really resizes the browser window for each size, waits for the page to settle, captures that render, and then restores the window, zoom and every scroll position. The bar reports **Capturing Tablet portrait — 2 of 3**, and **Cancel** interrupts the active viewport and restores browser state. You can review and copy completed viewports, retry remaining sizes or discard the session.
-5. Paste once into the plugin. Each viewport becomes its own native frame, side by side, with editable text, Auto Layout, image fills, scroll containers and one shared design system when that option is on.
-6. If one size cannot be captured, the bar says which one and why (**Not captured: Mobile — … is hidden at this width**). **Retry failed** captures only those sizes again. The default clipboard budget is 24 MiB measured in UTF-8 bytes. Change the budget in the picker. Above the budget, choose **Save bundle** and use **Open bundle file** in the plugin.
+## Advanced Import: bundle, viewports and design system
 
-An element selected at one size is re-identified at every other size by its selector, id, test id, `aria-label` or structural path. If it is hidden, missing or replaced, that viewport is reported instead of capturing a different element.
+1. Open the page and click the To Figma toolbar icon.
+2. Open **Responsive** and select the viewports you want: **Desktop / Web 1440 × 900**, **Tablet
+   portrait 768 × 1024**, **Mobile 390 × 844** or **Current viewport**. Extra presets and custom
+   sizes are available behind **More sizes**; up to 12 viewports can run in one job.
+3. Choose the scope: **Element**, **Full page** or **Visible**. Leave nested scroll enabled if you
+   need scrollable content captured.
+4. Click the primary **Copy to Figma** action. The dock reports progress per viewport. It resizes
+   the real browser window for each size, captures that render, then restores window bounds, zoom
+   and scroll offsets.
+5. If a size cannot be captured, the dock names that viewport instead of substituting another size.
+   Use one viewport, a smaller custom size, or enable **Allow live frame reloads** only when it is
+   safe to rerun the page's scripts.
+6. If the bundle exceeds the default 24 MiB clipboard budget, click **Save bundle** instead. The
+   picker writes a `.json` bundle; in the plugin use **Open bundle file**.
+7. In Figma Desktop run **To Figma · Local**, open **Clipboard** (or **Open bundle file**), select
+   the viewports and import.
+8. Leave **Extract components** off in this build; it is known to fail on large multi-viewport
+   bundles. Turn **Generate design system** on if you want native styles and the
+   `To Figma · Tokens` variable collection.
+9. Review the report before editing. It lists layers, text segments, Auto Layout frames, SVG
+   vectors, assets, styles, font substitutions, max local box error, overlaps and overflow. A
+   non-zero defect count means the import needs repair.
 
-## Clipboard and local files
+The plugin defines `open bundle file` file uploads for saved captures; pasting raw JSON into the
+Clipboard field is rejected on purpose.
 
-No bridge or Node runtime is needed for manual selection or for multi-viewport capture. Choose the picker, select a component, use the parent/child arrows or Full page, pick viewports, click **Copy to Figma**, then paste in the plugin's **Clipboard** field. On insecure HTTP finish the copy in the extension window. A paste directly on the canvas may insert raw text. For a guided queue without a bridge, enter a URL, choose sizes and click Import. Resize and capture each exact browser viewport in order.
+## Optional localhost bridge
 
-For `file://` open the extension's **Details → Allow access to file URLs**. The file route uses clipboard capture. Standalone HTML with embedded assets works best. If local image reads are blocked, choose **Attach local images** and supply images with unique matching filenames, then check the fills. No directory access is requested. The picker matches the final filename only. Prefer a local server where names collide. Use only authorized pages and assets.
+The bridge is only for repeated URL capture of localhost or loopback apps
+(`http://localhost:3000`, `http://127.0.0.1:5173`). Public websites never need it.
+
+1. Start the local app and open its exact URL in Chrome or Edge.
+2. In the `bridge/` folder run the launcher for your system (`Start Bridge.cmd` on Windows,
+   `Start Bridge.command` on macOS) or run `node bridge.mjs`. Keep its window open.
+3. Add the printed address and token in the extension's **Bridge** setup, choose **Pair this page**,
+   and keep the picker open.
+4. In Figma, open **Bridge & Setup**, enter `http://localhost:4179` and the same token, then
+   **Connect / Test**.
+5. Use **URL to Figma** with the tab URL and select **Current tab** or explicit viewport sizes.
+6. Stop the bridge with Ctrl+C. A new launch creates a fresh token; reconnect both clients after a
+   restart. Pair again after navigation or extension reload.
+
+The bridge binds only to IPv4 loopback, uses a per-launch session token, and never opens a public
+service.
+
+## Local files and permissions
+
+- For `file://` pages, open the extension's **Details** and enable **Allow access to file URLs**.
+  Stand-alone HTML with embedded assets works best. If local image reads are blocked, use localhost
+  instead.
+- The extension keeps capture data in memory and clipboard/file transfer only. It has no analytics,
+  remote endpoint, account system or clipboard-read permission.
+- Figma's plugin sandbox allows no network domains. Captures include visible labels, images and
+  ordinary DOM text; never import sensitive content into a file you are not authorised to use.
 
 ## Troubleshooting
 
 | Symptom | Check |
 | --- | --- |
-| Missing manifest or worker | Extract the correct ZIP and choose the folder directly containing manifest.json. Figma needs the other manifest. |
-| Launcher exits | Check `node --version`. Port busy? Stop the previous bridge or run `node bridge.mjs 4180` and set port 4180 in both clients. Only 4179 and 4180 are enabled for Figma. |
-| Can't connect | Check launcher, port, token and local-network permission. Test again. If local connections are blocked, use Clipboard. |
-| No browser or wrong page | Keep the exact tab active and the picker open. Check query order and fragment. Use Open URL only if loading the page is safe, then pair it. Jobs expire after a minute of waiting. |
-| Failed dimensions | Check zoom and screen constraints. Try one size, opt into live frames if safe, or use manual viewport capture. |
-| Partial import or missing image | Inspect warnings. Check mounted content, browser origin permissions, cached backgrounds and installed fonts. Reduce the selection or split viewports on a memory warning. |
-| WebGL error before plugin starts | Check whether a blank Design file opens. A host graphics failure before import needs separate diagnosis. Avoid repeated large imports. |
+| Extension loads the old toolbar | Reload the unpacked extension in `chrome://extensions` and reopen the picker |
+| Plugin header shows an old version | Restart Figma or re-import the current `plugin/manifest.json`; development plugins cache files |
+| Missing fonts after Quick Copy paste | Choose **Inter** or another installed face in Figma's missing-font dialog and click **Replace fonts**; wrapping may change |
+| `This window cannot be sized to …` | The display or browser zoom cannot fit that viewport. Try one viewport, a custom size, or enable **Allow live frame reloads** only if safe |
+| `Import failed / in get_y: node with id … does not exist` | Disable **Extract components** and import again; this is the open component extraction defect |
+| Clipboard size error | Keep the bundle under 24 MiB or choose **Save bundle** and use **Open bundle file** |
+| Image Reference produced no layers | Full-viewport screenshots can yield zero regions. Crop to a section with clear cards, columns or buttons; OCR is not implemented |
+| Plugin or picker missing controls | Make sure you loaded the built `extension/` and `plugin/` folders from the current release, not source folders |
+| Bridge will not connect | Check Node.js 24+, port and token, and that the launcher window is still running. Ports 4179 and 4180 are the enabled Figma bridge ports; use Clipboard if local connections are blocked |
 
-No conversion service is used. Your app, browser clipboard, Figma font availability, network permissions and Figma document sync have independent behavior. Captures can include visible and offscreen private information. Never import sensitive content into an unauthorized file.
+More detail on validation and known limits is in [README.md](README.md),
+[KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) and [docs/testing.md](docs/testing.md).

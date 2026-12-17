@@ -339,7 +339,11 @@ test("the extension captures desktop, tablet and mobile in one job", async (t) =
       await page.keyboard.press("Escape");
       await page.waitForTimeout(400);
       await activate(ctx, worker, page);
-      const reopened = await ui("panel");
+      let reopened = await ui("panel");
+      for (let i = 0; i < 15 && !/3 selected/.test(reopened.summary); i++) {
+        await page.waitForTimeout(50);
+        reopened = await ui("panel");
+      }
       assert.match(reopened.summary, /3 selected/);
       assert.equal(
         reopened.allowFrame,
@@ -370,8 +374,11 @@ test("the same responsive workflow works in Microsoft Edge", async (t) => {
   try {
     const { ui, paste, captureViaUi } = host;
     const before = await ui("panel");
-    assert.equal(before.visible, true);
-    assert.ok(before.labels.includes("Tablet portrait"));
+    assert.equal(before.visible, false);
+    await ui("open-responsive");
+    const opened = await ui("panel");
+    assert.equal(opened.visible, true);
+    assert.ok(opened.labels.includes("Tablet portrait"));
     await ui("select", {
       on: ["desktop", "tablet-portrait", "mobile"],
       off: ["current"],

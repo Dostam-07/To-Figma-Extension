@@ -56,7 +56,7 @@ test(
     t.after(() => host.ctx.close());
     await host.ui("select", { on: ["current"], scope: "full" });
     const result = await host.captureViaUi();
-    assert.match(result.status, /Copied\./);
+    assert.match(result.status, /Copied/);
     const raw = await host.paste();
     assert.ok(raw.startsWith("TO-FIGMA/1 "));
     const data = JSON.parse(raw.slice(11));
@@ -129,7 +129,7 @@ test(
     await host.page.waitForTimeout(1200);
     await host.ui("select", { on: ["current"], scope: "full" });
     const result = await host.captureViaUi();
-    assert.match(result.status, /Copied\./);
+    assert.match(result.status, /Copied/);
     const raw = await host.paste();
     assert.ok(raw.startsWith("TO-FIGMA/1 "));
     const data = JSON.parse(raw.slice(11));

@@ -184,6 +184,16 @@ body{font:14px/20px Arial,sans-serif;padding:24px;background:#f4f5f9}
 
   await page.mouse.click(c1Box.x + 10, c1Box.y + 10);
   await page.waitForTimeout(150);
+  await worker.evaluate(async (id) => {
+    await chrome.scripting.executeScript({
+      target: { tabId: id },
+      func: () => {
+        const root = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"));
+        root.querySelector("#inspect").click();
+      },
+    });
+  }, tabId);
+  await page.waitForTimeout(100);
   state = await readOverlay();
   assert.match(state.title, /^Vector card/);
   assert.ok(state.crumbs.includes("Vector card"));
@@ -199,7 +209,7 @@ body{font:14px/20px Arial,sans-serif;padding:24px;background:#f4f5f9}
   assert.equal(state.multiBadge, "+1");
   assert.equal(state.multiCount, 1);
 
-  // Toggle Inspector panel and click Full page button via shadow DOM click.
+  // Click Full page button via shadow DOM click (Inspector already open).
   await worker.evaluate(async (id) => {
     await chrome.scripting.executeScript({
       target: { tabId: id },
@@ -207,7 +217,6 @@ body{font:14px/20px Arial,sans-serif;padding:24px;background:#f4f5f9}
         const root = chrome.dom.openOrClosedShadowRoot(
           document.querySelector("[data-to-figma-overlay]"),
         );
-        root.querySelector("#inspect").click();
         root.querySelector("#sel-full").click();
       },
     });
@@ -218,6 +227,10 @@ body{font:14px/20px Arial,sans-serif;padding:24px;background:#f4f5f9}
   assert.match(state.metrics, /Padding/);
   assert.match(state.title, /^Container/);
 
+  await page.keyboard.press("Escape");
+  state = await readOverlay();
+  assert.equal(state.detailsOpen, false, "First Escape dismisses the open Inspector panel");
+  assert.equal(await page.locator("[data-to-figma-overlay]").count(), 1);
   await page.keyboard.press("Escape");
   assert.equal(await page.locator("[data-to-figma-overlay]").count(), 0);
 });
