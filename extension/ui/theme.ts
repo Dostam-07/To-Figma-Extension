@@ -171,15 +171,15 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--ui-accent);outl
 #dock-tooltip{position:fixed;display:none;padding:5px 10px;border-radius:8px;background:var(--ui-elevated);color:var(--ui-ink);border:1px solid var(--ui-border);box-shadow:var(--ui-shadow);font-size:12.5px;font-weight:500;white-space:nowrap;pointer-events:none;z-index:20}
 
 /* Transient Toast / Progress pill */
-#toast{position:fixed;bottom:84px;left:50%;transform:translateX(-50%);display:none;align-items:center;gap:10px;padding:8px 14px;border-radius:10px;background:var(--ui-bg);color:var(--ui-ink);border:1px solid var(--ui-border);box-shadow:var(--ui-pop-shadow);font-size:13px;font-weight:500;pointer-events:auto;z-index:15;max-width:min(90vw,520px)}
+#toast{position:fixed;top:16px;left:50%;transform:translateX(-50%);display:none;align-items:center;gap:10px;padding:8px 14px;border-radius:10px;background:var(--ui-bg);color:var(--ui-ink);border:1px solid var(--ui-border);box-shadow:var(--ui-pop-shadow);font-size:13px;font-weight:500;pointer-events:none;z-index:15;max-width:min(90vw,480px)}
 #toast.open{display:flex}
 #toast-msg{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#toast-action{padding:4px 10px;border:0;border-radius:7px;background:var(--ui-accent);color:var(--ui-accent-ink);font-size:12.5px;font-weight:600;cursor:pointer}
-#toast-close{width:26px;height:26px;border:0;border-radius:6px;background:transparent;color:var(--ui-muted);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+#toast-action{padding:4px 10px;border:0;border-radius:7px;background:var(--ui-accent);color:var(--ui-accent-ink);font-size:12.5px;font-weight:600;cursor:pointer;pointer-events:auto}
+#toast-close{width:26px;height:26px;border:0;border-radius:6px;background:transparent;color:var(--ui-muted);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;pointer-events:auto}
 #toast-close:hover{background:var(--ui-hover);color:var(--ui-ink)}
 
 /* Shared Floating Popover System */
-.popover{position:fixed;bottom:84px;left:50%;transform:translateX(-50%);width:max-content;min-width:280px;max-width:min(94vw,440px);max-height:calc(100vh - 108px);overflow-y:auto;padding:14px;border-radius:14px;background:var(--ui-bg);color:var(--ui-ink);border:1px solid var(--ui-border);box-shadow:var(--ui-pop-shadow);pointer-events:auto;z-index:12;display:none}
+.popover{position:fixed;bottom:84px;left:50%;transform:translateX(-50%);width:max-content;min-width:280px;max-width:min(94vw,520px);max-height:calc(100vh - 108px);overflow-y:auto;padding:14px;border-radius:14px;background:var(--ui-bg);color:var(--ui-ink);border:1px solid var(--ui-border);box-shadow:var(--ui-pop-shadow);pointer-events:auto;z-index:12;display:none}
 .popover.open{display:block}
 .pop-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
 .pop-title{font-size:14px;font-weight:600;color:var(--ui-ink);margin:0}
@@ -208,7 +208,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--ui-accent);outl
 .menu-divider{height:1px;background:var(--ui-border);margin:6px 0}
 
 /* Responsive Device Cards */
-.vp-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.vp-cards{display:grid;grid-template-columns:repeat(2,minmax(216px,1fr));gap:8px;margin-bottom:10px}
 .vp-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 10px;border-radius:10px;background:var(--ui-elevated);border:1px solid var(--ui-border);cursor:pointer;transition:background var(--dur),border-color var(--dur)}
 .vp-row:hover{background:var(--ui-hover)}
 .vp-row.selected{border-color:var(--ui-accent);background:var(--ui-accent-soft)}
@@ -260,5 +260,13 @@ input[type="checkbox"]{accent-color:var(--ui-accent);cursor:pointer}
   .more-overflow{display:flex;flex-wrap:wrap}
   .vp-cards{grid-template-columns:1fr}
   #panel-inspector{width:calc(100vw - 24px);left:12px;right:12px}
+  #to-figma-dock{padding:6px;gap:2px;max-width:calc(100vw - 16px)}
+  #dock-grip{width:30px}
+  .dock-btn{width:34px;height:36px}
+  .dock-sep{margin:0 2px}
+  #copy-primary{padding:0 9px;font-size:12.5px}
+  #copy-chevron{width:24px}
+  #sel-bar{max-width:calc(100vw - 16px);overflow-x:auto}
+  #sel-bar button span{display:none}
 }
 </style>`;

@@ -532,7 +532,7 @@
     <label>Max dimension <input type="number" id="recon-max-dim" min="1024" max="8192" value="4096" step="256" style="width: 80px" /> px (larger = more detail, slower)</label>
   </div>
   <div class="custom-dims" style="margin-top: 4px">
-    <label>OCR language <input type="text" id="recon-lang" value="eng" style="width: 60px" placeholder="eng" /> (e.g., eng, chi_sim, jpn, kor)</label>
+    <label title="Reserved for the OCR worker. The current local pipeline emits editable geometric text blocks.">OCR language (reserved; current build uses geometric text blocks) <input type="text" id="recon-lang" value="eng" style="width: 60px" placeholder="eng" /></label>
   </div>
   <div class="actions">
     <button id="reconstruct-btn" class="primary" type="button" style="flex: 1" disabled>Reconstruct to Figma</button>
@@ -677,6 +677,7 @@
   const sessionHistory = [];
   const seenCaptureIds = new Set();
   let layoutMode = "smart";
+  let selectedImageFile = null;
   let busy = false;
   let activeTab = "url";
   let queue = null;
@@ -1470,6 +1471,7 @@
   imgFile.onchange = () => {
     const f = imgFile.files?.[0];
     if (f) {
+      selectedImageFile = f;
       void submitImageFile(f);
       updateImagePreview(f);
     }
@@ -1485,6 +1487,7 @@
     imgDrop.classList.remove("over");
     const f = e.dataTransfer?.files?.[0];
     if (f) {
+      selectedImageFile = f;
       void submitImageFile(f);
       updateImagePreview(f);
     }
@@ -1498,6 +1501,7 @@
     imgPreviewDims.textContent = `${file.type}`;
     imgPreviewSize.textContent = `${(file.size / 1024).toFixed(1)} KB`;
     imgPreview.hidden = false;
+    reconstructBtn.disabled = false;
 
     // Clean up object URL after a delay
     setTimeout(() => URL.revokeObjectURL(url), 30000);
@@ -1513,6 +1517,7 @@
     );
     if (file) {
       event.preventDefault();
+      selectedImageFile = file;
       void submitImageFile(file);
       updateImagePreview(file);
       return;
@@ -1526,6 +1531,7 @@
           event.preventDefault();
           const blob = item.getAsFile();
           if (blob) {
+            selectedImageFile = blob;
             void submitImageFile(blob);
             updateImagePreview(blob);
           }
@@ -1539,7 +1545,7 @@
   reconstructBtn.onclick = async () => {
     if (busy) return;
 
-    const file = imgFile.files?.[0] || (imgPreviewImg.src && !imgPreview.hidden ? await fetch(imgPreviewImg.src).then(r => r.blob()) : null);
+    const file = selectedImageFile || imgFile.files?.[0] || (imgPreviewImg.src && !imgPreview.hidden ? await fetch(imgPreviewImg.src).then(r => r.blob()) : null);
     if (!file) {
       info.textContent = "Please select or paste an image first.";
       return;
@@ -1827,6 +1833,13 @@
       cancelBtn.disabled = !queue;
     }
     if(!pm.done&&queue?.automated){queue=null;updateGuide();info.textContent="Figma import failed. "+pm.status}
+    if (activeTab === "img" && (pm.done || pm.jobState === "failed" || pm.jobState === "cancelled")) {
+      reconstructBtn.hidden = false;
+      reconstructBtn.disabled = false;
+      reconstructCancel.hidden = true;
+      reconProgress.hidden = true;
+      cancelBtn.disabled = true;
+    }
     pendingImport = null;
     currentRequestId = null;
     save.hidden = !pm.done;

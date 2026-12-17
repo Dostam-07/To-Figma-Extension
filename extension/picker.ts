@@ -170,10 +170,17 @@ bpInfo.textContent = breakpoints.length
   : "CSS Breakpoints: none detected";
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
+function flushPrefsNow() {
+  if (!saveTimer || typeof chrome === "undefined" || !chrome.storage?.local) return;
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
+  void chrome.storage.local.set({ capturePrefs: prefs }).catch(() => {});
+}
 function savePrefs() {
   if (typeof chrome === "undefined" || !chrome.storage?.local) return;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
+    saveTimer = undefined;
     void chrome.storage.local.set({ capturePrefs: prefs }).catch(() => {});
   }, 180);
 }
@@ -396,8 +403,12 @@ function loadPrefs() {
       if (Number.isInteger(saved.clipboardMB) && saved.clipboardMB! >= 1 && saved.clipboardMB! <= 128)
         prefs.clipboardMB = saved.clipboardMB!;
       if (Array.isArray(saved.selected))
-        prefs.selected = saved.selected.filter((id) =>
-          [...VIEWPORT_PRESETS.map((p) => p.id), "current", "custom"].includes(id),
+        prefs.selected.splice(
+          0,
+          prefs.selected.length,
+          ...saved.selected.filter((id) =>
+            [...VIEWPORT_PRESETS.map((p) => p.id), "current", "custom"].includes(id),
+          ),
         );
       if (saved.sizes && typeof saved.sizes === "object")
         for (const [id, pair] of Object.entries(saved.sizes))
@@ -440,6 +451,7 @@ function notifyWorkerActive(active: boolean) {
 notifyWorkerActive(true);
 
 function stop() {
+  flushPrefsNow();
   notifyWorkerActive(false);
   lifetime.abort();
   job?.abort();
@@ -592,8 +604,14 @@ function draw() {
       btn("sel-down").disabled = !(history.length || active.firstElementChild);
       btn("sel-multi").hidden = extraCount === 0;
       get("#sel-multi-count").textContent = `+${extraCount}`;
-      const barTop = r.top > 48 ? r.top - 46 : Math.min(window.innerHeight - 130, r.bottom + 8);
-      selBar.style.left = `${Math.max(8, Math.min(window.innerWidth - 360, r.left))}px`;
+      const fullHeight = r.top <= 48 && r.bottom >= window.innerHeight - 130;
+      const barTop = fullHeight
+        ? Math.max(14, window.innerWidth >= 980 ? window.innerHeight - 64 : window.innerHeight - 122)
+        : r.top > 48
+          ? r.top - 46
+          : Math.min(window.innerHeight - 130, r.bottom + 8);
+      const barLeft = fullHeight ? 16 : Math.max(8, Math.min(window.innerWidth - 380, r.left));
+      selBar.style.left = `${barLeft}px`;
       selBar.style.top = `${barTop}px`;
     } else {
       selBar.style.display = "none";
@@ -675,6 +693,12 @@ function renderHistoryList() {
   const listEl = get("#history-list");
   if (!cachedHistory.length) {
     listEl.textContent = "No saved local captures yet.";
+    void loadHistory().then((list) => {
+      if (list.length) {
+        cachedHistory = list;
+        renderHistoryList();
+      }
+    });
     return;
   }
   listEl.replaceChildren(
@@ -777,9 +801,20 @@ function sessionSummary(): string {
   const state = captureState;
   if (!state) return "";
   const captured = state.viewports.filter((v) => v.state === "captured");
-  return captured.length === state.viewports.length
-    ? `Captured ${captured.length} viewport${captured.length === 1 ? "" : "s"}.`
-    : `Captured ${captured.length} of ${state.viewports.length} viewports.`;
+  const notes = state.viewports
+    .filter((v) => v.state !== "captured")
+    .map((v) =>
+      v.reason
+        ? `Not captured: ${v.label} — ${v.reason}`
+        : `Not captured: ${v.label}`,
+    );
+  const head =
+    captured.length === 0
+      ? "Nothing was captured."
+      : captured.length === state.viewports.length
+        ? `Captured ${captured.length} viewport${captured.length === 1 ? "" : "s"}.`
+        : `Captured ${captured.length} of ${state.viewports.length} viewports.`;
+  return notes.length ? `${head}\n${notes.join("\n")}` : head;
 }
 
 function startSession(mode: "start" | "retry") {
@@ -1190,6 +1225,7 @@ btn("unit-toggle").onclick = () => {
 
 const activateMeasure = () => {
   measureMode = !measureMode;
+  if (measureMode) closeAllPopovers();
   btn("tool-measure").setAttribute("aria-pressed", String(measureMode));
   toast.show(measureMode ? "Measure active — hover elements to inspect distances." : "Measure off.");
   draw();
@@ -1259,12 +1295,12 @@ btn("vp-more").onclick = () => {
 };
 btn("vp-all").onclick = () => {
   const shown = prefs.showAllViewports ? VIEWPORT_PRESETS.map((p) => p.id) : ["desktop", "tablet-portrait", "mobile"];
-  prefs.selected = ["current", ...shown, ...(prefs.showAllViewports && prefs.custom.on ? ["custom"] : [])];
+  prefs.selected.splice(0, prefs.selected.length, "current", ...shown, ...(prefs.showAllViewports && prefs.custom.on ? ["custom"] : []));
   savePrefs();
   renderViewportPopover();
 };
 btn("vp-none").onclick = () => {
-  prefs.selected = [];
+  prefs.selected.length = 0;
   prefs.custom.on = false;
   savePrefs();
   renderViewportPopover();
@@ -1558,6 +1594,18 @@ btn("theme-capture-btn").onclick = async (e) => {
   payload = prefix + JSON.stringify(lastData);
   quickKey = configFingerprint();
   btn("preview-btn").disabled = false;
+  const counts = countCaptureNodes(lastData);
+  void saveHistoryEntry({
+    title: `${document.title || "Page"} (Light + Dark)`,
+    url: sanitizeSourceUrl(location.href) || "local",
+    viewport: lastData.meta?.viewport ?? { width: window.innerWidth, height: window.innerHeight },
+    layers: counts.layers,
+    texts: counts.texts,
+    bundle: payload,
+  }).then((list) => {
+    cachedHistory = list;
+    if (get("#popover-more").classList.contains("open")) renderHistoryList();
+  });
   updateCopyControls();
   toast.show("Captured Light + Dark theme variants.");
 };
@@ -1586,12 +1634,17 @@ for (const [id, key] of [["#vp-custom-on", "on"], ["#vp-custom-w", "width"], ["#
     const input = ev.target as HTMLInputElement;
     if (key === "on") {
       prefs.custom.on = input.checked;
-      prefs.selected = input.checked ? [...new Set([...prefs.selected, "custom"])] : prefs.selected.filter((v) => v !== "custom");
+      if (input.checked) {
+        if (!prefs.selected.includes("custom")) prefs.selected.push("custom");
+      } else {
+        const idx = prefs.selected.indexOf("custom");
+        if (idx >= 0) prefs.selected.splice(idx, 1);
+      }
     } else {
       prefs.custom[key] = input.valueAsNumber;
       if (!prefs.custom.on) {
         prefs.custom.on = true;
-        prefs.selected = [...new Set([...prefs.selected, "custom"])];
+        if (!prefs.selected.includes("custom")) prefs.selected.push("custom");
       }
     }
     savePrefs();
@@ -1632,51 +1685,68 @@ updateCopyControls();
 if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
   let active: { id: string; ctrl: AbortController; done: Promise<void> } | undefined;
   let saved: { id: string; offsets: [Element, number, number][] } | undefined;
+  const restoredIds = new Set<string>();
   function restore(id: string) {
+    if (restoredIds.has(id)) return true;
     if (saved?.id !== id) return false;
     const { offsets } = saved;
     for (const [el, x, y] of offsets)
       if (el.isConnected && (el.scrollTop !== y || el.scrollLeft !== x))
         el.scrollTo({ left: x, top: y, behavior: "instant" });
     const ok = offsets.every(([el, x, y]) => el.isConnected && Math.abs(el.scrollLeft - x) < 1 && Math.abs(el.scrollTop - y) < 1);
-    if (ok) saved = undefined;
+    if (ok) {
+      saved = undefined;
+      restoredIds.add(id);
+    }
     return ok;
   }
   const listener = (msg: any, sender: chrome.runtime.MessageSender, reply: (o: any) => void) => {
     if (sender.id !== chrome.runtime.id) return;
     const id = msg?.requestId;
-    if (msg?.type === "picker-metrics") {
-      reply({
-        dpr: window.devicePixelRatio || 1,
-        viewport: { width: window.innerWidth, height: window.innerHeight },
-        outer: { width: window.outerWidth, height: window.outerHeight },
-        scroll: { x: window.scrollX, y: window.scrollY },
-        screen: { width: screen.availWidth, height: screen.availHeight },
-        frames: Array.from(document.querySelectorAll("iframe"), (f) => ({ sameOrigin: !!f.contentDocument })),
-      });
+    if (msg?.type === "read-metrics") {
+      void routeKey(location.href).then(
+        (key) =>
+          reply({
+            availableWidth: screen.availWidth,
+            availableHeight: screen.availHeight,
+            innerWidth: window.innerWidth,
+            innerHeight: window.innerHeight,
+            outerWidth: window.outerWidth,
+            outerHeight: window.outerHeight,
+            devicePixelRatio: window.devicePixelRatio || 1,
+            key,
+          }),
+        () => reply({ ok: false }),
+      );
+      return true;
+    }
+    if (msg?.type === "confirm-rendered-surface") {
+      const current = active;
+      reply({ ok: !!current && current.id === id && !current.ctrl.signal.aborted });
       return;
     }
-    if (msg?.type === "cancel-tab-capture") {
+    if (msg?.type === "cancel-capture") {
       const current = active;
       if (current && current.id === id) {
         current.ctrl.abort();
-        void current.done.then(() => reply({ restored: restore(id) }));
+        void current.done.then(() => reply({ ok: restore(id) }));
         return true;
       }
-      reply({ restored: restore(id) });
+      reply({ ok: restore(id) });
       return;
     }
     if (msg?.type === "save-scroll") {
+      restoredIds.delete(id);
       const offsets: [Element, number, number][] = [];
       for (const el of document.querySelectorAll("*"))
         if (el.scrollTop || el.scrollLeft) offsets.push([el, el.scrollLeft, el.scrollTop]);
       if (window.scrollX || window.scrollY) offsets.push([document.documentElement, window.scrollX, window.scrollY]);
       saved = { id, offsets };
-      reply({ saved: true });
+      reply({ ok: true });
       return;
     }
     if (msg?.type === "restore-scroll") {
-      reply({ restored: restore(id) });
+      reply({ ok: restore(id) });
       return;
     }
     if (!["capture-live-tab", "capture-iframe-viewport"].includes(msg?.type)) return;

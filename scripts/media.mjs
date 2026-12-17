@@ -89,6 +89,7 @@ await withPicker(async ({ page, ui }) => {
     off: ["current"],
     scope: "full",
   });
+  await ui("clear-status");
   if (!/3 selected/.test(chosen.summary))
     throw Error(`viewport selection did not take: ${chosen.summary}`);
   await page.waitForTimeout(250);

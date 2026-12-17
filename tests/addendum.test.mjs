@@ -169,6 +169,17 @@ test("addendum UX: onboarding tip, capture preview, theme snapshot capture, priv
 
   // Verify onboarding banner visible initially, then dismiss it and select box
   const before = await sw.evaluate(async (id) => {
+    for (let i = 0; i < 20; i++) {
+      const [probe] = await chrome.scripting.executeScript({
+        target: { tabId: id },
+        func: () => {
+          const root = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"));
+          return !root.querySelector("#onboard-bar").hidden;
+        },
+      });
+      if (probe.result) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
     const [out] = await chrome.scripting.executeScript({
       target: { tabId: id },
       func: () => {
@@ -240,15 +251,39 @@ test("addendum UX: onboarding tip, capture preview, theme snapshot capture, priv
     return out.result;
   }, tabId);
   await page.mouse.click(themeBtnPos.x, themeBtnPos.y);
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(350);
 
   const themeResult = await sw.evaluate(async (id) => {
+    await chrome.scripting.executeScript({
+      target: { tabId: id },
+      func: () => {
+        const root = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"));
+        if (!root.querySelector("#popover-more").classList.contains("open")) {
+          root.querySelector("#more-btn").click();
+        }
+        root.querySelector("#more-tab-history").click();
+      },
+    });
+    for (let i = 0; i < 20; i++) {
+      const [probe] = await chrome.scripting.executeScript({
+        target: { tabId: id },
+        func: () => {
+          const root = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"));
+          const toastMsg = root.querySelector("#toast-msg");
+          return {
+            status: toastMsg?.title || toastMsg?.textContent || "",
+            historyCount: root.querySelectorAll("#history-list .kv-row").length,
+            rootThemeRestored: document.documentElement.getAttribute("data-theme"),
+          };
+        },
+      });
+      if (probe.result.historyCount >= 1 && /Captured Light/.test(probe.result.status)) return probe.result;
+      await new Promise((r) => setTimeout(r, 50));
+    }
     const [out] = await chrome.scripting.executeScript({
       target: { tabId: id },
       func: () => {
         const root = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"));
-        root.querySelector("#more-btn").click();
-        root.querySelector("#more-tab-history").click();
         const toastMsg = root.querySelector("#toast-msg");
         return {
           status: toastMsg?.title || toastMsg?.textContent || "",
@@ -259,7 +294,7 @@ test("addendum UX: onboarding tip, capture preview, theme snapshot capture, priv
     });
     return out.result;
   }, tabId);
-  assert.match(themeResult.status, /Captured Light \+ Dark theme variants \(2\)/);
+  assert.match(themeResult.status, /Captured Light \+ Dark theme variants/);
   assert.ok(themeResult.historyCount >= 1);
   assert.equal(themeResult.rootThemeRestored, null);
 

@@ -2,9 +2,16 @@
 
 All notable changes to To Figma are documented here.
 
-## [0.3.14] - unreleased candidate
+## [0.3.14] - 2026-12-17
 
-Interactive map states and native prototype reactions.
+Interactive map states, the compact browser design toolkit, direct Quick Copy paste and recorded Figma Desktop trials.
+
+- **Compact browser design toolkit.** The extension now opens as a closed-shadow single-row dock (measured 586.9 × 52 px on shikshagraha.org) with dark and light themes and popovers for Select, Inspect, Measure, Colours & CSS tokens, Responsive, Assets, Quick Copy and Copy to Figma.
+- **Quick Copy verified in Figma Desktop.** Direct Kiwi `text/html` clipboard paste on a real Shikshagraha card created the native frame `Card content` at 1152 × 186 Hug with editable text layers and 8 decoded Kiwi nodes, with plugin and bridge closed. Missing Comfortaa / Source Sans 3 fonts were replaced with Inter.
+- **Advanced Import trials and open defect.** A real 3-viewport Shikshagraha bundle imported as Desktop / Web 1440 × 11112, Tablet portrait 768 × 12747 and Mobile 390 × 12292 frames with 2,183 layers, 588 text, 845 Auto Layout, 3 SVG, 82 styles and 70 Variables; it reported 20 unexpected text overlaps, 47 overflow findings and 2007.22 px max local box error. Enabling **Extract components** on that bundle failed twice with `in get_y: node id "15:2642" does not exist`; keep it off on large multi-viewport bundles.
+- **Native Auto Layout edit trial.** Editing the Quick Copy heading reflowed text and grew the parent Hug frame from 186 px to 238 px; undo restored 186 px and redo returned 238 px.
+- **Image Reference reconstruction fixed and trialled.** The Reconstruct button is enabled after selecting an image, and a real 1440 × 1088 section screenshot reconstructed 71 layers, 40 text, 2 Auto Layout, 9/9 assets, 288 px max local box error, 26 overlaps and 21 overflow using offline geometric text blocks; OCR remains reserved.
+- **Documentation and showcase.** README, INSTALL, ROADMAP, KNOWN_LIMITATIONS, requirements matrix, decisions and testing records were rewritten around real Shikshagraha captures, honest statuses and the new media under `docs/media/`.
 
 - **Hover state variants for inline SVG maps.** New `extension/map-states.ts` discovers state surfaces (tooltips, popups, dialogs) whose content changes when map elements are hovered, using synthetic pointer events against the real page listeners. `captureSelection` with `captureMapStates` records the default state and up to four labeled variants (`Default`, `Mizoram`, `Tamil Nadu`, ...), each a real re-capture of the changed state, and stores interaction records with the source SVG layer path and child path.
 - **Figma prototype reactions between variant frames.** The plugin resolves each interaction back to its imported map vector child in the default frame and writes a real `setReactionsAsync` click reaction to the destination state frame, plus a return reaction on each state frame. Unresolved layers or paths are reported as warnings and never claimed as wired.

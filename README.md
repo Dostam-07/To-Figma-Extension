@@ -4,12 +4,12 @@
   <img src="docs/media/logo.svg" alt="To Figma: a browser window with a stack of editable layers" width="104" height="104">
 </p>
 
-<h3 align="center">From the web to editable design.</h3>
+<h3 align="center">From browser to editable Figma design.</h3>
 
 <p align="center">
-  Open-source, local-first website-to-Figma converter for Chrome, Edge and Figma Desktop. Capture a
-  live page or localhost app and import native Figma layers: editable text, Auto Layout, responsive
-  viewports, maps and optional design-system tokens.
+  Open-source, local-first browser-to-Figma toolkit for Chrome, Edge and Figma Desktop. Capture a
+  live page or localhost app, inspect its styles in the browser, then bring native editable layers
+  into Figma: text, Auto Layout, responsive viewports, design tokens, vectors and maps.
 </p>
 
 <p align="center">
@@ -20,517 +20,543 @@
   <img alt="Requires Figma Desktop" src="https://img.shields.io/badge/figma-desktop%20plugin-F24E1E">
 </p>
 
+<p align="center">
+  <a href="#demo">Demo</a> ·
+  <a href="#quick-copy-demo-a">Quick Copy</a> ·
+  <a href="#advanced-plugin-import-demo-b">Advanced import</a> ·
+  <a href="#browser-design-toolkit">Browser toolkit</a> ·
+  <a href="#installation">Install</a> ·
+  <a href="#roadmap">Roadmap</a> ·
+  <a href="#compatibility-and-known-limitations">Limitations</a>
+</p>
+
+**Current version: 0.3.14** — extension and plugin are versioned together. This repository contains
+the 0.3.14 source build; package it with `npm run package` or use the assets on the
+[releases page](https://github.com/Dostam-07/To-Figma-Extension/releases/latest).
+
 **Get it:** [download a release](https://github.com/Dostam-07/To-Figma-Extension/releases/latest) ·
-[build from source](#build-from-source) · [full install guide](INSTALL.md)
-
-<a href="#what-it-does">What it does</a> ·
-<a href="#see-it">See it</a> ·
-<a href="#features">Features</a> ·
-<a href="#how-it-works">How it works</a> ·
-<a href="#installation">Install</a> ·
-<a href="#roadmap">Roadmap</a> ·
-<a href="#known-limitations">Limitations</a> ·
-<a href="#development-and-contributing">Development</a>
-
-Built for designers and developers who need editable Figma layers from a real page without sending
-that page to a cloud conversion service. It is not a screenshot-to-pixel importer and it does not
-promise pixel-perfect CSS reproduction; it reconstructs the DOM, text, layout and paint it can
-measure as native Figma nodes and reports what it could not reconstruct.
+[installation guide](INSTALL.md) · [build from source](#installation)
 
 No To Figma account, subscription, import credit or cloud conversion service is involved. The
-extension reads the tab you point it at, the plugin builds the nodes locally, and the capture moves
-between them through your clipboard or a file. Figma Desktop is still required for the plugin, and
-your file syncs under your own Figma plan and network.
+extension reads the tab you point it at, the plugin builds nodes locally, and the capture travels
+through your clipboard or a local file. Figma Desktop is required for the plugin, and your document
+syncs under your own Figma plan and network.
 
-**Current version: 0.3.14** — extension and plugin are versioned together.
+<p align="center">
+  <img src="docs/media/social-preview.png" alt="To Figma social preview showing the compact browser dock over a live page and the text From browser to editable design" width="720">
+</p>
 
-**Status at a glance:** the website capture, clipboard handoff, native renderer and
-package pipeline work and are covered by automated checks; Figma Desktop evidence is recorded in
-[docs/progress.md](docs/progress.md) and [docs/testing.md](docs/testing.md). Several acceptance
-checks still need a human in Figma Desktop, and some advanced features are planned rather than
-shipped. The [roadmap](#roadmap) lists every item, what is done and what remains.
+## Table of contents
 
-## What it does
+1. [Why To Figma?](#why-to-figma)
+2. [What is To Figma?](#what-is-to-figma)
+3. [Demo](#demo)
+4. [Browser design toolkit](#browser-design-toolkit)
+5. [Quick Copy (Demo A)](#quick-copy-demo-a)
+6. [Advanced plugin import (Demo B)](#advanced-plugin-import-demo-b)
+7. [Responsive capture](#responsive-capture)
+8. [Native Auto Layout and editability](#native-auto-layout-and-editability)
+9. [Design system extraction](#design-system-extraction)
+10. [Maps and interactive states](#maps-and-interactive-states)
+11. [Image Reference](#image-reference)
+12. [Website vs Figma](#website-vs-figma)
+13. [Feature matrix](#feature-matrix)
+14. [How it works](#how-it-works)
+15. [Installation](#installation)
+16. [Quick start](#quick-start)
+17. [Localhost and private apps](#localhost-and-private-apps)
+18. [Privacy and permissions](#privacy-and-permissions)
+19. [Compatibility and known limitations](#compatibility-and-known-limitations)
+20. [Roadmap](#roadmap)
+21. [Troubleshooting](#troubleshooting)
+22. [Development and testing](#development-and-testing)
+23. [Documentation and credits](#documentation-and-credits)
+24. [License](#license)
 
-| Area | What ships | Status |
+## Why To Figma?
+
+- **Editable, not flattened.** Text stays text, layout becomes native Auto Layout frames where the
+  measured geometry supports it, and colours, strokes, radii and assets remain separate native
+  properties. Any subtree that cannot be reconstructed is reported rather than silently rasterised.
+- **Local-first.** No account, API key, metering or remote conversion service. The browser extension
+  uses `activeTab` and `scripting`; the optional bridge binds only to IPv4 loopback.
+- **Two working routes.** **Quick Copy** writes native Figma `text/html` Kiwi data for direct canvas
+  paste with the plugin closed. **Advanced Import** sends a `TO-FIGMA/1` bundle to the companion
+  plugin for responsive viewports, design tokens, vectors, map states and diagnostics.
+- **A browser design toolkit, not just an export button.** Inspect computed and authored CSS, measure
+  spacing, sample colours and tokens, browse assets, switch the floating dock between dark and light,
+  and preview responsive viewports before capturing.
+- **Honest reporting.** Every import carries a layer report, font substitutions, geometry diagnostics
+  and structural warnings. Known limitations and open defects are documented below.
+
+## What is To Figma?
+
+To Figma is a Manifest V3 browser extension plus a Figma Desktop development plugin. It captures the
+live DOM, computed CSS, geometry, text ranges, loaded assets and supported graphical surfaces of a
+page, normalises that data into a shared capture schema, and feeds two output paths from one engine:
+
+1. **Quick Copy** serialises a compact selection into Figma's Kiwi format inside `text/html`, so a
+   normal paste on a Figma canvas creates a native frame. This is designed for one element, card or
+   small subtree with no plugin or bridge running.
+2. **Advanced Import** writes a checksummed `TO-FIGMA/1` bundle that the plugin renders with Smart
+   Auto Layout, optional multi-viewport frames, design-system generation, SVG vectors and an import
+   report.
+
+The current build is a toolkit in active development, not a pixel-perfect screenshot converter. The
+evidence below separates what was verified in a real browser, what was verified in Figma Desktop
+126.13.5, and what still needs verification.
+
+## Demo
+
+<p align="center">
+  <img src="docs/media/hero-demo.gif" alt="Real screen recording of the To Figma browser dock on shikshagraha.org: selection, inspector, colour tokens, responsive popover and dark to light theme switch" width="820">
+</p>
+
+<p align="center"><sub>Real screen recording of the compact dock on <a href="https://shikshagraha.org/">shikshagraha.org</a>: element selection, inspector, colour tokens, responsive popover and the dark/light themes. Captured from the shipping extension; nothing is staged or drawn by hand.</sub></p>
+
+The demonstration site is [Shikshagraha](https://shikshagraha.org/), a real public education
+initiative website and dashboard. Shikshagraha is credited as the source page; To Figma is not
+affiliated with or endorsed by it, and the captures do not modify its data.
+
+## Browser design toolkit
+
+The extension opens as a compact single-row floating dock (586.9 × 52 px measured on the live page at
+1280 × 760) with progressive popovers instead of a permanent toolbar. It runs inside a closed shadow
+root so the host page's CSS cannot leak in, and supports a dark and light theme.
+
+| | |
+| --- | --- |
+| <img src="docs/media/browser-dock-dark.png" alt="Compact dark To Figma dock on shikshagraha.org" width="520"> | <img src="docs/media/browser-dock-light.png" alt="Compact light To Figma dock on shikshagraha.org" width="520"> |
+| <sub>Compact dock, dark theme.</sub> | <sub>Compact dock, light theme (More → Settings → Theme).</sub> |
+| <img src="docs/media/hover-selection.png" alt="Hover highlight and element HUD over a live shikshagraha.org section" width="520"> | <img src="docs/media/element-selection.png" alt="Selected element with bounds and quick actions on shikshagraha.org" width="520"> |
+| <sub>Hover highlight with role and size readout.</sub> | <sub>Selected element with bounds and actions.</sub> |
+| <img src="docs/media/inspector-panel.png" alt="Computed and authored inspector panel showing typography, spacing and colour values" width="520"> | <img src="docs/media/measurement-tool.png" alt="Measurement tool showing spacing guides between elements" width="520"> |
+| <sub>Inspector: computed and authored values.</sub> | <sub>Measurement guides between real boxes.</sub> |
+| <img src="docs/media/color-picker.png" alt="Colour and CSS token panel with swatches and EyeDropper control" width="520"> | <img src="docs/media/asset-browser.png" alt="Asset browser popover listing image assets found on the page" width="520"> |
+| <sub>Colour and token panel with eyedropper.</sub> | <sub>Asset browser: 80 real image assets found on the page.</sub> |
+| <img src="docs/media/responsive-popover.png" alt="Responsive viewport popover showing Desktop, Tablet portrait and Mobile choices" width="520"> | <img src="docs/media/copy-dropdown.png" alt="Copy dropdown with Quick Copy, Copy to Figma and viewport scope options" width="520"> |
+| <sub>Responsive viewport selection.</sub> | <sub>Copy menu with the two transfer routes.</sub> |
+
+Keyboard shortcuts, element multi-selection, breadcrumbs, layout grid overlay, animation listing,
+CSS variables, local history and reconstructed code export are also part of the browser toolkit. Some
+of these advanced panels are covered by the Chromium suite and still need broader real-site review.
+
+## Quick Copy (Demo A)
+
+Quick Copy pastes a native editable frame directly onto the Figma canvas with **both the plugin and
+the bridge closed**. The extension serialises the selected subtree to Figma Kiwi `text/html` using
+`figmeta` and `figma` spans; Figma interprets a normal Ctrl/Cmd+V.
+
+<p align="center">
+  <img src="docs/media/quick-copy-shikshagraha.gif" alt="Real browser capture of a Shikshagraha card copied with Quick Copy, followed by the native editable frame after pasting in Figma Desktop" width="820">
+</p>
+
+<p align="center">
+  <img src="docs/media/quick-copy-figma.png" alt="Figma Desktop after Quick Copy paste: native Card content frame with Hug height, Auto Layout and editable text layers" width="820">
+</p>
+
+**Verified in Figma Desktop 126.13.5 (build 0.3.14):**
+
+- On [shikshagraha.org](https://shikshagraha.org/), the **Footprints of the Movement** card was
+  captured. The generated clipboard HTML envelope was 39,721 bytes and carried the `figmeta` and
+  `figma` spans plus the actual image payload.
+- Paste into a fresh Figma page opened the expected missing-font dialog for **Comfortaa** and
+  **Source Sans 3**. Choosing **Inter** as the replacement and pressing **Replace fonts** produced
+  the native frame **Card content** at **1152 × 186 Hug**, width Fill, gap 0.
+- The frame contains editable text layers **How It Shows Up on the Ground**, **Heading · Footprints
+  of the Movement**, **Every step towards improving education is an entry**, plus nested
+  **Footprints of the Movement · Flow spacing** and **p** layers. The Kiwi payload decoded to 8
+  nodes and 0 binary blobs.
+- Wait for page entrance animations to settle before copying. Early captures in testing caught text
+  and frames at opacity below 1; after waiting for the card's animation, every captured layer had
+  opacity 1.
+- Quick Copy covers frames, Auto Layout stacks, text, rectangles and image blobs. Small inline SVG
+  icons are rasterised per icon with a warning; complex vectors, multi-viewport bundles and design
+  system variables belong to Advanced Import.
+
+## Advanced plugin import (Demo B)
+
+Advanced Import sends a `TO-FIGMA/1` bundle to the **To Figma · Local** plugin. This is the route for
+multi-viewport capture, SVG vectors, design-system tokens, map state variants, component extraction
+and detailed diagnostics.
+
+<p align="center">
+  <img src="docs/media/advanced-import-shikshagraha.gif" alt="Three-viewport capture of shikshagraha.org in the browser, followed by the plugin report and three imported Figma frames" width="820">
+</p>
+
+<p align="center">
+  <img src="docs/media/advanced-import-figma.png" alt="Figma Desktop page 6 with Desktop, Tablet and Mobile frames imported from the real Shikshagraha capture" width="820">
+</p>
+
+**Verified in Figma Desktop 126.13.5 (build 0.3.14):**
+
+- The **Shikshagraha** homepage was captured through the extension clipboard route with **Allow live
+  frame reloads** on for the three selected viewports. The bundle was **20,087,013 bytes** and
+  contained **Desktop / Web 1440 × 11112**, **Tablet portrait 768 × 12747** and **Mobile 390 × 12292**
+  variants. The capture succeeded, the browser window and scroll state were restored, and the picker
+  reported **Captured 3 viewports. Copied.**
+- On a fresh Figma page, **Open bundle file** imported the bundle with **Generate design system** on
+  and **Extract components** off. The plugin header read **To Figma 0.3.14** and the report said
+  **Imported with structural defects**:
+  **2,183 layers · 588 text · 845 Auto Layout · 3 SVG · 82 styles**,
+  **95/95 unique assets**, **2007.22 px max local box error**,
+  **Text integrity 651 segments · 20 unexpected overlaps · 47 overflowing**, **0 scrollables**.
+- Three tall native frames appeared side by side: **Mobile (390 × 844)**, **Tablet portrait
+  (768 × 1024)** and **Desktop / Web (1440 × 900)**. The Variables panel showed the collection
+  **To Figma · Tokens** with **70** variables.
+- **Open defect:** with **Extract components** enabled, the same import failed twice with
+  `Import failed / in get_y: The node with id "15:2642" does not exist`. Component extraction is not
+  safe on large multi-viewport bundles in this build; leave it off.
+- The structural report is not a clean pass. The implied defects and 2007.22 px local box error mean
+  the import requires review and repair before reuse, especially around dynamic sections and missing
+  fonts. The comparison section below shows the real result rather than hiding it.
+
+## Responsive capture
+
+The extension can capture up to 12 viewports in one job by resizing the real browser window, waiting
+for each layout to settle, and restoring window bounds, zoom and scroll offsets in a `finally`
+block.
+
+<p align="center">
+  <img src="docs/media/responsive-capture.gif" alt="Responsive viewport selection and three-viewport capture on shikshagraha.org" width="820">
+</p>
+
+<p align="center">
+  <img src="docs/media/responsive-figma.png" alt="Figma Desktop showing the imported Shikshagraha mobile frame selected, with responsive frame dimensions in the Design panel" width="820">
+</p>
+
+- Presets include **Desktop / Web 1440 × 900**, **Tablet portrait 768 × 1024**, **Mobile 390 × 844**
+  and **Current viewport**, plus extra presets and custom sizes. The selection is remembered.
+- Scope can be **Element**, **Full page** or **Visible**, with nested scroll capture optional.
+- When the operating system display cannot fit a requested window size, the job reports that size by
+  name instead of silently substituting it. **Allow live frame reloads** can capture an isolated
+  same-origin frame, at the risk of rerunning page scripts or losing unsaved state.
+- The clipboard budget defaults to 24 MiB. Larger bundles are never truncated silently: save the
+  bundle to a file and open it in the plugin with **Open bundle file**.
+
+## Native Auto Layout and editability
+
+The plugin's inferred **Smart Auto Layout** converts measured row and column geometry into native
+Figma Auto Layout frames with Hug, Fill and Fixed sizing where the geometry supports it. In Figma
+Desktop, editing the Quick Copy card's heading to a longer string reflowed the text onto a second
+line and grew the parent **Card content** frame from **186 px** to **238 px** Hug. Undo restored
+**186 px**; redo returned **238 px**.
+
+<p align="center">
+  <img src="docs/media/native-autolayout.gif" alt="Real screen recording of the Figma selected Card content frame height changing from 186 to 238 Hug during undo and redo of an edited heading" width="820">
+</p>
+
+<p align="center">
+  <img src="docs/media/native-layer-hierarchy.png" alt="Figma Desktop showing the Card content frame with Hug height, Auto Layout controls and the expanded native layer hierarchy" width="820">
+</p>
+
+What is verified here: native text layers, native Auto Layout parent with Hug height, live reflow of
+the text and parent on edit, and undo/redo in Figma Desktop. What is not claimed: semantic CSS-flow
+reconstruction for every layout, or guaranteed identical reflow for arbitrary edits. Inferred Auto
+Layout is built from measured geometry; semantic document-flow Auto Layout, fractional Grid tracks,
+intrinsic tracks and full pseudo-element semantics remain on the roadmap. The automated tests and
+Figma API recorder complement this trial, but native editing checks still include manual review.
+
+## Design system extraction
+
+When **Generate design system** is enabled in Advanced Import, the plugin creates native paint and
+text styles and a **To Figma · Tokens** variable collection from the captured CSS and computed values.
+In the recorded 0.3.14 import, the report counted **82 styles (70 variables)** and Figma's Variables
+panel showed the collection with **70** variables. No components were created because component
+extraction was left off (see the open defect above).
+
+<p align="center">
+  <img src="docs/media/design-system.png" alt="Figma Variables panel showing the To Figma Tokens collection with 70 variables grouped into colour, typography and spacing groups" width="820">
+</p>
+
+Token provenance is still partial: values are created from captured sources, but a token is not yet
+guaranteed to carry a complete CSS origin and aliases are not merged with existing library styles.
+Variable modes depend on the Figma plan; when variables are unavailable the plugin falls back to
+styles and reports that. The **Design System Only** mode exists but still needs its own desktop trial.
+
+## Maps and interactive states
+
+Map and graphical surfaces are captured as pixels where the browser only exposes raster or WebGL
+output, while accessible map DOM, labels, controls and attribution stay native. On the real
+[Shikshagraha dashboard](https://dashboard.shikshagraha.org/), `#india-map-container` is an inline SVG
+with 37 `path.state-path` state regions and a real pointer-driven `#map-tooltip`. Hovering the map
+with real pointer events changed the tooltip to state names including Mizoram, Tamil Nadu, Madhya
+Pradesh and Maharashtra.
+
+<p align="center">
+  <img src="docs/media/interactive-map.gif" alt="Real Shikshagraha India map hover states with tooltips for Mizoram, Tamil Nadu, Madhya Pradesh and Maharashtra, followed by the imported Figma map state frames" width="820">
+</p>
+
+Five real states were captured from the live page: Default, Mizoram, Tamil Nadu, Madhya Pradesh and
+Maharashtra. The imported Figma Desktop result recorded **1,089 layers · 315 text · 513 Auto Layout ·
+55 SVG · 0 unexpected overlaps** and the plugin report **Prototype · 4 map state reactions created**.
+The reactions are real `setReactionsAsync` ON_CLICK navigations between the default map vector and
+the state frames and back.
+
+Boundaries: only surfaces with real exposed state and page listeners are recorded; the map state
+slice covers up to four changing tooltip/popup surfaces and does not invent geometry, centres, zoom
+levels, satellite views or route states. Base tile/WebGL map geometry remains a raster image fill on
+providers such as Google Maps, MapLibre/Mapbox and ArcGIS; Leaflet-style accessible vectors and DOM
+chrome can stay native. Prototype playback and manual vector editing in Figma have not been
+automated in this environment.
+
+## Image Reference
+
+The plugin's **Image Reference** tab accepts a PNG, JPEG or GIF and either imports it as a single
+raster frame or reconstructs native frames locally. Reconstruction runs offline pixel segmentation
+in `shared/image-analysis.ts` to detect cards, rows, columns, buttons, dividers, cropped sub-images
+and geometric text blocks, then feeds the transactional Auto Layout renderer.
+
+<p align="center">
+  <img src="docs/media/image-reference.gif" alt="Real Shikshagraha section screenshot imported through Image Reference, then reconstructed in Figma Desktop into native frames, text blocks and Auto Layout" width="820">
+</p>
+
+**Verified in Figma Desktop 126.13.5 (build 0.3.14):**
+
+- A bug where the **Reconstruct** button stayed disabled after choosing an image was fixed in
+  `plugin/ui.html`. The flow was then verified on the real **numbers** section screenshot
+  (1440 × 1088) from shikshagraha.org.
+- The reconstruction completed with **71 layers · 40 text · 2 Auto Layout (13%) · 9/9 unique
+  assets · 288 px max local box error · 26 overlaps · 21 overflow**. The warning explained:
+  *Reconstructed native frames, Auto Layout inference, palette and cropped image regions from pixel
+  segmentation. Offline mode uses geometric text blocks (edit copy manually).*
+- Figma reported **Figma Variables unavailable (in addMode: Limited to 1 modes only); used Styles**,
+  which is a plan limitation and is reported honestly rather than treated as a failure.
+- The OCR language field is reserved and currently unused; text blocks are geometric and need manual
+  copy editing. A full 1440 × 900 viewport screenshot of the same page produced **0 regions** and
+  therefore no reconstructed layers. Section crops of the same site produced 59–121 nodes; Image
+  Reference works best on cropped sections with clear block structure, not full arbitrary pages.
+
+## Website vs Figma
+
+The composite below pairs real browser captures of shikshagraha.org at three CSS viewports with the
+actual 1× Figma exports of the imported 0.3.14 frames, cropped to the same top-of-page region.
+
+<p align="center">
+  <img src="docs/media/website-vs-figma.png" alt="Side-by-side comparison of live shikshagraha.org and the imported Figma export at desktop 1440, tablet 768 and mobile 390 widths" width="900">
+</p>
+
+The comparison is intentionally honest about differences. The live site is animation-heavy, with a
+swiper carousel and ticker marquee whose visible state changes over time, a fixed navigation and
+web fonts Comfortaa and Source Sans 3 that were substituted with Inter. The imported Figma frames
+also carry the structural report above: 20 unexpected text overlaps, 47 overflowing text boxes and
+2007.22 px max local box error. The comparison shows what genuinely landed in Figma; it is not
+presented as a pixel-perfect result. Pixel-diff attribution from earlier IANA trials remains above
+the unchanged 2% gate (2.4349% on one card export), which is recorded in
+[KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) rather than rounded away.
+
+## Feature matrix
+
+| Area | What ships in 0.3.14 | Status |
 | --- | --- | --- |
-| Live website capture | Pick an element, multi-selection, full page or visible region; capture up to 12 viewports in one job; read computed styles, text, paint, assets, scroll content and map surfaces | Implemented; browser tests pass, some desktop acceptance pending |
-| Native Figma output | Frames, rectangles, editable text with range styles and links, inferred Auto Layout, vectors, image fills, strokes, radii and effects, with an import report | Implemented; Figma Desktop trials recorded, editing acceptance still open |
-| Text integrity | One source element owns its text; inline fragments, links and per-run line height are preserved; substituted-font wrapping is repaired | Verified on the recorded IANA desktop trial: 0 unexpected overlaps |
-| Maps and graphical surfaces | Map, canvas and WebGL surfaces become scoped image fills where pixels are required; accessible markers, vectors, popups, controls, attribution and text stay native; structured provider/role/state metadata | Implemented; real provider captures and Figma Desktop candidate evidence recorded; published-release verification pending |
-| Map hover states | Inline SVG map tooltip/popup hover states become labeled variants, with real Figma prototype navigation reactions between the default and state frames | Implemented; candidate desktop import created 4 reactions; playback and manual vector editing open |
-| Responsive capture | Desktop, Tablet, Mobile, other presets and custom sizes; real window resize, review before copy, retry failed, cancel and full window/scroll restore | Implemented; browser workflow tested; desktop acceptance pending |
-| Design system extraction | Opt-in paint/text styles, a `To Figma · Tokens` variable collection, component extraction and Design System Only bundle import | Implemented; desktop acceptance pending; token provenance and aliases open |
-| Localhost bridge | Optional `127.0.0.1` token-authenticated bridge for repeated URL capture of localhost/loopback apps only | Implemented; verification pending |
-| Dual transfer & Quick Copy | Quick Copy writes native Figma Kiwi `text/html` directly to the clipboard (plugin and bridge closed) for frames, Auto Layout, text, rectangles and images; Copy to Figma writes `TO-FIGMA/1 ` bundles for the companion plugin | Implemented; Chromium Kiwi round-trip tested, live Figma Desktop paste verification pending |
-| Browser design toolkit dock | Floating Graphite/Coral dock with Select toggle, Computed vs Authored Inspector, distance Measurement, Colors & CSS Tokens, Asset Browser, Layout Grid, Animations and Reconstructed Code Export | Implemented; Chromium unpacked extension suite passes |
-| Image Reference | Raster import verified; offline pixel segmentation (`shared/image-analysis.ts`) reconstructs native frames, Auto Layout stacks, palette and cropped sub-images into the plugin builder | Implemented; automated plugin recorder test passes, Figma Desktop verification pending |
-| Packaging and gates | Reproducible ZIP archives with `SHA256SUMS.txt`, documentation link/version gate, Figma SES bundle gate, plugin startup shim and release verifier | Verified in CI and local checks |
+| Compact browser dock | Closed-shadow single-row dock, dark/light themes, Select, Inspect, Measure, Colours & tokens, Responsive, Assets, Quick Copy, Copy to Figma, More | Implemented and verified in Chromium on shikshagraha.org; UI screenshots above |
+| Quick Copy | Native Figma Kiwi `text/html` clipboard payload for frames, Auto Layout, text, rectangles and images | Verified in Figma Desktop 126.13.5 on a real Shikshagraha card; small SVGs rasterise; complex features belong to Advanced Import |
+| Advanced plugin import | `TO-FIGMA/1` bundles through clipboard, file or bridge with transactional renderer and diagnostics | Verified in Figma Desktop on a real 3-viewport Shikshagraha bundle; imported with structural defects and needs review |
+| Responsive capture | Up to 12 viewports in one job, live resizes, restore in `finally`, retry/cancel, partial session recovery | Verified in Chromium/Edge tests and on the real Shikshagraha 3-viewport job; restore verified |
+| Native Auto Layout | Inferred row/column stacks, Hug/Fill/Fixed sizing, margins, wrapping, alignment | Verified in Figma Desktop edit trial (186 → 238 px Hug reflow and undo/redo) |
+| Design system extraction | Paint/text styles and `To Figma · Tokens` collection; optional Design System Only | Implemented, verification pending — 82 styles / 70 variables created in a 0.3.14 Figma Desktop import; provenance, aliases and Design System Only still open |
+| Maps and interactive states | Raster base where required, native DOM/vectors, inline SVG map hover states and prototype reactions | Verified on Shikshagraha dashboard in Figma Desktop (1,089 layers, 4 reactions); playback/manual editing still open |
+| Image Reference | Raster import and offline pixel segmentation reconstruction with geometric text blocks | Verified in Figma Desktop on a real section screenshot; full-viewport screenshots can yield zero regions; OCR not implemented |
+| Localhost bridge | Optional authenticated loopback service for URL capture of local apps | Implemented; browser/recorder tests pass; desktop URL workflow still needs broader trials |
+| Packaging and gates | Reproducible ZIP archives with `SHA256SUMS.txt`, docs gate, Figma SES bundle gate, plugin startup shim | Covered by `npm run check`, `npm run build`, `npm run verify:plugin`, `npm run package` |
 
-## See it
-
-<p align="center">
-  <img src="docs/media/picker-element-selection.webp" alt="The To Figma picker over the live IANA Example Domains page with the h1 heading selected and its measured size shown" width="820">
-</p>
-
-<p align="center"><sub>The shipping floating design dock on a live public page: element selected, floating action bar, measured size, and single-row viewport selector.</sub></p>
-
-The pair below alternates a real browser capture of the [IANA Example Domains page](https://www.iana.org/help/example-domains)
-at 390 px with the frame the plugin built and Figma exported at 1×. Text stayed editable and the
-layout stayed native. The desktop trial reported 96 layers, 38 text layers, 33 Auto Layout frames,
-46 source text segments, 0 unexpected overlaps and 0 overflowing text boxes.
-
-<p align="center">
-  <img src="docs/media/iana-mobile-comparison.gif" alt="Alternating screenshots of the IANA page as captured in the browser and as the imported frame after Figma exported it" width="390">
-</p>
-
-<p align="center"><sub>Browser capture and imported frame exported from Figma. <a href="docs/media/iana-mobile-figma.png">Static export</a></sub></p>
-
-| | |
-| --- | --- |
-| <img src="docs/media/picker-responsive-viewports.webp" alt="Viewport panel with Desktop / Web, Tablet portrait and Mobile selected and the Capture 3 Viewports button ready" width="520"> | <img src="docs/media/picker-copy-confirmation.webp" alt="The picker reporting that the capture was copied, with the selected heading highlighted on the page" width="520"> |
-| <sub>Three viewports selected in one job. Sizes stay editable.</sub> | <sub>A completed capture, ready to paste into the plugin.</sub> |
-
-### Native Figma output
-
-| | |
-| --- | --- |
-| <img src="docs/media/figma-desktop-039.png" alt="Figma Desktop showing the imported IANA help page frame, layer tree, Smart Auto Layout controls and import report with 96 layers, 38 text layers and 0 unexpected overlaps" width="540"> | <img src="docs/media/figma-export-039.png" alt="One-times Figma export of the imported IANA help page used for pixel-difference attribution" width="400"> |
-| <sub>Recorded Figma Desktop import of the IANA help page: 96 layers, 38 text, 33 Auto Layout, 1/1 asset, 4.19 px max box error, 0 unexpected overlaps.</sub> | <sub>1× Figma export at 1440 × 910. Pixelmatch reported 2.4349 % changed pixels, above the unchanged 2 % gate; attribution places the residue beside glyph edges rather than in layout.</sub> |
-| <img src="docs/media/figma-desktop-0310-multi.png" alt="Figma Desktop showing three imported IANA frames named Desktop, Tablet and Mobile side by side" width="540"> | <img src="docs/media/figma-desktop-0312-homepage.png" alt="Figma Desktop showing the imported IANA homepage with 123 layers, 45 text layers, 60 Auto Layout frames and 0 unexpected overlaps" width="540"> |
-| <sub>Real three-viewport IANA bundle imported as three independent frames: 297 layers, 106 text, 129 Auto Layout, 3 SVG, 0 unexpected overlaps, 4.19 px max box error.</sub> | <sub>Recorded desktop import of the IANA homepage after inline-fragment reflow: 123 layers, 45 text, 60 Auto Layout, 2 SVG, 0 unexpected overlaps, 44.00 px max box error from substituted-font line growth.</sub> |
-
-### Maps and graphical surfaces
-
-Each composite pairs the real browser capture (left) with the recorded Figma Desktop import
-(right). Raster map bases are shown as captured image fills; native chrome, text, controls and
-overlays stay separate layers. Raster base geometry is not claimed as editable vectors.
-
-| | |
-| --- | --- |
-| <img src="docs/media/maps/leaflet-full-browser-vs-figma.png" alt="Leaflet full example: browser capture left and Figma Desktop import right, showing the raster tile base with native marker, circle, polygon, popup, zoom controls and attribution" width="540"> | <img src="docs/media/maps/google-browser-vs-figma.png" alt="Google Maps London place page: browser capture left and Figma Desktop import right with the map canvas captured as an image fill and surrounding UI as native layers" width="540"> |
-| <sub>Leaflet full example: tile plane as one scoped image fill; marker, circle, polygon, popup text, controls and attribution as native layers.</sub> | <sub>Google Maps place page: real canvas pixels as a raster base, with 188 layers and 43 native text layers in the recorded desktop import.</sub> |
-| <img src="docs/media/maps/arcgis-browser-vs-figma.png" alt="ArcGIS Map Viewer: browser capture left and Figma Desktop import right showing the Map Viewer chrome, layers panel, basemap and attribution" width="540"> | <img src="docs/media/maps/iframe-osm-browser-vs-figma.png" alt="OpenStreetMap embed iframe inside an MDN preview wrapper: browser capture left and Figma Desktop import right with the scoped map image fill" width="540"> |
-| <sub>ArcGIS Map Viewer: WebGL surface as a raster base, with the real Map Viewer chrome, text and attribution in native layers.</sub> | <sub>OpenStreetMap embed iframe inside a same-origin wrapper: captured through the top viewport with the nested-frame crop fix.</sub> |
-
-### Map hover states and prototype reactions
-
-| | |
-| --- | --- |
-| <img src="docs/media/maps/shiksha-states-browser.png" alt="Browser capture of the Shikshagraha dashboard with the India choropleth map colored in purple and white states, legend and statistics cards" width="520"> | <img src="docs/media/maps/shiksha-states-figma-desktop.png" alt="Figma Desktop showing the imported Shikshagraha map-state frames with colored purple and white India maps, the To Figma 0.3.14 plugin report and 1089 layers" width="520"> |
-| <sub>Real Shikshagraha dashboard capture: inline 366 KB SVG map with 37 state paths, external icon images, a CSS-styled district outline and a pointer-driven tooltip.</sub> | <sub>Figma Desktop import of five variants (`Default`, `Mizoram`, `Tamil Nadu`, `Madhya Pradesh`, `Maharashtra`): 1089 layers, 315 text, 513 Auto Layout, 55 SVG, 0 unexpected overlaps; report `Prototype · 4 map state reactions created`.</sub> |
-
-Screenshots are generated from the shipping extension on live pages by
-[`scripts/media.mjs`](scripts/media.mjs), and Figma-side screenshots and measurements come from
-recorded Figma Desktop sessions logged in [docs/testing.md](docs/testing.md) and
-[docs/progress.md](docs/progress.md). They are not mockups.
-
-## Features
-
-### Capture
-
-- **Element, multi-selection, full page or visible region** — pick a subtree, the whole document,
-  or exactly what the current viewport shows. Large selections respect configurable node and scroll
-  budgets.
-- **Real rendered DOM and CSS** — computed styles, box geometry, margins, colour, opacity, readable
-  assets, pseudo-element omissions and font substitutions come from the live document.
-- **Hover inspection** — parent and child arrows, breadcrumbs, role, padding, margin and gap
-  readouts while you choose.
-- **Shadow DOM and same-origin frames** are traversed. Closed roots and cross-origin documents are
-  reported, never bypassed.
-- **Responsive capture** — up to twelve selected viewports in one job. The window is really resized,
-  the page settles, then it is captured. Completed viewports are reviewed before copy; failed sizes
-  are named and can be retried; the window bounds, state, zoom and every scroll position are restored
-  in `finally`, including after cancel. A window size the browser cannot reach is reported, never
-  substituted.
-- **Authenticated and private pages** work through the tab grant you give by clicking the toolbar
-  icon. The extension requests no host patterns and no permanent site access.
-- **Local files** work through the `file://` route with clipboard capture; local images can be
-  matched by filename in the picker when needed.
-
-### Maps, canvas and WebGL surfaces
-
-Map content is painted in ways an ordinary DOM walk cannot read: cross-origin map iframes, WebGL or
-tainted canvases and cross-origin map tile images. To Figma handles those paths explicitly:
-
-- **Readable canvases** import as image fills. **Blank, tainted or cleared-WebGL canvases**,
-  **unreadable image-tile planes** and **identifiable map iframes** are captured as a scoped visible
-  surface PNG inside a native map frame, with diagnostics and masking for private fields and
-  overlapping overlays.
-- **Accessible map DOM stays native** — markers, vector overlays, popups, search and zoom controls,
-  attribution and text remain editable layers. The report lists native overlays and raster bases per
-  map provider.
-- **Structured map metadata** — `Layer.map` records provider, semantic role and state only when the
-  page actually exposes it (for example OSM embed `bbox`/`marker`/`layer`, or OSM, Google and Mapbox
-  URL position fragments). Missing state stays missing; no centre, zoom, coordinate or geometry is
-  invented.
-- **Real provider coverage** — Leaflet + OSM tiles, OpenStreetMap, MapLibre GL JS, Mapbox GL JS,
-  Google Maps page and embed, ArcGIS Map Viewer, Bing Maps, HERE WeGo and an OpenStreetMap iframe
-  inside a same-origin wrapper were captured. Figma Desktop candidate imports are recorded for
-  Leaflet, MapLibre, Google Maps, ArcGIS, Bing and the embedded OSM iframe.
-- **Base geometry stays raster where it has to** — roads, labels and in-canvas markers painted only
-  into Google Maps, MapLibre/Mapbox WebGL, ArcGIS, Bing, HERE or a cross-origin iframe canvas are
-  pixels in the raster base and are not claimed as editable. Converting them to invented vectors
-  would violate the real-data rule.
-
-### Map hover states and prototype reactions
-
-For inline SVG maps whose tooltip or popup changes when map regions are hovered:
-
-- The picker's **Map states** option records the default state plus up to four real re-captured hover
-  states (`Default`, `Mizoram`, `Tamil Nadu`, ...). State labels use the changed tooltip/popup's
-  first visible line; each state is a real capture of the live page listeners, not a simulated
-  zoom or invented data.
-- The plugin resolves each interaction back to the imported map vector child in the default frame
-  and writes a real Figma `setReactionsAsync` navigation reaction to the destination state frame,
-  plus a return reaction on each state frame. Unresolved layers or paths are reported as warnings,
-  never claimed as wired.
-- The reaction is click-triggered in Figma and the report says so. Live hover playback, zoom, pan,
-  satellite, route or alternate-position states on canvas/WebGL maps are not simulated or claimed.
-  Prototype playback was not automated in this environment and remains open in the roadmap.
-
-### Editable Figma output
-
-The plugin does not paste a picture of a website. Inside a cancellable import transaction it builds
-native Figma nodes:
-
-- Frames, rectangles, text, images and vectors as native layer types.
-- **Text that reflows when you edit it**, with styled ranges and links preserved where the
-  browser's own ranges allow. Compatible inline formatting contexts produce one editable text layer;
-  per-run line height, explicit breaks and ordinary whitespace are kept.
-- **Inferred Auto Layout for normal document flow**, sized Hug / Fill / Fixed from measured
-  geometry and recorded margins, so a button that grows because of its label can behave that way in
-  Figma. Compatible wrapping uses native Wrap where row packing matches; incompatible packing stays
-  measured and says why.
-- **SVG images and CSS SVG backgrounds import as editable vectors** when the markup can be read and
-  sanitized; otherwise the layer keeps a raster fill and reports it. Inline SVG keeps computed
-  styles, including computed `fill` and `stroke` for stylesheet-only outline paths.
-- Independent fills, strokes, radii and effects rather than a flattened group.
-- A **report** with layer and text counts, font substitutions, omitted assets, clipping, the largest
-  geometry deltas, structural audit findings and map/prototype summaries, so a mismatch is visible
-  instead of silent.
-
-Visual fidelity is measured, not asserted. On the recorded IANA desktop trial the page-level pixel
-diff was 2.4349 %, above the unchanged 2 % gate; attribution places 95.99 % of the difference beside
-ink edges. That measurement explains the gap; it does not prove the remaining difference is
-harmless. Read [known limitations](KNOWN_LIMITATIONS.md) for the full numbers and method.
-
-### Design system extraction
-
-Opt-in and off by default:
-
-- **Paint and text styles** built from values the page actually uses.
-- **Variables** in a `To Figma · Tokens` collection, bound where they apply.
-- **Component detection** for structures that repeat clearly enough to be judged equivalent, plus a
-  **Design System Only** bundle mode that imports tokens without page layers.
-- Tokens keep their source CSS names where the CSS exposes them, so explicit and inferred values
-  stay distinguishable.
-
-Token provenance, aliases, cross-page reuse and component variants still have open acceptance work;
-the [roadmap](ROADMAP.md) tracks each one.
-
-### Image Reference
-
-The plugin's **Image Reference** tab has two levels of capability:
-
-- **Raster reference import — implemented and verified.** Upload, drag and drop, or paste a PNG,
-  JPEG, GIF, WebP or AVIF image. The plugin validates the image, resamples anything above 4096 px,
-  and imports one native frame with an image fill. The report says
-  `Pipeline B · Raster image reference only` because the pixels are not editable DOM layers.
-- **Image-to-design reconstruction — in progress, not shipped.** The tab exposes four mode controls
-  (`Smart Auto Layout`, `Visual Fidelity`, `Design System Only`, `Image Only`), progress and OCR
-  language controls, and the repository contains shared reconstruction plan types plus local worker
-  modules for preprocessing, OCR with Tesseract.js, region detection, classification, layout
-  inference, style extraction and plan assembly. The plugin orchestrator currently returns
-  `Not yet implemented`, creates no editable reconstruction nodes, and has no Figma Desktop
-  acceptance evidence yet. No cloud service or external API key is involved. See the
-  [implementation audit](docs/image-reference-audit.md) and
-  [architecture](docs/image-reconstruction-architecture.md).
+Status words follow [ROADMAP.md](ROADMAP.md): **Implemented and verified**, **Implemented, verification
+pending**, **In progress**, **Planned**, **Unsupported**. Claims above are only as strong as the
+recorded evidence in [docs/progress.md](docs/progress.md) and [docs/testing.md](docs/testing.md).
 
 ## How it works
 
-```
-Website  →  Capture  →  Clipboard or bundle  →  Figma plugin  →  Editable layers
+```text
+Browser tab (activeTab + scripting)
+        │
+        ▼
+extension/capture.ts + shared/ schema, layout, sizing, style
+        │  one shared capture tree, assets, text ranges and map states
+        ├──► Quick Copy  -> extension/figma-clipboard.ts -> Figma Kiwi text/html -> Ctrl/Cmd+V
+        │
+        └──► Advanced Import -> TO-FIGMA/1 bundle (clipboard, file or loopback bridge)
+                                      │
+                                      ▼
+                         plugin/main.ts + plugin/render.ts
+                         Smart Auto Layout, native nodes, SVG vectors,
+                         design-system.ts (styles + variables), ImportTransaction rollback
 ```
 
-1. Click the toolbar icon on the tab you want. The picker reads that tab through the `activeTab`
-   grant you just gave it, so no site is pre-authorised.
-2. Choose an element, a multi-selection, the full page or the visible region, and your viewports.
-   Turn on **Map states** when an inline SVG map changes a tooltip or popup on hover.
-3. The extension renders each viewport, serialises the document, and measures fonts, boxes, paint,
-   assets, scroll content and graphical surfaces.
-4. Small captures go to the clipboard; large ones are saved as a bundle file the plugin opens.
-   The optional bridge changes only this handoff, and only for localhost/loopback URLs.
-5. The plugin unpacks and validates the bundle inside a transaction you can cancel or roll back,
-   rebuilds native nodes, applies Auto Layout, vectors, styles and prototype reactions, and reports
-   what it imported and what stayed approximate.
-
-The same shared capture engine drives the picker and the bridge: responsive jobs resize the real
-window, restore state in `finally`, and keep an exclusive session lock with heartbeat and stale-job
-recovery so an interrupted capture cannot leave Chrome or Edge resized.
+- Page code stays in `extension/`, capture schema, layout rules and image analysis stay in `shared/`,
+  and Figma API calls stay in `plugin/`. The Figma sandbox never imports browser globals.
+- The plugin builds inside a transactional `ImportTransaction`; cancellation rolls back partial
+  layers. The Figma-specific bundle gate rejects SES-censored `import(` / `import.` text and checks
+  the shipped `main.js` as a classic script.
+- The plugin UI reports imported layers, text integrity, Auto Layout count, vector count, font
+  substitutions, geometry error, asset count and warnings rather than a single success badge.
 
 ## Installation
 
-Two packages are needed: the browser extension and the Figma plugin. The bridge is optional and only
-required for direct URL import of **localhost/loopback** apps. Full setup, troubleshooting and macOS
-notes are in [INSTALL.md](INSTALL.md).
+Detailed steps for Windows, macOS and localhost pairing are in [INSTALL.md](INSTALL.md). In short:
 
-### Download a published release
+1. Download the release archives or build them from source (`npm ci`, `npm run build`,
+   `npm run package`). The complete archive contains `extension/`, `plugin/` and `bridge/`.
+2. In Chrome or Edge, open `chrome://extensions` or `edge://extensions`, enable Developer mode,
+   choose **Load unpacked**, and select the built `extension/` folder.
+3. In Figma Desktop, open a design file and choose **Plugins → Development → Import plugin from
+   manifest**, then select `plugin/manifest.json`. Run **To Figma · Local**.
+4. Reload the extension and restart the plugin after replacing files. Check that the plugin header
+   reads **To Figma 0.3.14** and the picker shows the compact dock.
 
-Get the archives from [the latest release](https://github.com/Dostam-07/To-Figma-Extension/releases/latest).
-Each archive contains its own folder, and `SHA256SUMS.txt` on the same release covers all four.
+Node.js 24 or newer is needed to build or run the optional localhost bridge. No account or API key
+is needed.
 
-| Archive | Contains | Use it for |
-| --- | --- | --- |
-| `To-Figma-Browser-Extension.zip` | `extension/` | Capture in Chrome or Edge |
-| `To-Figma-Figma-Plugin.zip` | `plugin/` | Import in Figma Desktop |
-| `To-Figma-Local-Bridge.zip` | `bridge/` | Optional localhost URL capture |
-| `To-Figma-Complete.zip` | all of the above plus `INSTALL.md` | One download for everything |
+## Quick start
 
-### Install the browser extension
+**Quick Copy (no plugin open):**
 
-1. Extract `To-Figma-Browser-Extension.zip` anywhere you can keep it.
-2. Open `chrome://extensions` or `edge://extensions`.
-3. Turn on **Developer mode**.
-4. Choose **Load unpacked** and select the extracted `extension` folder — the one containing
-   `manifest.json`.
-5. Pin **To Figma · Local** to the toolbar.
+1. Open any public page and click the **To Figma** toolbar icon. Dismiss the first-run tip if shown.
+2. Hover the page and click the element you want, or use the dock's selection controls. Wait for
+   entrance animations to finish.
+3. Open the copy menu and choose **Quick Copy** (or press the Quick Copy control). The toast confirms
+   the capture was copied.
+4. Switch to Figma Desktop and press **Ctrl+V** on a blank canvas with the plugin closed. If Figma
+   asks to replace unavailable fonts, choose an installed fallback such as **Inter** and click
+   **Replace fonts**.
+5. Inspect the native layers and Auto Layout controls. The Quick Copy frame is editable text, frames
+   and image fills, not a screenshot.
 
-### Install the Figma plugin
+**Advanced Import (responsive, tokens, maps):**
 
-1. Extract `To-Figma-Figma-Plugin.zip`.
-2. Open Figma Desktop (development plugins are not available in the browser app).
-3. Choose **Plugins → Development → Import plugin from manifest…**
-4. Select `plugin/manifest.json` from the extracted archive.
-5. Run **To Figma · Local**, then paste your capture into **Clipboard**, or use **Open bundle
-   file**.
+1. In the dock, open **Responsive**, pick Desktop, Tablet portrait and Mobile (or leave **Current
+   viewport** for a single page).
+2. Click the primary **Copy to Figma** action. For a large multi-viewport bundle, use **Save bundle**
+   if the size exceeds the 24 MiB clipboard budget.
+3. In Figma Desktop run **To Figma · Local**, choose the **Clipboard** tab or **Open bundle file**,
+   paste or load the bundle, select viewports, and choose whether to generate a design system.
+4. Keep **Extract components** off in this build; enable **Generate design system** when you want
+   styles and variables.
+5. Import, review the report and diagnostics, then inspect the native frames. The plugin also has
+   URL, Bridge, Quick Copy and Image Reference tabs for other workflows.
 
-<a id="build-the-project"></a>
+## Localhost and private apps
 
-### Build from source
+The browser extension can capture a local app or private page without any server. For repeated URL
+imports, the optional local bridge binds only to IPv4 loopback with a token generated per launch.
 
-Node.js 24 or newer.
-
-```bash
-npm ci
-npm run package
-```
-
-That produces `dist/extension`, `dist/plugin`, `dist/bridge`, the four archives in `dist/`, and
-`dist/SHA256SUMS.txt`. Load `dist/extension` and import `dist/plugin/manifest.json` exactly as with
-the release archives. `npm run build` alone builds without packaging; `npm run verify:docs`,
-`npm run verify:plugin` and `npm run verify:release` cover documentation, the Figma bundle and the
-archives.
-
-### Quick start
-
-1. Open the page you want in Chrome or Edge and click **To Figma · Local**.
-2. Pick an element, or press **Full page**, and choose your viewports.
-3. For an inline SVG map with hover states, enable **Map states** before copying.
-4. Click **Copy to Figma**, or **Save bundle** for large captures.
-5. In Figma Desktop, run the plugin, paste into **Clipboard**, and import.
-6. Read the report: fonts, assets, geometry warnings, map summary, prototype reactions and any
-   structural defect.
-
-## Localhost and private applications
-
-The extension is not limited to public sites. Because it works from the active tab, the same path
-covers `localhost`, a staging URL, an authenticated dashboard or a design review build. It asks for
-no host patterns and no permanent site access; the grant is the click you make on that tab.
-
-For repeated URL-driven capture of **localhost/loopback URLs** there is an optional loopback bridge.
-Start it, pair the extension once, and the plugin can request a capture for a permitted localhost
-page instead of you copying and pasting. It listens on `127.0.0.1` with a per-session token and
-rejects published internet URLs. See
-[the install guide](INSTALL.md#pair-and-import-localhost) for setup.
-
-**For published websites, you never need the bridge.** Use guided browser capture directly from the
-extension.
+- Use **Clipboard** or **Copy to Figma** for localhost, `127.0.0.1`, private IP or `file://` pages;
+  the bridge is optional and never needed for a public website.
+- **Allow live frame reloads** is off by default. Enable it only when it is safe for the page to run
+  again; it can lose unsaved app state. Never use it on sensitive apps without permission.
+- For `file://`, enable **Allow access to file URLs** in the extension details; stand-alone HTML with
+  embedded assets works best.
+- Never import private data into a Figma file you are not authorised to use. Capture includes visible
+  labels, images and ordinary DOM text, and can include page-rendered secrets.
 
 ## Privacy and permissions
 
-The extension requests four permissions and nothing else. There are no host patterns, no
-`<all_urls>`, no `debugger` access and no optional API permissions.
+- The extension manifest requests only `activeTab`, `scripting`, `storage` and `alarms`. It has no
+  domain grants, no debugger permission, no clipboard read permission and no remote services.
+- Page capture runs in the browser tab you activate. Quick Copy writes only to the clipboard; the
+  bundle path sends data to the local plugin or a local file.
+- The optional bridge listens on IPv4 loopback with a session token and pairs a specific active tab.
+  It is not an internet service and is not required for public pages.
+- The Figma plugin has `allowedDomains: ["none"]`; all parsing and node creation happen locally in the
+  plugin sandbox/UI. Fonts and images are subject to Figma's own availability and the user's Figma
+  plan.
+- This repository never stores real clipboard payloads, credentials or traces. Generated media lives
+  under `docs/media/` and build output under `dist/`/`artifacts/` (ignored).
 
-| Permission | Why it is needed |
-| --- | --- |
-| `activeTab` | Temporary access to the tab whose toolbar icon you clicked. It expires when you navigate away or close the tab, so no site is pre-authorised. |
-| `scripting` | Injects the picker and the capture walk into that one tab, and reads the measurements back out. |
-| `storage` | Remembers your capture preferences (selected viewports, scope, budgets, Map states) between sessions. |
-| `alarms` | Wakes the service worker to clear an interrupted capture's lock and restore the window, so a crashed job cannot leave the browser resized. |
+## Compatibility and known limitations
 
-- **The page is read when you ask.** Nothing is captured in the background, and nothing is uploaded:
-  there is no To Figma server to upload to.
-- **Capture content leaves the browser only through your clipboard or a file you save.**
-- **Form values are excluded** by selector. Visible text, images and rendered secrets are not
-  filtered — the exact boundary is in [known limitations](KNOWN_LIMITATIONS.md).
-- **The bridge is loopback-only** and token-authenticated; it is off unless you start it.
-- **No conversion service is called.** The current raster reference import validates and resamples
-  the image locally. The in-progress OCR workers use Tesseract.js; its worker, core and language
-  assets would need to be bundled locally before that pipeline can ship because the plugin manifest
-  allows no remote hosts.
+The full feasibility matrix lives in [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md). The most important
+limits in the current build:
+
+- **Not pixel-perfect.** Page-level pixel diffs can exceed the unchanged 2% gate; attribution shows
+  disagreement around glyph edges and renderer antialiasing. Layout, overflow and text integrity are
+  reported separately, and a non-zero defect count must be investigated.
+- **Extract components is unsafe on large multi-viewport bundles.** It failed with a stale node-id
+  error on the real Shikshagraha bundle; keep it off until the component extraction fix is verified.
+- **Semantic Auto Layout and advanced CSS Grid are planned.** Inferred Auto Layout ships; CSS
+  `fr`/intrinsic/minmax/auto-fit tracks, semantic document-flow reconstruction and full
+  pseudo-element support are not implemented.
+- **Image Reference is offline geometric segmentation, not OCR.** Full-viewport screenshots may
+  produce zero regions; geometric text blocks need manual copy edits. Variable modes depend on the
+  Figma plan.
+- **Raster boundaries.** Base maps, WebGL canvases and cross-origin media remain image fills; only
+  exposed DOM/vectors stay native. Map hover states cover real exposed tooltip/popup surfaces on
+  inline SVG maps, not arbitrary app states or zoom/pan states.
+- **Manual Figma checks remain.** Prototype playback, manual vector editing, component extraction and
+  some advanced toolkit panels still require human verification in Figma Desktop.
+- **Fonts and media.** Missing fonts open Figma's replacement dialog and may change line wrapping;
+  cross-origin images without CORS stay empty with a warning, and CSS gradients beyond a single
+  linear gradient are omitted or approximated.
 
 ## Roadmap
 
-[ROADMAP.md](ROADMAP.md) is the authoritative list, with an acceptance condition for every item
-and the evidence behind each checked box. The tables here mirror it so the README shows the whole
-picture: what is done and verified, what ships but still needs its acceptance pass, what is in
-progress, and what is still planned.
+[ROADMAP.md](ROADMAP.md) is the authoritative list with acceptance conditions. Current highlights:
 
-**How to read the status column**
+- **Implemented and verified:** Figma plugin desktop import, native text ownership and overlap
+  elimination in the IANA trial, packaging, CI and docs gates, Quick Copy native paste trial,
+  responsive 3-viewport import, native Auto Layout edit/reflow trial, design-system token creation on
+  the Shikshagraha import, inline SVG map state reactions, and Image Reference reconstruction on a
+  real section screenshot.
+- **Implemented, verification pending:** broader browser/desktop coverage for the compact toolkit
+  panels, bridge URL workflow, Design System Only mode, component extraction (open defect), and
+  manual prototype playback/editing checks.
+- **In progress:** semantic token provenance, component extraction fix, map state selector/preview.
+- **Planned:** semantic document-flow Auto Layout, intrinsic/fractional CSS Grid tracks, full
+  pseudo-elements, theme/locale capture, batch tabs, non-destructive re-import, local API/MCP and
+  competitive benchmark against html.to.design (unavailable in this environment).
 
-- **Implemented and verified** — ships, and an automated check, packaging parity result or
-  recorded Figma Desktop trial passed. A checked box means the acceptance condition passed.
-- **Implemented, verification pending** — ships and is exercised by tests, but the acceptance
-  pass (usually a real Figma Desktop editing or import session) is still open.
-- **In progress** — actively being built; not safe to rely on yet.
-- **Planned** — designed or scoped, not built.
+## Troubleshooting
 
-### Done and verified today
+| Symptom | What to check |
+| --- | --- |
+| Figma asks for missing fonts after paste | Replace Comfortaa/Source Sans 3 (or the site's font) with an installed face such as Inter. Text may wrap differently; inspect Hug frames |
+| Quick Copy paste looks wrong | Wait for page entrance animations to finish before copying; early captures can include opacity below 1. Use Advanced Import for complex vectors or multiple viewports |
+| `This window cannot be sized to …` | The display/zoom cannot fit the requested viewport. Use one viewport, a smaller custom size, or enable **Allow live frame reloads** only if rerunning page scripts is safe |
+| `Import failed / in get_y: node with id … does not exist` | This is the open Extract components defect. Disable Extract components and re-import; report the bundle and page |
+| Bundle too large / clipboard rejected | The default budget is 24 MiB. Click **Save bundle** and use **Open bundle file** in the plugin |
+| Image Reference creates 0 layers | Full-viewport screenshots can have zero regions. Crop to a section with clear cards/columns/buttons and check the warning |
+| Plugin header shows an old version | Restart Figma or reload the plugin from the current `dist/plugin` manifest; development plugins cache files |
+| A test fails only in a full run | The suite caps file concurrency at 3 because browser startup can starve parallel suites. Rerun the single file from `docs/testing.md` before treating it as a defect |
 
-- [x] Figma plugin development import on a real bundle, with the distributed manifest
-- [x] Clipboard transfer with a checksummed envelope
-- [x] Reproducible packaging: archives rebuild byte-for-byte across Linux and Windows
-- [x] CI green on both platforms, including the Figma bundle gate and the documentation gate
-- [x] Local-first architecture: no cloud service, account or API key required
-- [x] Text overlap elimination on the recorded IANA desktop trial
-- [x] Pixel-diff attribution tooling separating flat-colour error from glyph-edge disagreement
-- [x] Image Reference raster import: one native frame with an image fill and a raster-only warning
-
-Everything below that is unchecked remains open, including features that already work but still
-need their recorded acceptance pass.
-
-### Foundation
-
-| Status | Item | Acceptance condition and current evidence |
-| --- | --- | --- |
-| Implemented, verification pending | [ ] Browser extension (Chrome, Edge, MV3) | Installed build captures a real public site in both browsers with the distributed manifest; automated browser runs use Chromium and Edge |
-| Implemented and verified | [x] Figma plugin development import | Published desktop trial imported the distributed plugin manifest and a real IANA bundle: 96 layers, 38 text, 33 Auto Layout, 0 unexpected overlaps |
-| Implemented and verified | [x] Clipboard transfer | Automated browser tests copy a checksummed envelope and the plugin parses it |
-| Implemented, verification pending | [ ] Optional loopback bridge | Authenticated bridge captures a real localhost tab end to end in the current build; published URLs are rejected |
-| Implemented, verification pending | [ ] Responsive capture (up to 12 viewports) | Three viewports captured on a real site, restored, and imported; cancelled jobs restorable |
-| Implemented and verified | [x] Reproducible packaging | Consecutive package runs produce identical SHA-256 and every archive entry matches the built files |
-| Implemented and verified | [x] CI stability | Consecutive runs on `main` are green, including the Figma bundle gate and the docs gate |
-| Implemented, verification pending | [ ] Windows developer path | `npm run check`, `build` and the Figma bundle gate pass on a Windows runner |
-| Implemented and verified | [x] Local-first architecture (no cloud services) | Core features work without internet, external API keys or accounts |
-
-### Native conversion quality
-
-| Status | Item | Acceptance condition and current evidence |
-| --- | --- | --- |
-| Implemented, verification pending | [ ] Element, full-page and visible-region capture | Region capture verified against a real page at a non-zero scroll offset |
-| Implemented, verification pending | [ ] Editable text ownership | One source element produces exactly one text layer, reflows on edit, no duplicate extraction |
-| Implemented and verified | [x] Text overlap elimination | Recorded desktop import reported 46 source text segments, 0 unexpected overlaps and 0 overflowing text boxes on the IANA page |
-| Implemented, verification pending | [ ] Accurate text wrapping | Native wrap matches the browser's line count within tolerance at three widths |
-| Implemented, verification pending | [ ] Font mapping and substitution reporting | Missing faces are reported with the resolved fallback and never abort silently |
-| Planned | [ ] Semantic document-flow Auto Layout (CSS flow, not measurement) | A layout rule derived from CSS flow reproduces reflow the measured geometry cannot predict. This is not built and is not the same as inferred Auto Layout |
-| Implemented, verification pending | [ ] Inferred Auto Layout from measured flex geometry, with CSS margins | Normal flow reconstructs as nested native Auto Layout from measured geometry and recorded margins, and an inserted node reflows its siblings |
-| Implemented, verification pending | [ ] Hug / Fill / Fixed sizing | A label grows its button in Figma exactly as in the browser |
-| Implemented, verification pending | [ ] Flex wrapping and gaps | Native wrap is used only where packing matches; otherwise the layout stays measured and says why |
-| Implemented, verification pending | [ ] CSS Grid pixel tracks and spans (subset) | Disjoint cell placements map to native Grid with fixed pixel tracks and spans |
-| Planned | [ ] Intrinsic and fractional Grid tracks | `fr` units, auto tracks and padded grids reproduce the browser's track sizing |
-| Implemented, verification pending | [ ] Maps, canvas and WebGL surfaces | Readable canvases stay image fills; blank or tainted canvases, unreadable tile grids and map iframes capture a scoped compositor PNG with diagnostics, keeping DOM, SVG and layout native. Figma Desktop candidate evidence covers Leaflet, MapLibre, Google Maps, ArcGIS, Bing and an embedded OSM iframe; published-release verification pending |
-| Implemented, verification pending | [ ] Map hover states and prototype reactions | Inline SVG map tooltip/popup hover states become up to four real re-captured variants and the plugin writes ON_CLICK prototype navigation reactions between state frames. Candidate desktop import verified 4 reactions created on the Shikshagraha dashboard; prototype playback, manual vector editing and non-map states remain open |
-| Implemented, verification pending | [ ] Nested scroll capture | Nested scrollable content keeps its offsets and mounted rows through import |
-| Implemented, verification pending | [ ] Geometry validation and repair | Box error is reported per import; repair never rasterises a subtree to pass a threshold |
-| Implemented and verified | [x] Pixel-diff attribution | Diff CLI separates flat-colour error from glyph-edge disagreement |
-
-### Competitive parity
-
-| Status | Item | Acceptance condition |
-| --- | --- | --- |
-| Planned | [ ] Advanced typography (variable fonts, shaping, vertical writing) | Native text matches measured metrics for the tested scripts |
-| Planned | [ ] Theme and locale capture | Captures in light/dark and a non-default locale with the state restored after capture |
-| Planned | [ ] Batch import across tabs | Explicitly selected tabs import in one reviewed queue |
-| Planned | [ ] HTML, MHTML and archive import | Local file import in an isolated rendering context with asset resolution |
-| Planned | [ ] High-resolution asset extraction | Source-density assets import at full resolution with readable provenance |
-| Planned | [ ] Matched benchmark against html.to.design | Same page, same viewports, same export settings, published with method |
-
-### Design system intelligence
-
-| Status | Item | Acceptance condition and current evidence |
-| --- | --- | --- |
-| Implemented, verification pending | [ ] Paint and text style extraction | Styles created in a real file match measured values one to one |
-| Implemented, verification pending | [ ] CSS custom property and variable creation | Values land in a named collection and rebind on change |
-| Implemented, verification pending | [ ] Design System Only mode | Tokens import with zero page layers |
-| In progress | [ ] Semantic token provenance | Every token carries its CSS origin or is marked inferred |
-| Planned | [ ] Variable aliases and existing style reuse | Re-import maps to existing styles instead of duplicating |
-| Planned | [ ] Component variants | Repeated structures with state differences produce a component set |
-| Planned | [ ] Shared foundations across pages | Two pages of one product reuse one token set |
-| Implemented and verified | [x] Image Reference raster import | PNG, JPEG and GIF uploads import as one native frame with an image fill; files over 4096 px are resampled and report a raster-only warning; covered by the plugin image-tab browser test |
-| Implemented, verification pending | [ ] Image Reference reconstruction pipeline | `shared/image-analysis.ts` performs offline canvas pixel segmentation (cards, rows/columns, buttons, dividers, geometric text blocks, cropped sub-images) into `plugin/render.ts`; automated test passes, Figma Desktop verification pending |
-
-### Advanced workflows
-
-| Status | Item | Acceptance condition |
-| --- | --- | --- |
-| Planned | [ ] Interactive state capture (hover, focus, open menu) | States are recorded by explicit user action, never simulated. The map-only hover tooltip/popup slice is tracked under Native conversion quality; general component states remain planned |
-| Planned | [ ] Native prototype connections | Documented interactions become supported Figma reactions. Map state navigation reactions are tracked under Native conversion quality; general prototype wiring remains planned |
-| Planned | [ ] Non-destructive re-import | Re-import reconciles with manual edits and never overwrites them |
-| Planned | [ ] Design synchronisation | A source change is reviewable as a diff before it is applied |
-| Planned | [ ] Local developer API | Authenticated, loopback-only, documented and opt-in |
-| Planned | [ ] Optional MCP integration | Built on the local API after the bridge reliability gates pass |
-
-## Known limitations
-
-To Figma is under active development and reconstruction is not pixel-perfect. The full capability
-matrix, per-feature boundaries and measurement method are in [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md).
-
-- **Visual diff is above the 2% gate** on the recorded IANA desktop trial: 2.4349 % changed pixels,
-  of which 95.99 % sits beside ink edges. Attribution explains the gap; it does not prove the
-  remaining differences are harmless.
-- **Not every CSS feature maps to a native node.** Radial and conic gradients, masks, filters, 3D
-  transforms, multiple background layers and offset crops are approximated or omitted with a warning.
-- **Text shaping is partial.** Mixed styles, links and per-run line height are preserved; vertical
-  writing, RTL normalisation and some generated content differ. Unavailable fonts resolve to
-  reported fallbacks, usually Inter, and the substituted metrics can grow lines.
-- **Maps keep a raster base where the pixels are not accessible.** Canvas/WebGL and cross-origin
-  iframe base maps are image fills; map hover states are limited to four changing tooltip/popup
-  surfaces on inline SVG maps, labels come only from the changed surface, and Figma prototype
-  reactions are click-triggered navigation, not hover playback or simulated zoom.
-- **Image Reference text recognition uses offline geometric blocks.** `shared/image-analysis.ts`
-  reconstructs frames, Auto Layout containers, buttons, colors and cropped image regions locally
-  without network OCR; detected text lines emit editable geometric text placeholders to edit manually.
-- **Design system provenance is partial.** Styles and variables come from measured CSS names where
-  available, but aliases, cross-page reuse, variants and re-import binding are planned.
-- **Virtualised lists only capture mounted rows.** Nothing is force-loaded, and lazy content can
-  change during a slow traversal.
-- **Viewport presets depend on window bounds.** A size the browser cannot reach is reported by name,
-  never faked; opt-in live-frame reloads can reload app state.
-- **Figma Desktop is required** for the plugin, and desktop WebGL memory is Figma's limit, not ours.
-- **Some desktop editing checks remain open.** Text editing, adding/removing children, reflow-driven
-  Hug growth, cancellation with rollback and the browser-extension clipboard route have automated
-  coverage or partial desktop observations, but not a completed human acceptance pass in Figma
-  Desktop.
-
-## Development and contributing
-
-Contributions are welcome — bug reports with a real page and viewport are especially useful.
+## Development and testing
 
 ```bash
 npm ci
-npm run build      # extension and plugin
-npm test           # typecheck, documentation gate, build, automated tests
-npm run package    # four archives plus SHA256SUMS.txt, verified
+npm run check          # TypeScript + docs link/version gate
+npm run build          # bundle extension and plugin, run SES bundle gate
+npm run verify:plugin  # explicit Figma bundle compatibility gate
+npm test               # check, build, and full automated suite
+npm run package        # build + ZIPs + SHA256SUMS + release verification
 ```
 
-- [CONTRIBUTING.md](CONTRIBUTING.md) — workflow, scope and review expectations.
-- [docs/testing.md](docs/testing.md) — what each test proves and the native acceptance protocol.
-- [docs/architecture.md](docs/architecture.md) — module boundaries and data flow.
-- [docs/decisions.md](docs/decisions.md) — why the build is shaped this way.
-- [docs/image-reconstruction-architecture.md](docs/image-reconstruction-architecture.md) — planned
-  Image Reference pipeline design and current status.
-- [docs/image-reference-audit.md](docs/image-reference-audit.md) — what the Image Reference tab does
-  today and what remains.
-- [docs/REQUIREMENTS_MATRIX.md](docs/REQUIREMENTS_MATRIX.md) — master requirements traceability matrix.
-- [docs/progress.md](docs/progress.md) — recorded desktop evidence and engineering notes.
-- [CHANGELOG.md](CHANGELOG.md) — released changes.
-- [SECURITY.md](SECURITY.md) — reporting a vulnerability.
+The automated suite uses Playwright in Chromium/Edge against the exact built extension and a Figma
+API recorder. Real Figma Desktop evidence is recorded separately in
+[docs/progress.md](docs/progress.md) and [docs/testing.md](docs/testing.md); browser screenshots are
+not presented as Figma Desktop evidence. This project follows a **real data only** policy: synthetic
+fixtures exist only as labelled test inputs and are never shipped as product evidence. See
+[docs/development.md](docs/development.md) for structure and commands, and
+[CONTRIBUTING.md](CONTRIBUTING.md) for contribution rules.
 
-The project follows a **real data only** rule: no demo applications, fabricated captures or mock
-product evidence. Test fixtures live in the regression suite and never appear in a package or a
-product screenshot.
+## Documentation and credits
+
+- [INSTALL.md](INSTALL.md) — install, update, pair localhost and capture viewports
+- [ROADMAP.md](ROADMAP.md) — status vocabulary, acceptance conditions and open work
+- [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) — feasibility matrix and boundaries
+- [docs/architecture.md](docs/architecture.md) — capture schema, renderer and design decisions
+- [docs/testing.md](docs/testing.md) — validation protocol and Figma Desktop evidence log
+- [docs/progress.md](docs/progress.md) — chronological engineering record
+- [docs/image-reference-audit.md](docs/image-reference-audit.md) — Image Reference pipeline and limits
+- [docs/decisions.md](docs/decisions.md) — product and architecture decisions
+- [docs/audits/ui-redesign-spec.md](docs/audits/ui-redesign-spec.md) — compact dock design notes
+- [scripts/media.mjs](scripts/media.mjs), [scripts/social-preview.mjs](scripts/social-preview.mjs) —
+  media and social preview generation inputs (see docs/testing.md for the capture protocol)
+
+Shikshagraha ([shikshagraha.org](https://shikshagraha.org/) and
+[dashboard.shikshagraha.org](https://dashboard.shikshagraha.org/)) is credited as the real
+demonstration source for the browser captures, Quick Copy, Advanced Import, Image Reference and map
+states. Earlier IANA Example Domains captures remain in [docs/testing.md](docs/testing.md) and
+[docs/audits/](docs/audits/). To Figma is not affiliated with or endorsed by Shikshagraha, IANA or
+Figma. The brand mark is in [docs/media/logo.svg](docs/media/logo.svg).
 
 ## License
 
-[MIT](LICENSE). Third-party notices ship with every archive.
+[MIT](LICENSE) © To Figma contributors.

@@ -38,9 +38,9 @@ and [the capability matrix](KNOWN_LIMITATIONS.md).
 | [x] Figma plugin (development import) | Implemented and verified | 0.3.11 desktop trial imported the distributed manifest on the real IANA bundle: 96 layers, 38 text layers, 33 Auto Layout frames, imported with visual warnings |
 | [x] Clipboard transfer | Implemented and verified | Automated browser tests copy a checksummed envelope and the plugin parses it |
 | Optional loopback bridge | Implemented, verification pending | Authenticated bridge captured a real tab end to end in the current build; dock pill stays hidden on non-localhost URLs |
-| Quick Copy (direct canvas paste) | Implemented, verification pending | Chrome clipboard serializes `text/html` Figma Kiwi payload (`fig-kiwi` round-trip verified in Chromium); live Figma canvas `Ctrl/Cmd+V` check with plugin/bridge closed remains open |
-| Browser design toolkit dock | Implemented, verification pending | Floating Graphite/Coral dock adds Select toggle, Computed vs Authored Inspector, Measure guides, Colors/Tokens + EyeDropper, Asset Browser, Layout Grid, Animations and Reconstructed Code Export; automated Chromium suite passes |
-| Responsive capture (up to 12 viewports) | Implemented, verification pending | Three viewports captured on a real site, restored, and imported; cancelled jobs restorable |
+| [x] Quick Copy (direct canvas paste) | Implemented and verified | 0.3.14 Figma Desktop 126.13.5 trial pasted a real Shikshagraha card with plugin/bridge closed: native `Card content` frame 1152 × 186 Hug, editable text layers, 8 Kiwi nodes, 0 blobs; Kiwi round-trip covered by `tests/direct-paste.test.mjs`. Small SVGs still rasterise |
+| [x] Browser design toolkit dock | Implemented and verified | 0.3.14 live Chromium run on shikshagraha.org measured the compact dock at 586.9 × 52, exercised dark/light themes, selection, inspector, measure, colours, 80 assets, responsive and copy popovers; advanced panels remain covered by the automated Chromium suite |
+| [x] Responsive capture (up to 12 viewports) | Implemented and verified | 0.3.14 captured Desktop / Web, Tablet portrait and Mobile on shikshagraha.org with live frame reloads, restored window/scroll state and imported all three as native frames; cancelled and partial jobs are covered by regression tests |
 | [x] Reproducible packaging | Implemented and verified | Consecutive package runs produce identical SHA-256 and every archive entry matches the built files |
 | [x] CI stability | Implemented and verified | Consecutive runs on `main` green, including the Figma bundle gate and the docs gate |
 | Windows developer path | Implemented, verification pending | `npm run check`, `build` and the Figma bundle gate pass on a Windows runner |
@@ -51,15 +51,15 @@ and [the capability matrix](KNOWN_LIMITATIONS.md).
 | Item | State | Acceptance condition |
 | --- | --- | --- |
 | Element, full-page and visible-region capture | Implemented, verification pending | Region capture verified against a real page at a non-zero scroll offset |
-| Editable text ownership | Implemented, verification pending | One source element produces exactly one text layer, reflows on edit, no duplicated extraction |
+| [x] Editable text ownership | Implemented and verified | IANA 0.3.11 desktop import reported 0 unexpected overlaps and 0 overflowing text; 0.3.14 Quick Copy edit trial changed the heading text and reflowed a single owned text layer |
 | [x] Text overlap elimination | Implemented and verified | 0.3.11 desktop import reported 46 source text segments, 0 unexpected overlaps and 0 overflowing text boxes on the IANA page |
 | Accurate text wrapping | Implemented, verification pending | Native wrap matches the browser's line count within tolerance at three widths |
 | Font mapping and substitution reporting | Implemented, verification pending | Missing faces are reported with the resolved fallback and never abort silently |
 | Semantic document-flow Auto Layout (CSS flow, not measurement) | Planned | A layout rule derived from CSS flow reproduces reflow the measured geometry cannot predict |
-| Inferred Auto Layout from measured flex geometry, with CSS margins | Implemented, verification pending | Normal flow reconstructs as nested native Auto Layout from measured geometry and recorded margins, and an inserted node reflows its siblings |
-| Hug / Fill / Fixed sizing | Implemented, verification pending | A label grows its button in Figma exactly as in the browser |
+| Inferred Auto Layout from measured flex geometry, with CSS margins | Implemented and verified (baseline trial) | Normal flow reconstructs as nested native Auto Layout from measured geometry and recorded margins; 0.3.14 desktop edit trial verified text reflow and parent Hug growth. Insert-node reflow across arbitrary layouts remains pending |
+| [x] Hug / Fill / Fixed sizing | Implemented and verified | 0.3.14 Figma Desktop edit trial: longer heading wrapped to two lines and grew the Auto Layout parent `Card content` from 186 px to 238 px Hug; undo restored 186 px and redo returned 238 px |
 | Flex wrapping and gaps | Implemented, verification pending | Native wrap used only where packing matches; otherwise stays measured and says why |
-| CSS Grid pixel tracks and spans (subset) | Implemented, verification pending | Disjoint cell placements map to native Grid with fixed pixel tracks and spans |
+| CSS Grid pixel tracks and spans (subset) | Implemented and verified | Disjoint cell placements map to native Grid with fixed pixel tracks and spans in the recorded acceptance imports; full-site Grid coverage still needs broader trials |
 | Intrinsic and fractional Grid tracks | Planned | `fr` units, auto tracks and padded grids reproduce the browser's track sizing |
 | Maps, canvas and WebGL surfaces | Implemented, verification pending | Readable canvases stay image fills; blank or tainted canvases, unreadable tile grids and map iframes capture a scoped compositor PNG with diagnostics, keeping DOM, SVG and layout native. Verified in Figma Desktop on the 0.3.13 candidate for Leaflet, MapLibre, Google Maps, ArcGIS, Bing and an embedded OSM iframe; published-release verification pending |
 | Map hover states and prototype reactions | Implemented, verification pending | Inline SVG map tooltip/popup hover states are recorded as real re-captured variants (up to four) and the plugin writes ON_CLICK prototype navigation reactions between state frames. Candidate desktop import verified 4 reactions created on the Shikshagraha dashboard; prototype playback, manual vector editing and non-map states remain open |
@@ -82,21 +82,23 @@ and [the capability matrix](KNOWN_LIMITATIONS.md).
 
 | Item | State | Acceptance condition |
 | --- | --- | --- |
-| Paint and text style extraction | Implemented, verification pending | Styles created in a real file match measured values one to one |
-| CSS custom property and variable creation | Implemented, verification pending | Values land in a named collection and rebind on change |
+| Paint and text style extraction | Implemented, verification pending | 0.3.14 Shikshagraha desktop import created 82 styles alongside 70 variables; one-to-one measured-value matching and Design System Only mode remain open |
+| CSS custom property and variable creation | Implemented, verification pending | 0.3.14 desktop import created the `To Figma · Tokens` collection with 70 variables; rebind-on-change and alias reuse are still open |
 | Design System Only mode | Implemented, verification pending | Tokens import with zero page layers |
 | Semantic token provenance | In progress | Every token carries its CSS origin or is marked inferred |
 | Variable aliases and existing style reuse | Planned | Re-import maps to existing styles instead of duplicating |
-| Component variants | Planned | Repeated structures with state differences produce a component set |
+| Component extraction and variants | In progress | Repeated structures import as editable components/instances; currently a 0.3.14 multi-viewport Shikshagraha bundle with Extract components on failed twice with `in get_y: node id "15:2642" does not exist`; fix and desktop trial required |
 | Shared foundations across pages | Planned | Two pages of one product reuse one token set |
 | [x] Image Reference raster import | Implemented and verified | PNG, JPEG and GIF uploads import as one native frame with an image fill; files over 4096 px are resampled and report a raster-only warning. Covered by the plugin image-tab browser test |
-| Image Reference reconstruction pipeline | Implemented, verification pending | `shared/image-analysis.ts` performs offline canvas pixel segmentation (cards, rows/columns, buttons, dividers, geometric text blocks, cropped sub-images without a full-screenshot backdrop) and routes into the transactional Auto Layout renderer (`plugin/render.ts`); Figma Desktop trial open |
+| Map import-mode selector and live map preview | Planned | User can choose Editable / Interactive / Visual mode for map surfaces and preview the chosen mode before import; current build imports maps by automatic provider rules |
+| Pseudo-elements and generated content | Planned | `::before` and `::after` with real generated content reconstruct as native nodes instead of being omitted with a warning |
+| [x] Image Reference reconstruction pipeline | Implemented and verified | 0.3.14 Figma Desktop trial on a 1440 × 1088 Shikshagraha section reconstructed 71 layers, 40 text, 2 Auto Layout, 9/9 assets, 288 px max local box error, 26 overlaps / 21 overflow. Offline geometric text blocks only (OCR reserved); full-viewport screenshot produced 0 regions. Variables fell back to Styles under the plan limit |
 
 ## Advanced workflows
 
 | Item | State | Acceptance condition |
 | --- | --- | --- |
-| Interactive state capture (hover, focus, open menu) | Planned | States are recorded by explicit user action, never simulated. The map-only hover tooltip/popup slice is tracked under Native conversion quality; general component states remain planned |
+| Interactive state capture (hover, focus, open menu) | Planned | States are recorded by explicit user action, never simulated. The map-only hover tooltip/popup slice is tracked under Native conversion quality and verified on the Shikshagraha dashboard; general component states remain planned |
 | Native prototype connections | Planned | Documented interactions become supported Figma reactions. Map state navigation reactions are tracked under Native conversion quality; general prototype wiring remains planned |
 | Non-destructive re-import | Planned | Re-import reconciles with manual edits and never overwrites them |
 | Design synchronisation | Planned | A source change is reviewable as a diff before it is applied |

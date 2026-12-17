@@ -218,7 +218,7 @@ test("active-tab local regression fixture", async (t) => {
       info = await state();
     }
     assert.ok(info.ready, info.status);
-    assert.match(info.name, /^(#workspace|Main|Container)/, info.name);
+    assert.match(info.name, /· \d+ × \d+$/, info.name);
     const secure = await page.evaluate(() => window.isSecureContext);
     const fallback = !secure && ctx.waitForEvent("page", { timeout: 12000 });
     await page.mouse.click(info.x, info.y);

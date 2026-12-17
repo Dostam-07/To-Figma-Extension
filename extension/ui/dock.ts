@@ -339,13 +339,7 @@ export function attachDockChrome(
   // Click outside shadow dock/popovers closes open popovers cleanly.
   window.addEventListener("pointerdown", (e) => {
     const path = typeof e.composedPath === "function" ? e.composedPath() : [];
-    const insideOverlay = path.some(
-      (node) =>
-        node instanceof HTMLElement &&
-        (node.id === "to-figma-dock" ||
-          node.id === "sel-bar" ||
-          node.classList?.contains("popover")),
-    );
-    if (!insideOverlay) onClickOutside();
+    const insideHost = path.includes(shadow.host) || e.target === shadow.host;
+    if (!insideHost) onClickOutside();
   }, { signal });
 }

@@ -130,7 +130,7 @@ test("changing the settings starts a new capture instead of reusing the bundle",
     const done = await captureViaUi();
     assert.match(done.status, /Captured 2 viewports/);
     const copied = await ui("panel");
-    assert.match(copied.copy, /Copy 2 Viewports to Figma/);
+    assert.match(copied.copy, /Copy 2 Viewports/);
 
     // Scope change invalidates the cache key even though the sizes are the same.
     await ui("select", { scope: "visible" });

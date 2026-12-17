@@ -4,13 +4,13 @@ import { readFile, writeFile } from "node:fs/promises";
 /**
  * Composes the GitHub social preview (1280x630) from the approved brand mark and
  * a genuine product screenshot. No stock art, no generated imagery: the two
- * inputs are docs/media/logo.svg and docs/media/picker-element-selection.webp.
+ * inputs are docs/media/logo.svg and docs/media/element-selection.png.
  *
  * Output: docs/media/social-preview.png (upload it in repository settings).
  */
 const logo = await readFile("docs/media/logo.svg", "utf8");
-const shot = await readFile("docs/media/picker-element-selection.webp");
-const shotData = `data:image/webp;base64,${shot.toString("base64")}`;
+const shot = await readFile("docs/media/element-selection.png");
+const shotData = `data:image/png;base64,${shot.toString("base64")}`;
 
 const html = `<!doctype html>
 <html><head><meta charset="utf-8"><style>
@@ -38,9 +38,9 @@ const html = `<!doctype html>
   <div class="wrap">
     <div class="left">
       <div class="brand">${logo}<b>To Figma</b></div>
-      <h1>From the web<br>to editable design</h1>
-      <p>Open-source, local-first website-to-Figma converter. Native editable layers, responsive viewports, Smart Auto Layout.</p>
-      <div class="tags"><span class="tag">Chrome &amp; Edge</span><span class="tag">Figma plugin</span><span class="tag">No account, no credits</span></div>
+      <h1>From browser<br>to editable design</h1>
+      <p>Open-source, local-first website-to-Figma converter. Native editable layers, Smart Auto Layout, responsive viewports and a browser design toolkit.</p>
+      <div class="tags"><span class="tag">Chrome &amp; Edge</span><span class="tag">Figma Desktop</span><span class="tag">No account, no credits</span></div>
     </div>
     <div class="right">
       <span class="caption">Real capture on a live page</span>
