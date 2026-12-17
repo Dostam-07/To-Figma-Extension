@@ -136,8 +136,10 @@ root so the host page's CSS cannot leak in, and supports a dark and light theme.
 | <sub>Inspector: computed and authored values.</sub> | <sub>Measurement guides between real boxes.</sub> |
 | <img src="docs/media/color-picker.png" alt="Colour and CSS token panel with swatches and EyeDropper control" width="520"> | <img src="docs/media/asset-browser.png" alt="Asset browser popover listing image assets found on the page" width="520"> |
 | <sub>Colour and token panel with eyedropper.</sub> | <sub>Asset browser: 80 real image assets found on the page.</sub> |
-| <img src="docs/media/responsive-popover.png" alt="Responsive viewport popover showing Desktop, Tablet portrait and Mobile choices" width="520"> | <img src="docs/media/copy-dropdown.png" alt="Copy dropdown with Quick Copy, Copy to Figma and viewport scope options" width="520"> |
-| <sub>Responsive viewport selection.</sub> | <sub>Copy menu with the two transfer routes.</sub> |
+| <img src="docs/media/responsive-popover.png" alt="Responsive viewport popover showing Desktop, Tablet portrait and Mobile choices" width="520"> | <img src="docs/media/picker-copy-confirmation.webp" alt="Copy confirmation toast after capturing a Shikshagraha section" width="520"> |
+| <sub>Responsive viewport selection.</sub> | <sub>Copy confirmation shown after capture.</sub> |
+| <img src="docs/media/picker-element-selection.webp" alt="Compact dock with element selection captured on shikshagraha.org" width="520"> | <img src="docs/media/picker-responsive-viewports.webp" alt="Responsive viewport popover with Desktop, Tablet portrait and Mobile selected" width="520"> |
+| <sub>Element selection captured on the live page.</sub> | <sub>Responsive viewport selection showing three presets active.</sub> |
 
 Keyboard shortcuts, element multi-selection, breadcrumbs, layout grid overlay, animation listing,
 CSS variables, local history and reconstructed code export are also part of the browser toolkit. Some
