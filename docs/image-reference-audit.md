@@ -1,7 +1,7 @@
 # Image Reference Implementation Audit
 
 **Date**: 2026-12-16
-**Current Version**: 0.3.14
+**Audited Version**: 0.3.14
 
 ## Current Implementation Overview
 

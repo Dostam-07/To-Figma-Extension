@@ -1,9 +1,27 @@
 import {build} from "esbuild"
-import {mkdir,readdir,writeFile,readFile,copyFile} from "node:fs/promises"
+import {mkdir,readdir,writeFile,readFile,copyFile,rm,access} from "node:fs/promises"
 import {crc32,deflateRawSync} from "node:zlib"
 import {createHash} from "node:crypto"
+import {execFileSync} from "node:child_process"
+import {lockBuild, invalidateArchives} from "./build-lock.mjs"
 
+function currentRevision(){
+ try{return execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim()}
+ catch{return "unknown"}
+}
+
+const unlockBuild = await lockBuild()
+await invalidateArchives()
 const folder="dist/bridge"
+try {
+const pkg=JSON.parse(await readFile("package.json","utf8"))
+const buildInfo=JSON.parse(await readFile("dist/build-info.json","utf8"))
+if(buildInfo.version!==pkg.version)throw Error(`dist/build-info.json version (${buildInfo.version}) != package.json (${pkg.version}); run npm run build first.`)
+const head=currentRevision()
+if(head!=="unknown"&&buildInfo.revision&&buildInfo.revision!==head)throw Error(`dist/build-info.json revision (${buildInfo.revision}) != HEAD (${head}); run npm run build first.`)
+for(const required of ["dist/extension/manifest.json","dist/plugin/manifest.json","dist/plugin/ui.html","dist/plugin/main.js"])await access(required)
+
+await rm(folder,{recursive:true,force:true})
 await mkdir(folder,{recursive:true})
 await build({entryPoints:["scripts/bridge.mjs"],platform:"node",format:"esm",target:"node24",bundle:true,outfile:folder+"/bridge.mjs"})
 await copyFile("node_modules/@noble/hashes/LICENSE",folder+"/HASHES-LICENSE.txt")
@@ -64,3 +82,10 @@ for(const [folder,[name,files]] of Object.entries(groups)){
 }
 await archive("Complete",complete)
 await writeFile("dist/SHA256SUMS.txt",sums.join("\n")+"\n")
+} catch (error) {
+ await rm(folder,{recursive:true,force:true})
+ await invalidateArchives()
+ throw error
+} finally {
+ await unlockBuild()
+}

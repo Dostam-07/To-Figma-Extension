@@ -12,6 +12,16 @@ import {
 import { resolve } from "node:path";
 import { Script } from "node:vm";
 import { assertFigmaCompatibleBundle } from "./plugin-bundle.mjs";
+import { lockBuild, invalidateArchives } from "./build-lock.mjs";
+import { execFileSync } from "node:child_process";
+
+function readRevision() {
+  try {
+    return execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  } catch {
+    return "unknown";
+  }
+}
 
 async function readUtf8Json(path) {
   const raw = await readFile(path, "utf8");
@@ -37,6 +47,9 @@ async function swapDir(stageDir, finalDir) {
 }
 
 const pkg = await readUtf8Json("package.json");
+const unlockBuild = await lockBuild();
+await invalidateArchives();
+await rm("dist/bridge", { recursive: true, force: true });
 const stageExt = "dist/.stage-extension";
 const stagePlugin = "dist/.stage-plugin";
 await rm(stageExt, { recursive: true, force: true });
@@ -182,6 +195,7 @@ const imgAna=await build({entryPoints:["shared/image-analysis.ts"],write:false,b
     JSON.stringify(
       {
         version: pkg.version,
+        revision: readRevision(),
         builtAt: new Date().toISOString(),
         extensionDir: "dist/extension",
         pluginManifest: "dist/plugin/manifest.json",
@@ -194,6 +208,9 @@ const imgAna=await build({entryPoints:["shared/image-analysis.ts"],write:false,b
     `Built to-figma-local v${pkg.version} -> dist/extension & dist/plugin/manifest.json`,
   );
 } catch (err) {
+  await invalidateArchives();
+  for (const name of ["extension", "plugin", "bridge", "build-info.json"])
+    await rm(resolve("dist", name), { recursive: true, force: true });
   // Keep the stage on failure so the offending bundle can be inspected.
   if (!process.env.KEEP_STAGE) {
     await rm(stageExt, { recursive: true, force: true });
@@ -201,4 +218,6 @@ const imgAna=await build({entryPoints:["shared/image-analysis.ts"],write:false,b
   }
   console.error("Build failed:", err instanceof Error ? err.message : String(err));
   process.exitCode = 1;
+} finally {
+  await unlockBuild();
 }

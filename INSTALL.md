@@ -1,4 +1,4 @@
-# Install To Figma 0.3.14
+# Install To Figma 0.3.15
 
 To Figma ships as a browser extension plus a Figma Desktop development plugin. The optional local
 bridge is only needed for repeated URL imports of localhost applications. No account, API key or
@@ -12,7 +12,7 @@ cloud conversion service is involved.
 - The built or extracted `extension/` and `plugin/` folders. Keep them in a stable place; both
   browsers and Figma remember the folder you select.
 
-The current build is **0.3.14**. Package it with `npm ci && npm run package` to create archives in
+The current build is **0.3.15**. Package it with `npm ci && npm run package` to create archives in
 `dist/`, or use the archives attached to the [latest release](https://github.com/Dostam-07/To-Figma-Extension/releases/latest).
 Each archive contains its own folder: `extension/`, `plugin/` or `bridge/`. The matching
 `SHA256SUMS.txt` covers all four archives.
@@ -48,16 +48,16 @@ The dock supports dark and light themes through **More → Settings → Theme**.
 2. Choose **Plugins → Development → Import plugin from manifest**.
 3. Select `plugin/manifest.json` from the extracted release or `dist/plugin`.
 4. Run **Plugins → Development → To Figma · Local**. The plugin header should read **To Figma
-   0.3.14**.
+   0.3.15**.
 5. After updating plugin files, close the plugin, restart Figma if the old version remains cached,
    and run the plugin again.
 
 The plugin has four tabs: **Clipboard**, **URL to Figma**, **Bridge & Setup** and **Image
 Reference**. Quick Copy does not need the plugin open at all.
 
-## Quick Copy: paste directly onto the canvas (no plugin needed)
+## Quick Copy: paste directly onto the canvas (experimental, no plugin needed)
 
-Use Quick Copy for one selected element, card or small subtree.
+Use Quick Copy for one selected element, card or small subtree (single-viewport only; awaiting 0.3.15 Figma Desktop re-verification).
 
 1. Open a public page or localhost app and click the To Figma toolbar icon.
 2. Hover and click the element you want, or use the selection controls. Wait for page entrance

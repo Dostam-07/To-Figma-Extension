@@ -1,6 +1,6 @@
 import { stable } from "./wait";
 import { routeKey } from "../shared/identity";
-import { copyCapture, copyQuickToFigma } from "./transfer";
+import { copyCapture, copyQuickToFigma, type TransferResult } from "./transfer";
 import { renderDockTemplate, attachDockChrome } from "./ui/dock";
 import {
   createToastController,
@@ -112,10 +112,13 @@ let drawQueued = false;
 let payload = "";
 let lastData: Capture | undefined;
 let quickKey = "";
+let lastSurfacePending = false;
 let assetRevision = 0;
 let job: AbortController | undefined;
+let transferAbort: AbortController | undefined;
 let running = false;
 let sessionPort: chrome.runtime.Port | undefined;
+let sessionCancelHook: (() => void) | undefined;
 let retryIds: string[] = [];
 
 const extras: Element[] = [];
@@ -282,6 +285,10 @@ function configSnapshot(sessionId = captureState?.id ?? makeId()): CaptureConfig
     maxNodes: prefs.maxNodes,
     allowFrame: prefs.allowFrame,
     captureMapStates: prefs.mapStates,
+    privacy: {
+      redactEmails: get<HTMLInputElement>("#priv-emails").checked,
+      redactTokens: get<HTMLInputElement>("#priv-tokens").checked,
+    },
     viewports: viewports.map((v) => ({ id: v.id, label: v.label, width: v.width, height: v.height })),
   };
 }
@@ -455,9 +462,13 @@ function stop() {
   notifyWorkerActive(false);
   lifetime.abort();
   job?.abort();
+  transferAbort?.abort();
   sessionPort?.disconnect();
   host.remove();
   payload = "";
+  lastData = undefined;
+  quickKey = "";
+  lastSurfacePending = false;
   delete scope.stopPicker;
 }
 scope.stopPicker = stop;
@@ -726,15 +737,25 @@ function renderHistoryList() {
       useBtn.disabled = !item.bundle;
       useBtn.onclick = () => {
         if (!item.bundle) return;
+        const signal = beginTransferSignal();
         if (prefs.copyMode === "quick") {
           try {
             const cap = unpack(item.bundle);
-            void copyQuickToFigma(cap, new AbortController().signal, (m) => toast.show(m));
+            if (Array.isArray(cap.variants) && cap.variants.length > 1) {
+              showQuickUnsupportedPrompt("", item.bundle);
+              return;
+            }
+            void copyQuickToFigma(
+              cap,
+              signal,
+              { onResult: (res) => handleTransferResult("quick", res, "", item.bundle) },
+              { budget: prefs.clipboardMB * 1024 * 1024, rasterizeSmallSvgs: true },
+            );
           } catch {
             toast.show("Saved entry could not be unpacked.");
           }
         } else {
-          void copyCapture(item.bundle, new AbortController().signal, (m) => toast.show(m));
+          void transferAsPluginBundle(item.bundle, "", signal);
         }
       };
 
@@ -777,14 +798,9 @@ if (location.protocol === "file:") {
   };
 }
 
-function downloadBundle() {
-  const text = captureState?.bundle || payload;
+function downloadBundleText(text: string) {
   if (!text) {
     toast.show("Select an element or full page before saving.");
-    return;
-  }
-  if (captureState?.bundle && !freshSession()) {
-    toast.show("Settings changed. Recapture before saving.");
     return;
   }
   const blob = new Blob([text], { type: "application/json" });
@@ -795,6 +811,114 @@ function downloadBundle() {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
   toast.show(`Saved to-figma-bundle.json (${(payloadBytes(text) / (1024 * 1024)).toFixed(1)} MB).`);
+}
+
+function downloadBundle() {
+  const text = captureState?.bundle || payload;
+  if (!text) {
+    toast.show("Select an element or full page before saving.");
+    return;
+  }
+  if (captureState?.bundle && !freshSession()) {
+    toast.show("Settings changed. Recapture before saving.");
+    return;
+  }
+  downloadBundleText(text);
+}
+
+function beginTransferSignal(): AbortSignal {
+  transferAbort?.abort();
+  const ctrl = (transferAbort = new AbortController());
+  lifetime.signal.addEventListener("abort", () => ctrl.abort(), { once: true });
+  return ctrl.signal;
+}
+
+function showQuickUnsupportedPrompt(summaryPrefix: string, bundleText?: string) {
+  const prefixText = summaryPrefix ? `${summaryPrefix} ` : "";
+  toast.show(
+    `${prefixText}Quick Copy supports single-viewport captures only. Use Advanced Import or Save bundle.`,
+    {
+      actionLabel: bundleText ? "Use Advanced Import" : undefined,
+      onAction: bundleText
+        ? () => {
+            void transferAsPluginBundle(bundleText, summaryPrefix);
+          }
+        : undefined,
+      secondaryLabel: bundleText ? "Save bundle" : undefined,
+      onSecondaryAction: bundleText ? () => downloadBundleText(bundleText) : undefined,
+    },
+  );
+}
+
+function handleTransferResult(
+  mode: CopyMode,
+  res: TransferResult,
+  summaryPrefix = "",
+  bundleText?: string,
+) {
+  const text = summaryPrefix ? `${summaryPrefix} ${res.message}` : res.message;
+  if (res.status === "copied") {
+    lastFailedTransfer = null;
+    toast.show(text);
+    return;
+  }
+  if (res.status === "pending-popup") {
+    lastFailedTransfer = null;
+    toast.show(text, { durationMs: 0 });
+    return;
+  }
+  if (res.status === "unsupported") {
+    lastFailedTransfer = null;
+    showQuickUnsupportedPrompt(summaryPrefix, bundleText);
+    return;
+  }
+  if (res.status === "over-budget") {
+    lastFailedTransfer = null;
+    toast.show(text, {
+      actionLabel: mode === "quick" && bundleText ? "Use Advanced Import" : bundleText ? "Save bundle" : undefined,
+      onAction:
+        mode === "quick" && bundleText
+          ? () => {
+              void transferAsPluginBundle(bundleText, summaryPrefix);
+            }
+          : bundleText
+            ? () => downloadBundleText(bundleText)
+            : undefined,
+      secondaryLabel: mode === "quick" && bundleText ? "Save bundle" : undefined,
+      onSecondaryAction: mode === "quick" && bundleText ? () => downloadBundleText(bundleText) : undefined,
+    });
+    return;
+  }
+  if (res.status === "failed") {
+    lastFailedTransfer = mode === "quick" ? "quick" : "bundle";
+    toast.show(text, {
+      actionLabel: "Retry copy",
+      onAction: () => {
+        void retryLastTransfer();
+      },
+      secondaryLabel: bundleText ? "Save bundle" : undefined,
+      onSecondaryAction: bundleText ? () => downloadBundleText(bundleText) : undefined,
+    });
+  }
+}
+
+async function transferAsPluginBundle(
+  bundleText: string,
+  summaryPrefix = "",
+  signal = beginTransferSignal(),
+) {
+  const budget = prefs.clipboardMB * 1024 * 1024;
+  const route = transferRoute(bundleText, budget);
+  if (route.route === "file") {
+    downloadBundleText(bundleText);
+    return;
+  }
+  await copyCapture(
+    bundleText,
+    signal,
+    { onResult: (res) => handleTransferResult("plugin", res, summaryPrefix, bundleText) },
+    budget,
+  );
 }
 
 function sessionSummary(): string {
@@ -850,6 +974,9 @@ function startSession(mode: "start" | "retry") {
     };
     retryIds = [];
     payload = "";
+    lastData = undefined;
+    quickKey = "";
+    lastSurfacePending = false;
   } else {
     if (!freshSession()) {
       toast.show("Settings changed. Recapture viewports first.");
@@ -865,13 +992,6 @@ function startSession(mode: "start" | "retry") {
   running = true;
   renderStates();
   updateCopyControls();
-  toast.show(mode === "retry" ? "Retrying failed viewports…" : "Capturing selected viewports…", {
-    durationMs: 0,
-    actionLabel: "Cancel",
-    onAction: () => {
-      sessionPort?.postMessage({ type: "cancel", sessionId: state.id });
-    },
-  });
 
   const channel = chrome.runtime.connect({ name: "viewport-job" });
   sessionPort = channel;
@@ -879,11 +999,24 @@ function startSession(mode: "start" | "retry") {
   const chunks: string[] = [];
   let finished = false;
   let cancellationRequested = false;
+  sessionCancelHook = () => {
+    cancellationRequested = true;
+    sessionPort?.postMessage({ type: "cancel", sessionId: state.id });
+  };
+
+  toast.show(mode === "retry" ? "Retrying failed viewports…" : "Capturing selected viewports…", {
+    durationMs: 0,
+    actionLabel: "Cancel",
+    onAction: () => {
+      sessionCancelHook?.();
+    },
+  });
 
   const finish = (message?: string) => {
     finished = true;
     running = false;
     sessionPort = undefined;
+    sessionCancelHook = undefined;
     try {
       channel.disconnect();
     } catch {}
@@ -899,8 +1032,7 @@ function startSession(mode: "start" | "retry") {
         durationMs: 0,
         actionLabel: "Cancel",
         onAction: () => {
-          cancellationRequested = true;
-          sessionPort?.postMessage({ type: "cancel", sessionId: state.id });
+          sessionCancelHook?.();
         },
       });
       return;
@@ -962,16 +1094,27 @@ function startSession(mode: "start" | "retry") {
       state.bundle = verified.text;
       state.bytes = header.bytes;
       state.complete = retryIds.length === 0 && state.viewports.every((v) => v.state === "captured");
-      const route = transferRoute(state.bundle, prefs.clipboardMB * 1024 * 1024);
       const summary = sessionSummary();
-      finish(state.complete && route.route === "clipboard" ? summary : `${summary} Ready to save.`);
-      if (state.complete && route.route === "clipboard" && !cancellationRequested) {
-        void copyCapture(
-          state.bundle,
-          new AbortController().signal,
-          (text) => toast.show(`${summary} ${text}`),
-          prefs.clipboardMB * 1024 * 1024,
-        );
+      if (!state.complete || cancellationRequested) {
+        finish(`${summary} Ready to save.`);
+        return;
+      }
+      if (prefs.copyMode === "quick") {
+        if (state.viewports.length > 1) {
+          finish();
+          showQuickUnsupportedPrompt(summary, state.bundle);
+          return;
+        }
+        finish();
+        void executeTransfer("quick", summary);
+        return;
+      }
+      const route = transferRoute(state.bundle, prefs.clipboardMB * 1024 * 1024);
+      if (route.route === "clipboard") {
+        finish();
+        void executeTransfer("plugin", summary);
+      } else {
+        finish(`${summary} Ready to save.`);
       }
       return;
     }
@@ -989,6 +1132,10 @@ function startSession(mode: "start" | "retry") {
     maxScrollExtent: prefs.maxScrollExtent,
     maxNodes: prefs.maxNodes,
     captureMapStates: prefs.mapStates,
+    privacy: {
+      redactEmails: get<HTMLInputElement>("#priv-emails").checked,
+      redactTokens: get<HTMLInputElement>("#priv-tokens").checked,
+    },
   };
   channel.postMessage(
     mode === "retry"
@@ -1004,8 +1151,20 @@ function startSession(mode: "start" | "retry") {
   );
 }
 
-async function runCapture(retry = false) {
-  if (!target || running) return;
+async function runCapture(retry = false): Promise<boolean> {
+  if (!target || running) return false;
+  if (!target.isConnected) {
+    target = undefined;
+    lastData = undefined;
+    payload = "";
+    quickKey = "";
+    lastSurfacePending = false;
+    locked = false;
+    draw();
+    updateCopyControls();
+    toast.show("Selected element was removed from the page. Select an element again.");
+    return false;
+  }
   const fingerprint = configFingerprint();
   btn("retry").hidden = true;
   locked = true;
@@ -1015,6 +1174,7 @@ async function runCapture(retry = false) {
   copyPrimary.disabled = true;
   payload = "";
   lastData = undefined;
+  lastSurfacePending = false;
   const allTargets = [target, ...extras.filter((n) => n !== target && n.isConnected)];
   let surfaceNeedsCapture = false;
   try {
@@ -1037,8 +1197,9 @@ async function runCapture(retry = false) {
         surfaceNeedsCapture: () => { surfaceNeedsCapture = true; },
       },
     );
-    if (signal.aborted) return;
+    if (signal.aborted) return false;
     lastData = data;
+    lastSurfacePending = surfaceNeedsCapture;
     btn("preview-btn").disabled = false;
     btn("retry").hidden = retry || !data.warnings.some((w) => w.includes("Unreadable or unloaded image"));
     payload = surfaceNeedsCapture ? "" : prefix + JSON.stringify(data);
@@ -1064,8 +1225,13 @@ async function runCapture(retry = false) {
         ? "Capture current viewport to include live map/canvas pixels."
         : "Selection captured.",
     );
+    return true;
   } catch (e) {
-    if (!signal.aborted) toast.show(String(e));
+    if (!signal.aborted) {
+      updateCopyControls();
+      toast.show(String(e));
+    }
+    return false;
   }
 }
 
@@ -1086,21 +1252,32 @@ function childLayer() {
   if (el) void select(el);
 }
 
-async function executeTransfer(kind: CopyMode) {
+async function executeTransfer(kind: CopyMode, summaryPrefix = "") {
   const vps = selectedViewports();
   const single = vps.length === 1 && vps[0].id === "current";
-  if (captureState && freshSession() && captureState.bundle && !single) {
-    const route = transferRoute(captureState.bundle, prefs.clipboardMB * 1024 * 1024);
-    if (route.route === "file") {
-      downloadBundle();
+  if (captureState && freshSession() && captureState.bundle) {
+    if (kind === "quick") {
+      let cap: Capture;
+      try {
+        cap = unpack(captureState.bundle);
+      } catch (err) {
+        toast.show(`Capture bundle could not be unpacked (${String(err)}).`);
+        return;
+      }
+      if (Array.isArray(cap.variants) && cap.variants.length > 1) {
+        showQuickUnsupportedPrompt(summaryPrefix, captureState.bundle);
+        return;
+      }
+      const signal = beginTransferSignal();
+      await copyQuickToFigma(
+        cap,
+        signal,
+        { onResult: (res) => handleTransferResult("quick", res, summaryPrefix, captureState?.bundle) },
+        { budget: prefs.clipboardMB * 1024 * 1024, rasterizeSmallSvgs: true },
+      );
       return;
     }
-    await copyCapture(
-      captureState.bundle,
-      new AbortController().signal,
-      (text) => toast.show(text),
-      prefs.clipboardMB * 1024 * 1024,
-    );
+    await transferAsPluginBundle(captureState.bundle, summaryPrefix);
     return;
   }
 
@@ -1109,59 +1286,57 @@ async function executeTransfer(kind: CopyMode) {
     return;
   }
 
+  if (target && !target.isConnected) {
+    target = undefined;
+    lastData = undefined;
+    payload = "";
+    quickKey = "";
+    lastSurfacePending = false;
+    locked = false;
+    draw();
+    updateCopyControls();
+    toast.show("Selected element was removed from the page. Select an element first.");
+    return;
+  }
+
   if (!lastData || quickKey !== configFingerprint()) {
     if (!target && prefs.scope === "element") {
       toast.show("Select an element first.");
       return;
     }
-    await runCapture();
+    const ok = await runCapture();
+    if (!ok || !lastData) return;
   }
 
-  if (kind === "quick" && lastData) {
-    const out = await copyQuickToFigma(
+  if (lastSurfacePending) {
+    startSession("start");
+    return;
+  }
+
+  if (kind === "quick") {
+    const signal = beginTransferSignal();
+    await copyQuickToFigma(
       lastData,
-      new AbortController().signal,
-      () => {},
+      signal,
+      { onResult: (res) => handleTransferResult("quick", res, summaryPrefix, payload) },
       { budget: prefs.clipboardMB * 1024 * 1024, rasterizeSmallSvgs: true },
     );
-    if (out.ok) {
-      lastFailedTransfer = null;
-      toast.show("Copied for beta direct Figma paste (Ctrl/Cmd+V).");
-    } else {
-      lastFailedTransfer = "quick";
-      toast.show(out.message, { actionLabel: "Retry copy", onAction: () => { void retryLastTransfer(); } });
-    }
     return;
   }
 
   if (!payload) {
-    startSession("start");
+    toast.show("Capture produced no transferable payload. Select an element and try again.");
     return;
   }
-  const route = transferRoute(payload, prefs.clipboardMB * 1024 * 1024);
-  if (route.route === "file") {
-    downloadBundle();
-    return;
-  }
-  await copyCapture(
-    payload,
-    new AbortController().signal,
-    (msg) => {
-      if (msg.startsWith("Copied")) {
-        lastFailedTransfer = null;
-        toast.show("Copied to Figma.");
-      } else {
-        lastFailedTransfer = "bundle";
-        toast.show(msg, { actionLabel: "Retry copy", onAction: () => { void retryLastTransfer(); } });
-      }
-    },
-    prefs.clipboardMB * 1024 * 1024,
-  );
+  await transferAsPluginBundle(payload, summaryPrefix);
 }
 
 async function retryLastTransfer() {
-  if (lastFailedTransfer === "quick" && lastData) await executeTransfer("quick");
-  else if (payload) await executeTransfer("plugin");
+  if (lastFailedTransfer === "quick" && (lastData || captureState?.bundle)) {
+    await executeTransfer("quick");
+  } else if (lastFailedTransfer === "bundle" && (payload || captureState?.bundle)) {
+    await executeTransfer("plugin");
+  }
 }
 
 // Selection bar buttons
@@ -1614,6 +1789,13 @@ btn("exit").onclick = stop;
 btn("retry").onclick = (e) => { if (e.isTrusted && target) void runCapture(true); };
 scrollOpt.onchange = () => { prefs.includeScrollable = scrollOpt.checked; savePrefs(); if (target) void runCapture(); };
 mapStatesInput.onchange = () => { prefs.mapStates = mapStatesInput.checked; savePrefs(); if (target) void runCapture(); };
+for (const privId of ["#priv-emails", "#priv-tokens"]) {
+  get<HTMLInputElement>(privId).onchange = () => {
+    quickKey = "";
+    updateCopyControls();
+    if (target) void runCapture();
+  };
+}
 allowFrameInput.onchange = () => { prefs.allowFrame = allowFrameInput.checked; savePrefs(); updateCopyControls(); };
 get("#clipboard-budget").addEventListener("change", () => {
   const el = get<HTMLInputElement>("#clipboard-budget");
@@ -1869,7 +2051,7 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     e.stopImmediatePropagation();
     if (running) {
-      sessionPort?.postMessage({ type: "cancel", sessionId: captureState?.id });
+      sessionCancelHook?.();
       return;
     }
     const anyOpen = Object.keys(POPOVER_BUTTONS).some((s) => get(s).classList.contains("open"));

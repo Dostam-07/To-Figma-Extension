@@ -2,57 +2,140 @@ import { transferRoute, payloadHeader } from "../shared/transfer";
 import { copyDirectFigmaPaste, type DirectPasteOptions, type DirectPasteOutcome } from "./figma-clipboard";
 import type { Capture } from "../shared/schema";
 
+export type TransferStatus =
+  | "copied"
+  | "pending-popup"
+  | "over-budget"
+  | "unsupported"
+  | "failed"
+  | "aborted";
+
+export type TransferResult = {
+  status: TransferStatus;
+  message: string;
+  direct?: DirectPasteOutcome;
+};
+
+export type TransferReporter =
+  | ((message: string) => void)
+  | { onResult: (result: TransferResult) => void };
+
+function emitResult(reporter: TransferReporter, result: TransferResult): TransferResult {
+  if (typeof reporter === "function") {
+    reporter(result.message);
+  } else {
+    reporter.onResult(result);
+  }
+  return result;
+}
+
 export async function copyQuickToFigma(
   capture: Capture,
   signal: AbortSignal,
-  report: (s: string) => void,
+  reporter: TransferReporter,
   options?: DirectPasteOptions,
-): Promise<DirectPasteOutcome> {
-  const outcome = await copyDirectFigmaPaste(capture, signal, options);
-  report(outcome.message);
-  return outcome;
+): Promise<TransferResult> {
+  if (signal.aborted) {
+    return { status: "aborted", message: "Copy cancelled." };
+  }
+  let outcome: DirectPasteOutcome;
+  try {
+    outcome = await copyDirectFigmaPaste(capture, signal, options);
+  } catch (error) {
+    const msg = "Native serialization failed. " + String(error);
+    return emitResult(reporter, { status: "failed", message: msg });
+  }
+  if (signal.aborted) {
+    return { status: "aborted", message: "Copy cancelled." };
+  }
+  if (outcome.ok) {
+    return emitResult(reporter, { status: "copied", message: outcome.message, direct: outcome });
+  }
+  if (outcome.unsupported) {
+    return emitResult(reporter, { status: "unsupported", message: outcome.message, direct: outcome });
+  }
+  if (outcome.overBudget) {
+    return emitResult(reporter, { status: "over-budget", message: outcome.message, direct: outcome });
+  }
+  if (outcome.result) {
+    return await copyInPopup(outcome.result.html, signal, reporter, "html");
+  }
+  return emitResult(reporter, { status: "failed", message: outcome.message, direct: outcome });
 }
 
 export async function copyCapture(
   payload: string,
   signal: AbortSignal,
-  report: (s: string) => void,
+  reporter: TransferReporter,
   budget?: number,
-) {
-  if (signal.aborted) return;
+): Promise<TransferResult> {
+  if (signal.aborted) {
+    return { status: "aborted", message: "Copy cancelled." };
+  }
   const route = transferRoute(payload, budget);
   if (route.route === "file") {
-    report(route.reason + " Use Save bundle or the local bridge.");
-    return;
+    return emitResult(reporter, {
+      status: "over-budget",
+      message: route.reason + " Use Save bundle or the local bridge.",
+    });
   }
-  const header = payloadHeader(payload);
   const success = "Copied. Paste into the To Figma · Local plugin in Figma.";
-  if (window.isSecureContext && navigator.clipboard) {
+  if (window.isSecureContext && navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(payload);
-      report(success);
-      return;
+      return emitResult(reporter, { status: "copied", message: success });
     } catch {
       /* use the extension's own secure context */
     }
   }
-  if (signal.aborted) return;
-  const nonce = Array.from(crypto.getRandomValues(new Uint32Array(4))).join(
-    "-",
-  );
+  return await copyInPopup(payload, signal, reporter, "bundle");
+}
+
+export async function copyInPopup(
+  payload: string,
+  signal: AbortSignal,
+  reporter: TransferReporter,
+  format: "bundle" | "html",
+): Promise<TransferResult> {
+  const header = { ...payloadHeader(payload), format };
+  const success =
+    format === "html"
+      ? "Copied native Figma HTML (Ctrl/Cmd+V). Paste on the Figma canvas to check compatibility."
+      : "Copied. Paste into the To Figma · Local plugin in Figma.";
+  if (signal.aborted) {
+    return { status: "aborted", message: "Copy cancelled." };
+  }
+  const nonce = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+  let settled = false;
+
   function receive(port: chrome.runtime.Port) {
     if (
       port.name !== nonce ||
       port.sender?.id !== chrome.runtime.id ||
       !port.sender.url?.startsWith(chrome.runtime.getURL("copy.html") + "#")
-    )
+    ) {
       return;
-    release();
-    const close = () => port.disconnect();
+    }
+    releaseConnect();
+    let copied = false;
+    const close = () => {
+      try {
+        port.disconnect();
+      } catch {
+        /* ignore */
+      }
+    };
     signal.addEventListener("abort", close, { once: true });
-    port.onDisconnect.addListener(() =>
-      signal.removeEventListener("abort", close),
-    );
+    port.onDisconnect.addListener(() => {
+      signal.removeEventListener("abort", close);
+      if (!copied && !settled && !signal.aborted) {
+        settled = true;
+        emitResult(reporter, {
+          status: "failed",
+          message: "Copy window closed before copying. Click Retry copy or Save bundle.",
+        });
+      }
+    });
     let cursor = 0;
     function next() {
       if (cursor >= payload.length) {
@@ -65,32 +148,59 @@ export async function copyCapture(
     }
     port.onMessage.addListener((msg) => {
       if (msg === "next") next();
-      if (msg === "copied") report(success);
+      if (msg === "copied" && cursor === payload.length && !signal.aborted) {
+        copied = true;
+        settled = true;
+        emitResult(reporter, { status: "copied", message: success });
+      }
     });
     next();
   }
-  function release() {
+
+  function releaseConnect() {
     chrome.runtime.onConnect.removeListener(receive);
-    signal.removeEventListener("abort", release);
-    clearTimeout(timeout);
+    signal.removeEventListener("abort", releaseConnect);
+    clearTimeout(connectTimeout);
   }
-  const timeout = setTimeout(() => {
-    release();
-    report("Copy window timed out. Click Copy again or save the bundle.");
+
+  const connectTimeout = setTimeout(() => {
+    releaseConnect();
+    if (!settled && !signal.aborted) {
+      settled = true;
+      emitResult(reporter, {
+        status: "failed",
+        message: "Copy window timed out. Click Copy again or save the bundle.",
+      });
+    }
   }, 30000);
+
   chrome.runtime.onConnect.addListener(receive);
-  signal.addEventListener("abort", release, { once: true });
-  report("Finish copying in the extension window.");
+  signal.addEventListener("abort", releaseConnect, { once: true });
+  const pending: TransferResult = {
+    status: "pending-popup",
+    message:
+      format === "html"
+        ? "Finish Quick Copy in the extension window."
+        : "Finish copying in the extension window.",
+  };
+  emitResult(reporter, pending);
+
   try {
     const opened = await chrome.runtime.sendMessage({
       type: "open-copy",
       nonce,
     });
     if (!opened) throw Error();
+    return pending;
   } catch {
-    release();
-    report(
-      "Could not open the copy window. Reopen the extension and try again.",
-    );
+    releaseConnect();
+    if (!settled && !signal.aborted) {
+      settled = true;
+      return emitResult(reporter, {
+        status: "failed",
+        message: "Could not open the copy window. Reopen the extension and try again.",
+      });
+    }
+    return { status: "aborted", message: "Copy cancelled." };
   }
 }

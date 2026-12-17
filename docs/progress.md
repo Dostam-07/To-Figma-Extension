@@ -1,5 +1,20 @@
 # Engineering evidence
 
+## 0.3.15 release stabilization and live browser verification
+
+- **Root causes identified from 0.3.14 audit and CI history.**
+  - GitHub Actions CI run `49991429337` (commit `39369da`, Ubuntu `Tests`) failed in `tests/addendum.test.mjs`, `tests/inspector.test.mjs`, `tests/lifecycle.test.mjs`, `tests/local.test.mjs`, `tests/session-flow.test.mjs`, `tests/surface.test.mjs`, `tests/toolkit-dock.test.mjs`, `tests/url-plugin.test.mjs`, and `tests/viewports.test.mjs` after the compact-dock refactor before test selectors and `picker.ts` state fixes landed in PR #19 (`2476cd7`, run `50082376626` passed). Earlier run `49629471132` failed on `npm ci` due to `@types/chrome` lockfile drift (`0.3.11` vs `0.3.10`).
+  - Local `dist/` archive inconsistency (`plugin/ui.html` 98,373 bytes in ZIP vs 99,007 bytes in `dist/plugin/ui.html`) occurred when `npm run build` rebuilt `dist/plugin/` after PR #19 without invalidating or re-packaging older `dist/*.zip` archives; `extension/figma-clipboard.ts` also carried CRLF line endings.
+  - `extension/copy.ts` closed `copy.html` 150 ms after `navigator.clipboard.writeText()` resolved; on a real ~14 MB bundle in Chromium, `window.close()` tore down the popup before Chromium flushed the OS clipboard (`0` bytes pasted), while silently reporting `"Copied."`.
+  - `extension/figma-clipboard.ts` previously fell back to `document.execCommand("copy")` and returned `wrote || ok`, risking false-positive success; `copy.ts` lacked `text/html` `ClipboardItem` support; `picker.ts` `startSession` ignored `prefs.copyMode` and overwrote summary toasts; `#priv-emails`/`#priv-tokens` were absent from `configSnapshot()` and worker options.
+- **Fixes verified in `0.3.15`.**
+  - Removed `execCommand("copy")` fallback, added `text/html` `ClipboardItem` MIME popup fallback, added adaptive 450–1200 ms flush delay in `extension/copy.ts`, added honest `TransferResult` state machine and popup-disconnect failure reporting in `extension/transfer.ts`, fixed multi-viewport Quick Copy routing & mode preservation in `extension/picker.ts`, added `privacy` config fingerprinting and worker forwarding, and enforced build locking/invalidation/cleanup in `scripts/build.mjs`, `scripts/package.mjs`, `scripts/build-lock.mjs`, and `scripts/verify-release.mjs`.
+- **Live `https://shikshagraha.org/` verification (Chromium + Microsoft Edge, no pre-granted clipboard permissions).**
+  - **Test A (Quick Copy card/section):** Both Chromium and Edge wrote a 39,294-byte `text/html` envelope decoded cleanly via `parseClipboardHtml` + `decodeFigmaData`.
+  - **Test B (Full-page Advanced Import via `copy.html` popup fallback):** Both Chromium (`13,768,602` chars) and Edge (`13,768,170` chars) delivered the full bundle through `copy.html` after async capture expired page user activation; the plugin contract recorder imported `703 layers · 179 text · 276–277 Auto Layout · 3 SVG · 92/92 assets · 57–58 styles · 23–24 variables` with `jobState: "completed"`.
+  - **Test D (Responsive capture with Quick Copy selected):** Both Chromium and Edge captured 2 viewports, preserved `prefs.copyMode = "quick"`, did not silently switch to a plugin bundle, and offered **Use Advanced Import** and **Save bundle**.
+  - **Open Figma Desktop acceptance:** Live `0.3.15` paste/import inside the Figma Desktop application window was not executed in this automated session and remains pending.
+
 ## 0.3.14 browser toolkit and Figma Desktop trials
 
 - **Redesigned dock verified on a live site.** The compact single-row dock was captured in Chromium against https://shikshagraha.org/ at 1280 × 760: measured 586.9 × 52 px, dark and light themes reachable through More → Settings → Theme, 80 asset cards found, 3 colour swatches, and working selection, inspector, measurement, responsive and copy popovers. The media are in `docs/media/` (`browser-dock-dark.png`, `browser-dock-light.png`, `hover-selection.png`, `element-selection.png`, `inspector-panel.png`, `measurement-tool.png`, `color-picker.png`, `asset-browser.png`, `responsive-popover.png`, `copy-dropdown.png`).

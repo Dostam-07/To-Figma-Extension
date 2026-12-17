@@ -26,7 +26,7 @@ Two distinctions this file keeps, because the README has to stay accurate agains
 Likewise CSS Grid supports disjoint pixel tracks and spans today; intrinsic and fractional tracks do
 not exist yet.
 
-Current version: **0.3.14**. Evidence lives in [the progress log](docs/progress.md),
+Current version: **0.3.15**. Evidence lives in [the progress log](docs/progress.md),
 [the competitive audit](docs/audits/competitive-audit.md), [the round 3 audit](docs/audits/round3-audit.md)
 and [the capability matrix](KNOWN_LIMITATIONS.md).
 
@@ -38,7 +38,7 @@ and [the capability matrix](KNOWN_LIMITATIONS.md).
 | [x] Figma plugin (development import) | Implemented and verified | 0.3.11 desktop trial imported the distributed manifest on the real IANA bundle: 96 layers, 38 text layers, 33 Auto Layout frames, imported with visual warnings |
 | [x] Clipboard transfer | Implemented and verified | Automated browser tests copy a checksummed envelope and the plugin parses it |
 | Optional loopback bridge | Implemented, verification pending | Authenticated bridge captured a real tab end to end in the current build; dock pill stays hidden on non-localhost URLs |
-| [x] Quick Copy (direct canvas paste) | Implemented and verified | 0.3.14 Figma Desktop 126.13.5 trial pasted a real Shikshagraha card with plugin/bridge closed: native `Card content` frame 1152 × 186 Hug, editable text layers, 8 Kiwi nodes, 0 blobs; Kiwi round-trip covered by `tests/direct-paste.test.mjs`. Small SVGs still rasterise |
+| Quick Copy (direct canvas paste, experimental) | Implemented, verification pending | 0.3.15 fixes popup `text/html` MIME fallback, removes `execCommand` false positives, guards multi-viewport routing and passes Kiwi round-trip + Shikshagraha browser checks in Chromium/Edge (`tests/direct-paste.test.mjs`, `tests/stabilization.test.mjs`); live 0.3.15 Figma Desktop paste re-verification pending (prior 0.3.14 Desktop baseline in `docs/progress.md`) |
 | [x] Browser design toolkit dock | Implemented and verified | 0.3.14 live Chromium run on shikshagraha.org measured the compact dock at 586.9 × 52, exercised dark/light themes, selection, inspector, measure, colours, 80 assets, responsive and copy popovers; advanced panels remain covered by the automated Chromium suite |
 | [x] Responsive capture (up to 12 viewports) | Implemented and verified | 0.3.14 captured Desktop / Web, Tablet portrait and Mobile on shikshagraha.org with live frame reloads, restored window/scroll state and imported all three as native frames; cancelled and partial jobs are covered by regression tests |
 | [x] Reproducible packaging | Implemented and verified | Consecutive package runs produce identical SHA-256 and every archive entry matches the built files |

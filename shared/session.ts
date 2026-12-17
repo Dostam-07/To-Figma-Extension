@@ -47,6 +47,7 @@ export type CaptureConfig = {
   allowFrame: boolean;
   captureMapStates?: boolean;
   maxMapStates?: number;
+  privacy?: { redactEmails?: boolean; redactTokens?: boolean };
   viewports: ViewportSpec[];
   multiPage?: MultiPageConfig;
 };
@@ -193,6 +194,8 @@ export function configKey(config: CaptureConfig): string {
     maxNodes: config.maxNodes,
     allowFrame: config.allowFrame,
     mapStates: !!config.captureMapStates,
+    redactEmails: !!config.privacy?.redactEmails,
+    redactTokens: !!config.privacy?.redactTokens,
     viewports: config.viewports.map((v) => [v.id, v.width, v.height]),
   });
 }

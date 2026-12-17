@@ -10,7 +10,16 @@ import { discoverPageAssets, triggerAssetDownload, type PageAsset } from "../too
 import { VIEWPORT_PRESETS, viewportKind, type ViewportKind } from "../../shared/viewports";
 
 export interface ToastController {
-  show(message: string, opts?: { durationMs?: number; actionLabel?: string; onAction?: () => void }): void;
+  show(
+    message: string,
+    opts?: {
+      durationMs?: number;
+      actionLabel?: string;
+      onAction?: () => void;
+      secondaryLabel?: string;
+      onSecondaryAction?: () => void;
+    },
+  ): void;
   hide(): void;
 }
 
@@ -18,6 +27,7 @@ export function createToastController(shadow: ShadowRoot): ToastController {
   const toast = shadow.querySelector<HTMLElement>("#toast")!;
   const msg = shadow.querySelector<HTMLElement>("#toast-msg")!;
   const actionBtn = shadow.querySelector<HTMLButtonElement>("#toast-action")!;
+  const actionBtn2 = shadow.querySelector<HTMLButtonElement>("#toast-action-2")!;
   const closeBtn = shadow.querySelector<HTMLButtonElement>("#toast-close")!;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -26,6 +36,8 @@ export function createToastController(shadow: ShadowRoot): ToastController {
     toast.classList.remove("open");
     actionBtn.hidden = true;
     actionBtn.onclick = null;
+    actionBtn2.hidden = true;
+    actionBtn2.onclick = null;
   };
 
   closeBtn.onclick = hide;
@@ -47,8 +59,18 @@ export function createToastController(shadow: ShadowRoot): ToastController {
         actionBtn.hidden = true;
         actionBtn.onclick = null;
       }
+      if (opts?.secondaryLabel && opts?.onSecondaryAction) {
+        actionBtn2.textContent = opts.secondaryLabel;
+        actionBtn2.hidden = false;
+        actionBtn2.onclick = () => {
+          opts.onSecondaryAction?.();
+        };
+      } else {
+        actionBtn2.hidden = true;
+        actionBtn2.onclick = null;
+      }
       toast.classList.add("open");
-      const ttl = opts?.durationMs ?? (opts?.actionLabel ? 0 : 3400);
+      const ttl = opts?.durationMs ?? (opts?.actionLabel || opts?.secondaryLabel ? 0 : 3400);
       if (ttl > 0) {
         timer = setTimeout(hide, ttl);
       }

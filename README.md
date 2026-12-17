@@ -30,8 +30,8 @@
   <a href="#compatibility-and-known-limitations">Limitations</a>
 </p>
 
-**Current version: 0.3.14** — extension and plugin are versioned together. This repository contains
-the 0.3.14 source build; package it with `npm run package` or use the assets on the
+**Current version: 0.3.15** — extension and plugin are versioned together. This repository contains
+the 0.3.15 source build; package it with `npm run package` or use the assets on the
 [releases page](https://github.com/Dostam-07/To-Figma-Extension/releases/latest).
 
 **Get it:** [download a release](https://github.com/Dostam-07/To-Figma-Extension/releases/latest) ·
@@ -80,9 +80,11 @@ syncs under your own Figma plan and network.
   properties. Any subtree that cannot be reconstructed is reported rather than silently rasterised.
 - **Local-first.** No account, API key, metering or remote conversion service. The browser extension
   uses `activeTab` and `scripting`; the optional bridge binds only to IPv4 loopback.
-- **Two working routes.** **Quick Copy** writes native Figma `text/html` Kiwi data for direct canvas
-  paste with the plugin closed. **Advanced Import** sends a `TO-FIGMA/1` bundle to the companion
-  plugin for responsive viewports, design tokens, vectors, map states and diagnostics.
+- **Two transfer routes.** **Advanced Import** sends a `TO-FIGMA/1` bundle (via clipboard, popup
+  fallback, saved file or optional localhost bridge) to the companion plugin for responsive
+  viewports, design tokens, vectors, map states and diagnostics. **Quick Copy** (experimental;
+  awaiting 0.3.15 Figma Desktop re-verification) writes native Figma `text/html` Kiwi data for
+  single-viewport selections without silently falling back to a plugin bundle.
 - **A browser design toolkit, not just an export button.** Inspect computed and authored CSS, measure
   spacing, sample colours and tokens, browse assets, switch the floating dock between dark and light,
   and preview responsive viewports before capturing.
@@ -155,7 +157,12 @@ the bridge closed**. The extension serialises the selected subtree to Figma Kiwi
   <img src="docs/media/quick-copy-figma.png" alt="Figma Desktop after Quick Copy paste: native Card content frame with Hug height, Auto Layout and editable text layers" width="820">
 </p>
 
-**Verified in Figma Desktop 126.13.5 (build 0.3.14):**
+**Prior Figma Desktop 126.13.5 baseline (0.3.15 Desktop re-verification pending):**
+
+> Quick Copy is marked experimental in 0.3.15 until live Figma Desktop `Ctrl+V` acceptance is
+> re-verified against this build. Browser capture, `text/html` MIME popup fallback and Kiwi binary
+> round-tripping are verified in Chromium and Edge on `shikshagraha.org`; full prior-release Desktop
+> notes are in [docs/progress.md](docs/progress.md).
 
 - On [shikshagraha.org](https://shikshagraha.org/), the **Footprints of the Movement** card was
   captured. The generated clipboard HTML envelope was 39,721 bytes and carried the `figmeta` and
@@ -188,7 +195,12 @@ and detailed diagnostics.
   <img src="docs/media/advanced-import-figma.png" alt="Figma Desktop page 6 with Desktop, Tablet and Mobile frames imported from the real Shikshagraha capture" width="820">
 </p>
 
-**Verified in Figma Desktop 126.13.5 (build 0.3.14):**
+**Prior Figma Desktop 126.13.5 baseline (0.3.15 Desktop re-verification pending):**
+
+In 0.3.15, full-page Shikshagraha captures in both Chromium and Microsoft Edge completed through
+the extension-owned popup fallback (`13.77 MB` bundle, `703 layers · 179 text · 276–277 Auto Layout ·
+3 SVG · 92/92 assets` in the plugin contract recorder). Prior-release Figma Desktop 126.13.5
+metrics from [docs/progress.md](docs/progress.md):
 
 - The **Shikshagraha** homepage was captured through the extension clipboard route with **Allow live
   frame reloads** on for the three selected viewports. The bundle was **20,087,013 bytes** and
@@ -196,7 +208,7 @@ and detailed diagnostics.
   variants. The capture succeeded, the browser window and scroll state were restored, and the picker
   reported **Captured 3 viewports. Copied.**
 - On a fresh Figma page, **Open bundle file** imported the bundle with **Generate design system** on
-  and **Extract components** off. The plugin header read **To Figma 0.3.14** and the report said
+  and **Extract components** off. The plugin header showed the tested release version and the report said
   **Imported with structural defects**:
   **2,183 layers · 588 text · 845 Auto Layout · 3 SVG · 82 styles**,
   **95/95 unique assets**, **2007.22 px max local box error**,
@@ -261,7 +273,7 @@ Figma API recorder complement this trial, but native editing checks still includ
 
 When **Generate design system** is enabled in Advanced Import, the plugin creates native paint and
 text styles and a **To Figma · Tokens** variable collection from the captured CSS and computed values.
-In the recorded 0.3.14 import, the report counted **82 styles (70 variables)** and Figma's Variables
+In the recorded prior-release import, the report counted **82 styles (70 variables)** and Figma's Variables
 panel showed the collection with **70** variables. No components were created because component
 extraction was left off (see the open defect above).
 
@@ -311,7 +323,7 @@ and geometric text blocks, then feeds the transactional Auto Layout renderer.
   <img src="docs/media/image-reference.gif" alt="Real Shikshagraha section screenshot imported through Image Reference, then reconstructed in Figma Desktop into native frames, text blocks and Auto Layout" width="820">
 </p>
 
-**Verified in Figma Desktop 126.13.5 (build 0.3.14):**
+**Prior Figma Desktop 126.13.5 baseline (see [docs/progress.md](docs/progress.md)):**
 
 - A bug where the **Reconstruct** button stayed disabled after choosing an image was fixed in
   `plugin/ui.html`. The flow was then verified on the real **numbers** section screenshot
@@ -330,7 +342,7 @@ and geometric text blocks, then feeds the transactional Auto Layout renderer.
 ## Website vs Figma
 
 The composite below pairs real browser captures of shikshagraha.org at three CSS viewports with the
-actual 1× Figma exports of the imported 0.3.14 frames, cropped to the same top-of-page region.
+actual 1× Figma exports of the imported prior-release frames, cropped to the same top-of-page region.
 
 <p align="center">
   <img src="docs/media/website-vs-figma.png" alt="Side-by-side comparison of live shikshagraha.org and the imported Figma export at desktop 1440, tablet 768 and mobile 390 widths" width="900">
@@ -347,14 +359,14 @@ the unchanged 2% gate (2.4349% on one card export), which is recorded in
 
 ## Feature matrix
 
-| Area | What ships in 0.3.14 | Status |
+| Area | What ships in 0.3.15 | Status |
 | --- | --- | --- |
-| Compact browser dock | Closed-shadow single-row dock, dark/light themes, Select, Inspect, Measure, Colours & tokens, Responsive, Assets, Quick Copy, Copy to Figma, More | Implemented and verified in Chromium on shikshagraha.org; UI screenshots above |
-| Quick Copy | Native Figma Kiwi `text/html` clipboard payload for frames, Auto Layout, text, rectangles and images | Verified in Figma Desktop 126.13.5 on a real Shikshagraha card; small SVGs rasterise; complex features belong to Advanced Import |
-| Advanced plugin import | `TO-FIGMA/1` bundles through clipboard, file or bridge with transactional renderer and diagnostics | Verified in Figma Desktop on a real 3-viewport Shikshagraha bundle; imported with structural defects and needs review |
+| Compact browser dock | Closed-shadow single-row dock, dark/light themes, Select, Inspect, Measure, Colours & tokens, Responsive, Assets, Quick Copy, Copy to Figma, More | Implemented and verified in Chromium/Edge on shikshagraha.org; UI screenshots above |
+| Quick Copy | Native Figma Kiwi `text/html` clipboard payload + `text/html` MIME popup fallback for single-viewport selections | Experimental — browser Kiwi round-trip & popup fallback verified in Chromium/Edge on shikshagraha.org; 0.3.15 Figma Desktop paste re-verification pending |
+| Advanced plugin import | `TO-FIGMA/1` bundles through clipboard, popup fallback, file or bridge with transactional renderer and diagnostics | Verified in Chromium/Edge + contract plugin on shikshagraha.org (`13.77 MB` bundle); 0.3.15 Figma Desktop re-verification pending (prior-release Desktop baseline recorded) |
 | Responsive capture | Up to 12 viewports in one job, live resizes, restore in `finally`, retry/cancel, partial session recovery | Verified in Chromium/Edge tests and on the real Shikshagraha 3-viewport job; restore verified |
 | Native Auto Layout | Inferred row/column stacks, Hug/Fill/Fixed sizing, margins, wrapping, alignment | Verified in Figma Desktop edit trial (186 → 238 px Hug reflow and undo/redo) |
-| Design system extraction | Paint/text styles and `To Figma · Tokens` collection; optional Design System Only | Implemented, verification pending — 82 styles / 70 variables created in a 0.3.14 Figma Desktop import; provenance, aliases and Design System Only still open |
+| Design system extraction | Paint/text styles and `To Figma · Tokens` collection; optional Design System Only | Implemented, verification pending — 82 styles / 70 variables created in a prior Figma Desktop import; provenance, aliases and Design System Only still open |
 | Maps and interactive states | Raster base where required, native DOM/vectors, inline SVG map hover states and prototype reactions | Verified on Shikshagraha dashboard in Figma Desktop (1,089 layers, 4 reactions); playback/manual editing still open |
 | Image Reference | Raster import and offline pixel segmentation reconstruction with geometric text blocks | Verified in Figma Desktop on a real section screenshot; full-viewport screenshots can yield zero regions; OCR not implemented |
 | Localhost bridge | Optional authenticated loopback service for URL capture of local apps | Implemented; browser/recorder tests pass; desktop URL workflow still needs broader trials |
@@ -401,7 +413,7 @@ Detailed steps for Windows, macOS and localhost pairing are in [INSTALL.md](INST
 3. In Figma Desktop, open a design file and choose **Plugins → Development → Import plugin from
    manifest**, then select `plugin/manifest.json`. Run **To Figma · Local**.
 4. Reload the extension and restart the plugin after replacing files. Check that the plugin header
-   reads **To Figma 0.3.14** and the picker shows the compact dock.
+   reads **To Figma 0.3.15** and the picker shows the compact dock.
 
 Node.js 24 or newer is needed to build or run the optional localhost bridge. No account or API key
 is needed.
@@ -491,14 +503,12 @@ limits in the current build:
 
 [ROADMAP.md](ROADMAP.md) is the authoritative list with acceptance conditions. Current highlights:
 
-- **Implemented and verified:** Figma plugin desktop import, native text ownership and overlap
-  elimination in the IANA trial, packaging, CI and docs gates, Quick Copy native paste trial,
-  responsive 3-viewport import, native Auto Layout edit/reflow trial, design-system token creation on
-  the Shikshagraha import, inline SVG map state reactions, and Image Reference reconstruction on a
-  real section screenshot.
-- **Implemented, verification pending:** broader browser/desktop coverage for the compact toolkit
-  panels, bridge URL workflow, Design System Only mode, component extraction (open defect), and
-  manual prototype playback/editing checks.
+- **Implemented and verified (automated & prior Desktop baseline):** Figma plugin contract & SES startup gates,
+  packaging & archive parity verification, browser capture & popup fallback in Chromium/Edge on
+  shikshagraha.org, native text ownership and Auto Layout reflow in prior Figma Desktop trials.
+- **Implemented, verification pending (0.3.15 Figma Desktop re-check & open items):** 0.3.15 Quick Copy
+  and Advanced Import live Figma Desktop trials, broader coverage for compact toolkit panels, bridge URL
+  workflow, Design System Only mode, component extraction (open defect), and manual prototype playback.
 - **In progress:** semantic token provenance, component extraction fix, map state selector/preview.
 - **Planned:** semantic document-flow Auto Layout, intrinsic/fractional CSS Grid tracks, full
   pseudo-elements, theme/locale capture, batch tabs, non-destructive re-import, local API/MCP and

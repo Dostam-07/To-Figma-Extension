@@ -41,8 +41,9 @@ function posKey(index: number): string {
 }
 
 function mapFontFamily(raw: string): string {
-  const clean = raw.replace(/['"]/g, "").trim();
-  if (!clean || /^(ui-sans-serif|system-ui|-apple-system|BlinkMacSystemFont)$/i.test(clean)) {
+  const first = raw.split(",")[0] ?? raw;
+  const clean = first.replace(/['"]/g, "").trim();
+  if (!clean || /^(sans-serif|ui-sans-serif|system-ui|-apple-system|BlinkMacSystemFont)$/i.test(clean)) {
     return "Inter";
   }
   return clean;

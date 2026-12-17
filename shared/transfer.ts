@@ -49,6 +49,7 @@ export function payloadHeader(text: string, size = 1024 * 1024): PayloadHeader {
 export function verifyPayload(
   chunks: string[],
   header: PayloadHeader,
+  format: "bundle" | "html" = "bundle",
 ): { ok: true; text: string } | { ok: false; error: string } {
   const text = chunks.join("");
   if (chunks.length !== header.chunks)
@@ -65,8 +66,10 @@ export function verifyPayload(
     return { ok: false, error: "Payload byte count mismatch." };
   if (payloadChecksum(text) !== header.checksum)
     return { ok: false, error: "Payload checksum mismatch. Capture again." };
-  if (!text.startsWith(prefix))
+  if (format === "bundle" && !text.startsWith(prefix))
     return { ok: false, error: "Payload is not a To Figma bundle." };
+  if (format === "html" && (!text.includes("(figmeta)") || !text.includes("(figma)")))
+    return { ok: false, error: "Payload is not a native Figma envelope." };
   return { ok: true, text };
 }
 

@@ -174,7 +174,8 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--ui-accent);outl
 #toast{position:fixed;top:16px;left:50%;transform:translateX(-50%);display:none;align-items:center;gap:10px;padding:8px 14px;border-radius:10px;background:var(--ui-bg);color:var(--ui-ink);border:1px solid var(--ui-border);box-shadow:var(--ui-pop-shadow);font-size:13px;font-weight:500;pointer-events:none;z-index:15;max-width:min(90vw,480px)}
 #toast.open{display:flex}
 #toast-msg{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#toast-action{padding:4px 10px;border:0;border-radius:7px;background:var(--ui-accent);color:var(--ui-accent-ink);font-size:12.5px;font-weight:600;cursor:pointer;pointer-events:auto}
+#toast-action{padding:4px 10px;border:0;border-radius:7px;background:var(--ui-accent);color:var(--ui-accent-ink);font-size:12.5px;font-weight:600;cursor:pointer;pointer-events:auto;flex:none}
+#toast-action-2{padding:4px 10px;border:1px solid var(--ui-border);border-radius:7px;background:var(--ui-elevated);color:var(--ui-ink);font-size:12.5px;font-weight:500;cursor:pointer;pointer-events:auto;flex:none}
 #toast-close{width:26px;height:26px;border:0;border-radius:6px;background:transparent;color:var(--ui-muted);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;pointer-events:auto}
 #toast-close:hover{background:var(--ui-hover);color:var(--ui-ink)}
 

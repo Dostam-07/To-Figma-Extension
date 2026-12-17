@@ -10,9 +10,14 @@ const { version } = JSON.parse(await readFile("package.json", "utf8"));
 // .gitattributes forces LF for text; a CRLF file here means it was bypassed.
 {
   const { execFileSync } = await import("node:child_process");
-  const tracked = execFileSync("git", ["ls-files"], { encoding: "utf8" })
-    .split("\n")
-    .filter(Boolean);
+  let tracked = [];
+  try {
+    tracked = execFileSync("git", ["ls-files"], { encoding: "utf8" })
+      .split("\n")
+      .filter(Boolean);
+  } catch {
+    tracked = [];
+  }
   const textual = /\.(ts|tsx|js|mjs|cjs|json|html|css|md|yml|yaml|sh|txt)$|^LICENSE$/;
   const crlfAllowed = /\.(cmd|bat)$/;
   const offenders = [];
@@ -30,9 +35,20 @@ const { version } = JSON.parse(await readFile("package.json", "utf8"));
 }
 const info = JSON.parse(await readFile("dist/build-info.json", "utf8"));
 assert.equal(info.version, version);
+try {
+  const { execFileSync } = await import("node:child_process");
+  const head = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  if (info.revision && info.revision !== "unknown") {
+    assert.equal(info.revision, head, "dist/build-info.json revision must match HEAD");
+  }
+} catch {
+  /* source archive without .git */
+}
 const manifest = await readFile("dist/extension/manifest.json", "utf8");
 assert.equal(manifest, await readFile("extension/manifest.json", "utf8"));
 assert.equal(JSON.parse(manifest).version, version);
+const pluginUi = await readFile("dist/plugin/ui.html", "utf8");
+assert.ok(!pluginUi.includes("__VERSION__"), "dist/plugin/ui.html contains unsubstituted __VERSION__");
 const folders = new Map([
   ["To-Figma-Browser-Extension.zip", "extension/"],
   ["To-Figma-Figma-Plugin.zip", "plugin/"],

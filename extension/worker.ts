@@ -360,6 +360,7 @@ async function runSessionJob(
         ...(Number(options.maxMapStates) > 0
           ? { maxMapStates: Number(options.maxMapStates) }
           : {}),
+        ...(options.privacy ? { privacy: options.privacy } : {}),
         viewports: validated.viewports,
         multiPage: options.multiPage,
       };
@@ -419,6 +420,7 @@ async function runSessionJob(
           allowFrame: session.config.allowFrame,
           captureMapStates: session.config.captureMapStates,
           maxMapStates: session.config.maxMapStates,
+          ...(session.config.privacy ? { privacy: session.config.privacy } : {}),
         },
         existingResults: session.results,
       },

@@ -2,6 +2,16 @@
 
 All notable changes to To Figma are documented here.
 
+## [0.3.15] - 2026-12-17
+
+Release stabilization: clipboard reliability, popup MIME fallback, transfer routing, and package consistency.
+
+- **Fixed silent clipboard drop on large popup copies.** On full-page Shikshagraha captures (~13.8 MB) in Chromium, `copy.html` closed 150 ms after `navigator.clipboard.writeText()` resolved, tearing down the popup before Chromium flushed the OS clipboard (`0` bytes pasted). `extension/copy.ts` now uses a size-scaled flush delay (450–1200 ms) before sending `"copied"` and closing, and keeps the button enabled with the actual error on clipboard rejection.
+- **Added native `text/html` MIME popup fallback and removed `execCommand` false positives.** `extension/figma-clipboard.ts` no longer calls `document.execCommand("copy")` or returns `wrote || ok`. Blocked or non-HTTPS Quick Copy writes now open `copy.html` with `format: "html"` and write a `text/html` `ClipboardItem` on a genuine trusted user click (`shared/transfer.ts`, `extension/transfer.ts`, `extension/copy.ts`).
+- **Fixed Quick Copy vs Advanced Import transfer routing.** `extension/picker.ts` now preserves `prefs.copyMode` across responsive capture, completion, retry, and history reuse; multi-viewport Quick Copy captures explain the single-viewport limitation and offer one-off **Use Advanced Import** or **Save bundle** without mutating `prefs.copyMode`. Responsive `startSession` completion preserves the capture summary prefix in status toasts, clears stale captures on new sessions/disconnected elements, includes privacy redaction toggles in `configSnapshot()` and worker options, and wires `Escape`/Cancel consistently.
+- **Fixed build and release archive consistency.** `scripts/build.mjs`, `scripts/package.mjs`, `scripts/build-lock.mjs`, and `scripts/verify-release.mjs` serialize builds with `dist/.build-lock`, invalidate stale ZIPs/checksums before builds, clean generated output on failure, enforce matching version and git revision between `dist/build-info.json` and packaged archives, and fix CRLF line endings in `extension/figma-clipboard.ts`.
+- **Regression and live `shikshagraha.org` verification.** Added `tests/stabilization.test.mjs` covering false-positive clipboard writes, popup disconnect failures, non-HTTPS `text/html` MIME fallback without pre-granted permissions, multi-viewport Quick Copy routing protection, privacy cache invalidation, and package/build-failure verification. Live Chromium and Microsoft Edge trials on `https://shikshagraha.org/` passed Quick Copy Kiwi round-trip (`39,294` bytes), full-page Advanced Import via popup fallback (`13,768,602` / `13,768,170` bytes -> `703` layers, `179` text, `276–277` Auto Layout, `3` SVG, `92/92` assets in the contract recorder), and multi-viewport Quick Copy routing protection. Live 0.3.15 Figma Desktop acceptance remains pending.
+
 ## [0.3.14] - 2026-12-17
 
 Interactive map states, the compact browser design toolkit, direct Quick Copy paste and recorded Figma Desktop trials.

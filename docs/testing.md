@@ -41,6 +41,10 @@ For the IANA inline-text regression, run `node scripts/iana-native-check.mjs mse
 
 Open the responsive bundle in the distributed plugin in Figma Desktop. For each variant, inspect the Example Domains article at 100%, follow the link ranges in the Further Reading list, and verify the matching RFC suffixes. Record the content frame's dimensions and its paragraph children's horizontal and vertical sizing modes. Resize it and record native wrapping, changes to the parent height, and displacement of following content. Undo the edit before exporting at 1×. Review the import status, repaired items, font substitutions, and unresolved structural findings.
 
+### Desktop acceptance status for 0.3.15
+
+Live Figma Desktop acceptance for build **0.3.15** (Test A Quick Copy canvas paste, Test B Advanced Import, Test C saved bundle import, Test D/E/F/G manual Desktop checks) has **not** been executed in this session and remains **open / pending**. Browser-side capture, `text/html` MIME popup fallback, adaptive 450–1200 ms clipboard flush, Kiwi binary decoding, multi-viewport Quick Copy routing protection, and plugin contract recorder import (`703` layers, `179` text, `276–277` Auto Layout, `3` SVG, `92/92` assets) are verified against `https://shikshagraha.org/` in Chromium and Microsoft Edge (see [progress](progress.md#0315-release-stabilization-and-live-browser-verification)).
+
 ### Desktop acceptance status for 0.3.14
 
 Recorded in Figma Desktop 126.13.5 on the real Shikshagraha pages after the browser toolkit and direct-paste work:

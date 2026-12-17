@@ -6,7 +6,7 @@ import { chromium } from "playwright";
 import { build } from "esbuild";
 import { decodeFigmaData, parseClipboardHtml, treeOrder } from "@figit/fig-kiwi";
 
-test("direct Figma canvas paste encodes and round-trips native frames, Auto Layout, text, rectangles, and image blobs through Chromium clipboard", async (t) => {
+test("Quick Copy serializes and round-trips Figma Kiwi HTML (frames, Auto Layout, text, rectangles, image blobs) through Chromium clipboard (not Figma Desktop verified)", async (t) => {
   const tidePng = await readFile("fixtures/tide.png");
   const server = createServer((req, res) => {
     if (req.url === "/tide.png") {

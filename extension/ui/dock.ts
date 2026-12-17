@@ -25,6 +25,7 @@ export function renderDockTemplate(): string {
 <div id="toast" role="status" aria-live="polite">
   <span id="toast-msg"></span>
   <button id="toast-action" hidden></button>
+  <button id="toast-action-2" hidden></button>
   <button id="toast-close" aria-label="Dismiss notification">${icon20("close", 15)}</button>
 </div>
 

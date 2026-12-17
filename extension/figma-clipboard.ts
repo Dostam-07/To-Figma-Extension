@@ -14,6 +14,8 @@ export interface DirectPasteOutcome {
   message: string;
   result?: FigmaClipboardResult;
   overBudget?: boolean;
+  unsupported?: boolean;
+  error?: string;
 }
 
 async function svgToPngBase64(svgMarkup: string, width: number, height: number): Promise<string | null> {
@@ -66,26 +68,6 @@ async function collectSvgRasters(capture: Capture): Promise<Map<string, string>>
   return map;
 }
 
-function writeHtmlViaCopyEvent(html: string): boolean {
-  if (typeof document === "undefined") return false;
-  let wrote = false;
-  const onCopy = (e: ClipboardEvent) => {
-    if (!e.clipboardData) return;
-    e.preventDefault();
-    e.clipboardData.setData("text/html", html);
-    wrote = true;
-  };
-  document.addEventListener("copy", onCopy, true);
-  try {
-    const ok = document.execCommand("copy");
-    return wrote || ok;
-  } catch {
-    return false;
-  } finally {
-    document.removeEventListener("copy", onCopy, true);
-  }
-}
-
 /**
  * Isolated Quick Copy adapter that serializes a `Capture` to Figma's native
  * `text/html` Kiwi clipboard envelope so the user can press Ctrl/Cmd+V directly
@@ -100,6 +82,16 @@ export async function copyDirectFigmaPaste(
     return { ok: false, bytes: 0, message: "Copy cancelled." };
   }
 
+  if (Array.isArray(capture.variants) && capture.variants.length > 1) {
+    return {
+      ok: false,
+      unsupported: true,
+      bytes: 0,
+      message:
+        "Quick Copy supports single-viewport captures only. Use Advanced Import or Save bundle.",
+    };
+  }
+
   const budget = options.budget ?? SAFE_CLIPBOARD_BYTES;
   const svgRasterAssets =
     options.rasterizeSmallSvgs !== false ? await collectSvgRasters(capture) : undefined;
@@ -107,7 +99,19 @@ export async function copyDirectFigmaPaste(
     return { ok: false, bytes: 0, message: "Copy cancelled." };
   }
 
-  const result = buildFigmaClipboardPayload(capture, { svgRasterAssets });
+  let result: FigmaClipboardResult;
+  try {
+    result = buildFigmaClipboardPayload(capture, { svgRasterAssets });
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : String(err);
+    return {
+      ok: false,
+      bytes: 0,
+      error: errMsg,
+      message: `Native Figma serialization failed (${errMsg}). Use Advanced Import or Save bundle.`,
+    };
+  }
+
   const byteSize = new TextEncoder().encode(result.html).length;
 
   if (byteSize > budget) {
@@ -116,10 +120,11 @@ export async function copyDirectFigmaPaste(
       overBudget: true,
       bytes: byteSize,
       result,
-      message: `Selection exceeds ${(budget / (1024 * 1024)).toFixed(0)} MiB direct clipboard limit. Use Advanced Import (Plugin Bundle) or Save bundle.`,
+      message: `Selection exceeds ${(budget / (1024 * 1024)).toFixed(0)} MiB direct clipboard limit (${(byteSize / (1024 * 1024)).toFixed(1)} MiB). Use Advanced Import or Save bundle.`,
     };
   }
 
+  let clipboardError = "";
   if (
     window.isSecureContext &&
     navigator.clipboard &&
@@ -134,29 +139,23 @@ export async function copyDirectFigmaPaste(
         ok: true,
         bytes: byteSize,
         result,
-        message: `Copied for direct Figma canvas paste (Ctrl/Cmd+V). ${result.stats.nodes} layers, ${result.stats.autoLayouts} Auto Layout.${warnNote}`,
+        message: `Copied native Figma HTML (Ctrl/Cmd+V). ${result.stats.nodes} layers, ${result.stats.autoLayouts} Auto Layout.${warnNote}`,
       };
-    } catch {
-      // Fall through to synchronous execCommand("copy") HTML event handler.
+    } catch (err) {
+      clipboardError = err instanceof Error ? err.message : String(err);
     }
-  }
-
-  if (writeHtmlViaCopyEvent(result.html)) {
-    const warnNote =
-      result.warnings.length > 0 ? ` (${result.warnings[0]})` : "";
-    return {
-      ok: true,
-      bytes: byteSize,
-      result,
-      message: `Copied for direct Figma canvas paste (Ctrl/Cmd+V). ${result.stats.nodes} layers, ${result.stats.autoLayouts} Auto Layout.${warnNote}`,
-    };
+  } else {
+    clipboardError = window.isSecureContext
+      ? "ClipboardItem HTML API unavailable"
+      : "Page is not a secure context";
   }
 
   return {
     ok: false,
     bytes: byteSize,
     result,
+    error: clipboardError,
     message:
-      "Clipboard HTML write blocked in this browser context. Use the popup fallback or Advanced Import bundle.",
+      `Direct clipboard HTML write failed (${clipboardError}). Use the extension copy window, Advanced Import, or Save bundle.`,
   };
 }
