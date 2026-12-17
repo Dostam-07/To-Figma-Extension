@@ -270,4 +270,23 @@ input[type="checkbox"]{accent-color:var(--ui-accent);cursor:pointer}
   #sel-bar{max-width:calc(100vw - 16px);overflow-x:auto}
   #sel-bar button span{display:none}
 }
+
+/* Capture Bar - contextual bar above dock */
+#capture-bar{position:fixed;bottom:78px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);padding:6px 8px;display:flex;align-items:center;gap:8px;background:var(--ui-bg);color:var(--ui-ink);border:1px solid var(--ui-border);border-radius:12px;box-shadow:var(--ui-pop-shadow);pointer-events:auto;z-index:11;transition:opacity var(--dur),transform var(--dur)}
+.capture-bar-content{display:flex;align-items:center;gap:8px}
+.capture-bar-title{font-size:12.5px;font-weight:600;color:var(--ui-muted);padding:0 8px;border-right:1px solid var(--ui-border)}
+.capture-bar-groups{display:flex;align-items:center;gap:4px}
+.capture-group{display:flex;align-items:center;gap:4px}
+.capture-group-label{font-size:11px;color:var(--ui-muted);text-transform:uppercase;letter-spacing:0.5px;padding:0 6px}
+.capture-btn{display:inline-flex;align-items:center;gap:5px;height:34px;padding:0 12px;border:0;border-radius:8px;background:var(--ui-elevated);color:var(--ui-ink);font-size:12.5px;font-weight:500;cursor:pointer;transition:background var(--dur),color var(--dur),border-color var(--dur);border:1px solid transparent}
+.capture-btn:hover:not(:disabled){background:var(--ui-hover)}
+.capture-btn.primary{background:var(--ui-accent);color:var(--ui-accent-ink);font-weight:600}
+.capture-btn.primary:hover:not(:disabled){background:var(--ui-accent-hover)}
+.capture-btn.ghost{background:transparent;color:var(--ui-muted);padding:0 8px}
+.capture-btn.ghost:hover{background:var(--ui-hover);color:var(--ui-ink)}
+.capture-btn[aria-expanded="true"]{border-color:var(--ui-accent);background:var(--ui-accent-soft);color:var(--ui-accent)}
+.capture-menu{position:absolute;bottom:100%;left:0;margin-bottom:4px;min-width:160px;padding:4px;border-radius:10px;background:var(--ui-bg);border:1px solid var(--ui-border);box-shadow:var(--ui-pop-shadow);display:flex;flex-direction:column;gap:2px;z-index:20}
+.capture-menu button{width:100%;padding:8px 12px;border:0;border-radius:7px;background:transparent;color:var(--ui-ink);font-size:12.5px;text-align:left;cursor:pointer;transition:background var(--dur)}
+.capture-menu button:hover{background:var(--ui-hover)}
+.capture-menu button[aria-selected="true"]{background:var(--ui-accent-soft);color:var(--ui-accent);font-weight:500}
 </style>`;

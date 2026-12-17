@@ -7,6 +7,11 @@ import {
 } from "../toolkit/inspector";
 import { extractColorTokens, type ColorTokenInventory } from "../toolkit/tokens";
 import { discoverPageAssets, triggerAssetDownload, type PageAsset } from "../toolkit/assets";
+
+interface PageAssetWithName extends PageAsset {
+  name: string;
+  svgMarkup?: string | undefined;
+}
 import { VIEWPORT_PRESETS, viewportKind, type ViewportKind } from "../../shared/viewports";
 
 export interface ToastController {
@@ -276,8 +281,9 @@ export function renderColorsPanel(
 export function renderAssetsPanel(
   shadow: ShadowRoot,
   filter: "all" | "img" | "svg" | "background",
-): PageAsset[] {
-  const all = discoverPageAssets(80);
+  onCopySource?: (markup: string, name: string) => void,
+): PageAssetWithName[] {
+  const all = discoverPageAssets(80) as PageAssetWithName[];
   const shown =
     filter === "all"
       ? all
@@ -293,6 +299,20 @@ export function renderAssetsPanel(
       const img = document.createElement("img");
       img.src = asset.previewUrl;
       img.alt = asset.name;
+      // Handle SVG preview errors
+      if (asset.kind === "svg") {
+        img.style.background = "linear-gradient(45deg, var(--ui-elevated) 25%, transparent 25%), linear-gradient(-45deg, var(--ui-elevated) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, var(--ui-elevated) 75%), linear-gradient(-45deg, transparent 75%, var(--ui-elevated) 75%)";
+        img.style.backgroundSize = "20px 20px";
+        img.onerror = () => {
+          img.style.display = "none";
+          const err = document.createElement("span");
+          err.className = "pop-sub";
+          err.style.fontSize = "11px";
+          err.style.color = "var(--ui-accent)";
+          err.textContent = "Preview failed";
+          thumb.append(err);
+        };
+      }
       thumb.append(img);
 
       const name = document.createElement("div");
@@ -306,11 +326,23 @@ export function renderAssetsPanel(
       dims.className = "pop-sub";
       dims.style.fontSize = "11px";
       dims.textContent = `${asset.format} · ${asset.width}×${asset.height}`;
+      const actions = document.createElement("div");
+      actions.className = "row-wrap";
+      actions.style.gap = "4px";
       const dl = document.createElement("button");
       dl.className = "copy-mini";
       dl.textContent = "Save";
       dl.onclick = () => triggerAssetDownload(asset);
-      foot.append(dims, dl);
+      actions.append(dims, dl);
+      if (asset.kind === "svg" && asset.svgMarkup && onCopySource) {
+        const viewSrc = document.createElement("button");
+        viewSrc.className = "copy-mini";
+        viewSrc.textContent = "View Source";
+        const svgMarkup: string = asset.svgMarkup;
+        viewSrc.onclick = () => onCopySource!(svgMarkup, name.textContent || "svg");
+        actions.append(viewSrc);
+      }
+      foot.append(actions);
       card.append(thumb, name, foot);
       return card;
     }),

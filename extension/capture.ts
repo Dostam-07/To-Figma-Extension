@@ -312,6 +312,10 @@ function serializeSvg(
     if (removed) continue;
     applyComputedSvgStyle(node, source);
   }
+  // Ensure xmlns and required attributes are present
+  if (!clone.getAttribute("xmlns")) {
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  }
   return finishSvg(clone, w, h, s, warn, el.viewBox?.baseVal);
 }
 
@@ -424,6 +428,10 @@ async function svgImageText(
         node.setAttribute(attr.name, current);
       }
     }
+  }
+  // Ensure xmlns and required attributes are present
+  if (!root.getAttribute("xmlns")) {
+    root.setAttribute("xmlns", "http://www.w3.org/2000/svg");
   }
   return finishSvg(root as SVGSVGElement, w, h, s, warn);
 }

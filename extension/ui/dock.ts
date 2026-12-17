@@ -11,6 +11,41 @@ export function renderDockTemplate(): string {
 <div id="hud"></div>
 <div id="dock-tooltip" role="tooltip"></div>
 
+<!-- Contextual capture bar - appears above main dock when Figma icon is clicked -->
+<div id="capture-bar" class="capture-bar" hidden aria-label="Figma capture options">
+  <div class="capture-bar-content">
+    <span class="capture-bar-title">Capture to Figma</span>
+    <div class="capture-bar-groups">
+      <div class="capture-group">
+        <span class="capture-group-label">Device</span>
+        <button id="capture-device" class="capture-btn" aria-haspopup="listbox" aria-expanded="false">
+          <span id="capture-device-label">Current</span>
+          ${icon20("chevronDown", 12)}
+        </button>
+      </div>
+      <div class="capture-group">
+        <button id="capture-fullpage" class="capture-btn primary" title="Capture entire page (full scroll)">
+          ${icon20("full", 16)}<span>Entire Page</span>
+        </button>
+      </div>
+      <div class="capture-group">
+        <button id="capture-select" class="capture-btn primary" title="Select specific element">
+          ${icon20("cursor", 16)}<span>Select Element</span>
+        </button>
+      </div>
+      <button id="capture-close" class="capture-btn ghost" aria-label="Close capture options">${icon20("close", 14)}</button>
+    </div>
+  </div>
+  <!-- Device selector dropdown -->
+  <div id="capture-device-menu" class="capture-menu" role="listbox" hidden>
+    <button role="option" data-device="current">Current viewport</button>
+    <button role="option" data-device="desktop">Desktop (1440×900)</button>
+    <button role="option" data-device="tablet">Tablet (768×1024)</button>
+    <button role="option" data-device="mobile">Mobile (390×844)</button>
+    <button role="option" data-device="custom">Custom dimensions…</button>
+  </div>
+</div>
+
 <div id="sel-bar" aria-label="Selected element actions">
   <span class="sel-label" id="sel-name">Selection</span>
   <span class="sel-sep"></span>
@@ -179,12 +214,17 @@ export function renderDockTemplate(): string {
     </div>
     <div id="anim-box" hidden style="margin-bottom:8px"></div>
     <div id="code-box" hidden style="margin-bottom:8px">
-      <div class="row-wrap" style="margin-bottom:6px">
+      <div class="row-wrap" style="margin-bottom:6px;flex-wrap:wrap;gap:4px">
         <button data-code-fmt="html-css" class="pop-btn" style="height:28px;font-size:12px" aria-pressed="true">HTML</button>
         <button data-code-fmt="tailwind" class="pop-btn" style="height:28px;font-size:12px" aria-pressed="false">Tailwind</button>
+        <button data-code-fmt="react-tailwind" class="pop-btn" style="height:28px;font-size:12px" aria-pressed="false">React+Tailwind</button>
         <button data-code-fmt="react" class="pop-btn" style="height:28px;font-size:12px" aria-pressed="false">React</button>
         <button data-code-fmt="vue" class="pop-btn" style="height:28px;font-size:12px" aria-pressed="false">Vue</button>
-        <button id="code-copy" class="pop-btn primary" style="height:28px;font-size:12px;margin-left:auto">Copy</button>
+        <button data-code-fmt="json" class="pop-btn" style="height:28px;font-size:12px" aria-pressed="false">JSON</button>
+        <button data-code-fmt="svg" class="pop-btn" style="height:28px;font-size:12px" aria-pressed="false">SVG</button>
+        <div style="flex:1"></div>
+        <button id="code-copy" class="pop-btn primary" style="height:28px;font-size:12px">Copy</button>
+        <button id="code-download" class="pop-btn primary" style="height:28px;font-size:12px">Download</button>
       </div>
       <pre id="code-pre" class="code-out"></pre>
     </div>

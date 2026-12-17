@@ -68,7 +68,7 @@ export function discoverPageAssets(limit = 80): PageAsset[] {
     if (!markup || markup.length > 260000) continue;
     const key = `svg:${markup.replace(/\s+/g, " ").trim()}`;
     const label = svg.getAttribute("aria-label") || svg.id || `vector-${assets.length + 1}`;
-    const blobUrl = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(markup);
+    const blobUrl = "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(markup)));
     pushUnique(key, {
       id: `asset-${assets.length + 1}`,
       kind: "svg",

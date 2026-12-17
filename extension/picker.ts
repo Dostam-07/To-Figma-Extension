@@ -508,6 +508,18 @@ function copyTextSnippet(value: string, label: string) {
     .catch(() => toast.show(`Copy failed for ${label}.`));
 }
 
+function downloadCodeSnippet(value: string, format: CodeExportFormat): void {
+  const ext = format === "svg" ? "svg" : format === "json" ? "json" : format === "tailwind" || format === "react-tailwind" ? "html" : "js";
+  const blob = new Blob([value], { type: format === "json" ? "application/json" : "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `to-figma-code-${Date.now()}.${ext}`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  toast.show(`Downloaded ${format} code.`);
+}
+
 function renderMeasureOverlay(active: Element | undefined, inspectEl: Element | null) {
   const svg = get("#measure-svg");
   if (!measureMode || !active) {
@@ -1434,7 +1446,7 @@ btn("color-exp-tw").onclick = () => copyTextSnippet(formatTokensExport(colorInve
 
 const openAssets = () => {
   const open = togglePopover("#popover-assets", "tool-assets");
-  if (open) discoveredAssets = renderAssetsPanel(shadow, assetFilter);
+  if (open) discoveredAssets = renderAssetsPanel(shadow, assetFilter, (markup, name) => copyTextSnippet(markup, name));
 };
 btn("tool-assets").onclick = openAssets;
 btn("ovf-assets").onclick = openAssets;
@@ -1444,7 +1456,7 @@ for (const fBtn of shadow.querySelectorAll<HTMLButtonElement>("[data-asset-filte
     assetFilter = fBtn.dataset.assetFilter as typeof assetFilter;
     for (const b of shadow.querySelectorAll<HTMLButtonElement>("[data-asset-filter]"))
       b.setAttribute("aria-pressed", String(b === fBtn));
-    discoveredAssets = renderAssetsPanel(shadow, assetFilter);
+    discoveredAssets = renderAssetsPanel(shadow, assetFilter, (markup, name) => copyTextSnippet(markup, name));
   };
 }
 btn("asset-download-all").onclick = () => {
@@ -1606,6 +1618,111 @@ btn("more-btn").onclick = () => {
   }
 };
 btn("more-close").onclick = () => closeAllPopovers();
+
+// Capture bar handlers
+let captureBarVisible = false;
+const captureBar = get("#capture-bar");
+const captureDeviceBtn = get("#capture-device");
+const captureDeviceLabel = get("#capture-device-label");
+const captureDeviceMenu = get("#capture-device-menu");
+let captureDevice = "current";
+
+function showCaptureBar() {
+  if (!captureBarVisible) {
+    captureBar.hidden = false;
+    captureBarVisible = true;
+  }
+}
+
+function hideCaptureBar() {
+  if (captureBarVisible) {
+    captureBar.hidden = true;
+    captureBarVisible = false;
+    captureDeviceMenu.hidden = true;
+    captureDeviceBtn.setAttribute("aria-expanded", "false");
+  }
+}
+
+function toggleCaptureBar() {
+  if (captureBarVisible) {
+    hideCaptureBar();
+  } else {
+    showCaptureBar();
+  }
+}
+
+// Figma logo (dock-grip) click toggles capture bar
+const dockGrip = get("#dock-grip");
+dockGrip.onclick = (e) => {
+  if (!e.isTrusted) return;
+  toggleCaptureBar();
+};
+
+captureDeviceBtn.onclick = (e) => {
+  e.stopPropagation();
+  const open = captureDeviceMenu.hidden;
+  captureDeviceMenu.hidden = !open;
+  captureDeviceBtn.setAttribute("aria-expanded", String(open));
+};
+
+captureDeviceMenu.querySelectorAll("button").forEach((btn) => {
+  btn.onclick = () => {
+    captureDevice = btn.dataset.device || "current";
+    captureDeviceLabel.textContent = btn.textContent;
+    captureDeviceMenu.hidden = true;
+    captureDeviceBtn.setAttribute("aria-expanded", "false");
+    // Update responsive selection to match
+    updateCaptureDevice(captureDevice);
+  };
+});
+
+get("#capture-fullpage").onclick = async (e) => {
+  if (!e.isTrusted || running) return;
+  hideCaptureBar();
+  prefs.scope = "full";
+  savePrefs();
+  await select(document.body || document.documentElement);
+  void executeTransfer(prefs.copyMode);
+};
+
+get("#capture-select").onclick = async (e) => {
+  if (!e.isTrusted || running) return;
+  hideCaptureBar();
+  prefs.scope = "element";
+  savePrefs();
+  // Enter selection mode
+  locked = false;
+  selectMode = true;
+  function updateSelectionMode() {
+    btn("tool-select").setAttribute("aria-pressed", String(selectMode));
+    toast.show(selectMode ? "Select mode active." : "Browse mode active — interact with the page normally.");
+  }
+  updateSelectionMode();
+  void executeTransfer(prefs.copyMode);
+};
+
+get("#capture-close").onclick = (e) => {
+  if (!e.isTrusted) return;
+  hideCaptureBar();
+};
+
+function updateCaptureDevice(device: string) {
+  // Map device to viewport presets
+  const deviceToViewport: Record<string, string> = {
+    current: "current",
+    desktop: "desktop",
+    tablet: "tablet-portrait",
+    mobile: "mobile",
+  };
+  const vpId = deviceToViewport[device] || "current";
+  // Update the responsive panel selection
+  const checkbox = shadow.querySelector<HTMLInputElement>(`input[data-vp="${vpId}"]`);
+  if (checkbox && !checkbox.checked) {
+    checkbox.checked = true;
+    checkbox.dispatchEvent(new Event("change"));
+  }
+  toast.show(`Capture device: ${device}`);
+}
 for (const [tabId, paneId] of [
   ["more-tab-tools", "more-pane-tools"],
   ["more-tab-history", "more-pane-history"],
@@ -1690,6 +1807,7 @@ for (const b of shadow.querySelectorAll<HTMLButtonElement>("[data-code-fmt]")) {
   };
 }
 btn("code-copy").onclick = () => copyTextSnippet(get("#code-pre").textContent || "", activeCodeFormat);
+btn("code-download").onclick = () => downloadCodeSnippet(get("#code-pre").textContent || "", activeCodeFormat);
 btn("preview-btn").onclick = () => {
   const box = get("#panel-preview");
   box.hidden = !box.hidden;
