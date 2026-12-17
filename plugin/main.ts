@@ -1,8 +1,6 @@
 import { unpack } from "../shared/schema";
 import { estimateComplexity } from "../shared/complexity";
 import { render, type JobState } from "./render";
-import ImageReconstructor from "./image-reconstruction";
-import type { ReconstructionMode, ReconstructionOptions, ReconstructionResult, ReconProgressMessage } from "../shared/image-reconstruction";
 
 figma.showUI(__html__, { width: 416, height: 640 });
 let last: SceneNode | undefined;
@@ -10,7 +8,6 @@ let running = false;
 let cancelled = false;
 let channel: string | undefined;
 let activeRequestId: string | undefined;
-let reconstructor: ImageReconstructor | undefined;
 
 function reply(m: object) {
   figma.ui.postMessage({ ...m, channel, requestId: activeRequestId });
@@ -159,104 +156,42 @@ figma.ui.onmessage = async (message) => {
     }
 
     if (message.type === "reconstruct-image") {
-      if (!reconstructor) {
-        reconstructor = new ImageReconstructor();
-      }
       const mode = message.mode || "smart-auto-layout";
-      const maxDimension = message.maxDimension || 4096;
-      const language = message.language || "eng";
-
-      // Convert bytes to blob
-      const rawBytes = message.bytes;
-      if (!ArrayBuffer.isView(rawBytes) || !rawBytes.byteLength) {
-        throw Error("Provide a valid image.");
-      }
-      const bytes =
-        rawBytes instanceof Uint8Array
-          ? rawBytes
-          : new Uint8Array(rawBytes.buffer, rawBytes.byteOffset, rawBytes.byteLength);
-      if (!hasSupportedImageSignature(bytes)) {
-        throw Error("Unsupported or corrupted image bytes (PNG, JPEG, or GIF required).");
-      }
-
-      const blob = new Blob([bytes as any], { type: message.mimeType || "image/png" });
-      const fileName = message.name || "Image Reference";
       const origW = Math.max(1, Number(message.originalWidth) || Number(message.width) || 400);
       const origH = Math.max(1, Number(message.originalHeight) || Number(message.height) || 300);
-      let w = Math.max(1, Number(message.width) || 400);
-      let h = Math.max(1, Number(message.height) || 300);
-      const scale = Math.min(1, 4096 / Math.max(1, w, h));
-      const clamped = scale < 1 || !!message.resampled;
-      w = Math.max(1, Math.round(w * scale));
-      h = Math.max(1, Math.round(h * scale));
+      const w = Math.max(1, Number(message.width) || 400);
+      const h = Math.max(1, Number(message.height) || 300);
+      const clamped = !!message.resampled;
 
-      progress("Starting image reconstruction…");
-
-      const controller = new AbortController();
-      if (cancelled) controller.abort();
-
-      try {
-        const result = await reconstructor.reconstruct(blob, {
-          mode,
-          maxDimension,
-          language,
-          signal: controller.signal,
-          onProgress: (stage, percent, message) => {
-            progress(`${message || stage} (${percent}%)`);
-            reply({ type: "reconProgress", reconProgress: { stage, percent } });
-          },
-        });
-
-        if (cancelled) throw Error("Import cancelled.");
-
-        const status = result.success
-          ? `Reconstructed image into ${result.nodesCreated} editable layers.\nConfidence: ${Math.round(result.confidence.overall * 100)}% (Text: ${Math.round(result.confidence.textRecognition * 100)}%, Layout: ${Math.round(result.confidence.layoutInference * 100)}%, Components: ${Math.round(result.confidence.componentDetection * 100)}%, Styles: ${Math.round(result.confidence.styleExtraction * 100)}%)${result.designSystemExtracted ? "\nDesign system extracted." : ""}`
-          : `Reconstruction ${result.warnings.includes("cancelled") ? "cancelled" : "failed"}.`;
-
-        const resampleWarn = clamped
-          ? `Resampled from ${origW}×${origH} to ${w}×${h} (4096 px limit)`
-          : undefined;
-
-        reply({
-          done: true,
-          jobState: result.success ? "completed" : "failed",
-          status,
-          report: {
-            jobState: result.success ? "completed" : "failed",
-            name: fileName,
-            requestedViewports: [`${w}×${h}`],
-            viewports: [`${w}×${h}`],
-            succeededViewports: result.success ? [`${w}×${h}`] : [],
-            failedViewports: result.success ? [] : [`${w}×${h}`],
-            cancelledViewports: [],
-            skippedViewports: [],
-            viewport: { width: w, height: h },
-            breakpoints: [],
-            layers: result.nodesCreated,
-            texts: 0,
-            layouts: 0,
-            containers: 0,
-            coverage: 0,
-            vectors: 0,
-            stylesCreated: 0,
-            variablesCreated: 0,
-            componentsCreated: 0,
-            instancesCreated: 0,
-            assetsUsed: 0,
-            assetsTotal: 0,
-            maxError: 0,
-            scrolls: [],
-            substitutions: [],
-            warnings: [...result.warnings, ...(resampleWarn ? [resampleWarn] : [])],
-          },
-        });
-      } catch (err) {
-        if (err instanceof Error && err.message === "Cancelled") {
-          reply({ jobState: "cancelled", status: "Reconstruction cancelled." });
-        } else {
-          throw err;
-        }
+      if (!message.capture || !message.capture.root) {
+        throw Error("Could not analyze image pixels into structured layout.");
       }
+
+      reply({ type: "reconProgress", reconProgress: { stage: "building", percent: 75 } });
+      progress("Generating editable Figma layers from image analysis…");
+
+      const data = unpack("TO-FIGMA/1 " + JSON.stringify(message.capture));
+      const outcome = await render(data, mode !== "visual-fidelity", progress, {
+        designSystem: !!message.extractDesignSystem,
+        components: !!message.createComponents,
+        designSystemOnly: mode === "design-system-only",
+        cancel: () => cancelled,
+      });
+      last = outcome.root;
+
+      const resampleWarn = clamped
+        ? `Resampled from ${origW}×${origH} to ${w}×${h} before analysis`
+        : undefined;
+      if (resampleWarn) {
+        outcome.report.warnings.push(resampleWarn);
+      }
+      reply({ type: "reconProgress", reconProgress: { stage: "done", percent: 100 } });
+      reply({
+        done: true,
+        jobState: outcome.jobState,
+        status: outcome.summary + (resampleWarn ? `\n${resampleWarn}` : ""),
+        report: outcome.report,
+      });
       return;
     }
 
@@ -323,6 +258,7 @@ figma.ui.onmessage = async (message) => {
       components: !!message.components,
       cancel: () => cancelled,
       selectedViewportIndices: message.selectedViewportIndices,
+      fallbackFont: typeof message.fallbackFont === "string" ? message.fallbackFont : undefined,
     });
     const targets =
       "roots" in result && result.roots.length ? result.roots : [result.root];

@@ -41,28 +41,50 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
               return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
             };
             if (action === "clear-status") {
-              overlay.querySelector("small").textContent = "";
+              const t = pick("toast");
+              if (t) t.classList.remove("open");
+              const m = pick("toast-msg");
+              if (m) {
+                m.textContent = "";
+                m.title = "";
+              }
               return true;
             }
+            if (action === "open-responsive") {
+              const pop = pick("popover-responsive");
+              if (pop && !pop.classList.contains("open")) pick("tool-responsive").click();
+              return !!pop?.classList.contains("open");
+            }
+            if (action === "close-responsive") {
+              const pop = pick("popover-responsive");
+              if (pop?.classList.contains("open")) pick("vp-pop-close").click();
+              return !pop?.classList.contains("open");
+            }
             if (action === "more") {
+              const pop = pick("popover-responsive");
+              if (pop && !pop.classList.contains("open")) pick("tool-responsive").click();
               pick("vp-more").click();
               return Array.from(overlay.querySelectorAll("#vp-grid .name")).map(
                 (n) => n.textContent,
               );
             }
             if (action === "panel") {
+              const toastAction = pick("toast-action");
+              const toastEl = pick("toast-msg");
+              const toastMsg = toastEl?.title || toastEl?.textContent || "";
+              const cancelActive = toastAction && !toastAction.hidden && /cancel/i.test(toastAction.textContent ?? "");
               return {
                 labels: Array.from(
                   overlay.querySelectorAll("#vp-grid .name"),
                 ).map((n) => n.textContent),
                 summary: pick("vp-summary").textContent,
-                copy: pick("copy").textContent,
-                copyDisabled: pick("copy").disabled,
-                progress: pick("progress").textContent,
-                status: overlay.querySelector("small").textContent,
-                retryFailed: pick("retry-failed").classList.contains("on"),
-                recapture: pick("recapture").classList.contains("on"),
-                discard: pick("discard").classList.contains("on"),
+                copy: pick("copy-primary").textContent,
+                copyDisabled: pick("copy-primary").disabled,
+                progress: cancelActive || /^Capturing|^Retrying/i.test(toastMsg) ? toastMsg : "",
+                status: toastMsg,
+                retryFailed: !pick("retry-failed").hidden,
+                recapture: !pick("recapture").hidden,
+                discard: !pick("discard").hidden,
                 allowFrame: pick("allow-frame").checked,
                 allowFrameDisabled: pick("allow-frame").disabled,
                 states: Array.from(overlay.querySelectorAll("#vp-states li")).map(
@@ -71,10 +93,11 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
                     text: li.querySelector("span")?.textContent,
                   }),
                 ),
-                saveBundle: pick("download").classList.contains("on"),
-                visible: !!pick("vp-viewports").offsetParent,
-                point: center(pick("copy")),
-                cancelPoint: center(pick("cancel")),
+                saveBundle: /save/i.test(pick("copy-primary").textContent ?? ""),
+                visible: pick("popover-responsive").classList.contains("open"),
+                dockHeight: pick("to-figma-dock").getBoundingClientRect().height,
+                point: center(pick("copy-primary")),
+                cancelPoint: center(toastAction),
                 retryPoint: center(pick("retry-failed")),
                 savePoint: center(pick("download")),
                 discardPoint: center(pick("discard")),
@@ -111,7 +134,8 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
                   input.dispatchEvent(new Event("change", { bubbles: true }));
                 }
               }
-              if (payload.scope) pick("scope-" + payload.scope).click();
+              if (payload.scope === "full") pick("sel-full").click();
+              else if (payload.scope === "visible") pick("sel-visible").click();
               if (typeof payload.allowFrame === "boolean") {
                 const frame = pick("allow-frame");
                 if (frame.checked !== payload.allowFrame) {
@@ -120,7 +144,7 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
                 }
               }
               return {
-                copy: pick("copy").textContent,
+                copy: pick("copy-primary").textContent,
                 summary: pick("vp-summary").textContent,
               };
             }
@@ -195,9 +219,9 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
     for (let i = 0; i < 900; i++) {
       info = await ui("panel");
       const busy =
-        /^Capturing/.test(info.copy) || /^Capturing/i.test(info.progress);
+        /^Capturing|^Retrying/i.test(info.copy) || /^Capturing|^Retrying/i.test(info.progress);
       const settled =
-        /Copied\.|Captured \d|Saved|Nothing left|fail/i.test(info.status);
+        /Copied|Captured \d|Ready to save|Saved|Nothing left|fail/i.test(info.status);
       if (!busy && settled) return info;
       await page.waitForTimeout(100);
     }
@@ -213,7 +237,7 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
     let info = before;
     for (let i = 0; i < 300; i++) {
       info = await ui("panel");
-      if (/Copied\./.test(info.status)) return info;
+      if (/Copied/.test(info.status)) return info;
       await page.waitForTimeout(100);
     }
     return info;

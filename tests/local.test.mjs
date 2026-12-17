@@ -151,9 +151,12 @@ test("active-tab local regression fixture", async (t) => {
           func: () => {
             const overlay = document.querySelector("[data-to-figma-overlay]");
             const panel = chrome.dom.openOrClosedShadowRoot(overlay);
-            return [...panel.querySelectorAll("#vp-grid .vp-row")]
+            panel.querySelector("#tool-responsive").click();
+            const list = [...panel.querySelectorAll("#vp-grid .vp-row")]
               .filter((row) => row.getBoundingClientRect().width > 0)
               .map((row) => row.querySelector(".name").textContent);
+            panel.querySelector("#vp-pop-close").click();
+            return list;
           },
         });
         return measurement.result;
@@ -167,7 +170,9 @@ test("active-tab local regression fixture", async (t) => {
     }
   if(variant==="file-relative"){
  const [x,y]=await worker.evaluate(async tabId=>(await chrome.scripting.executeScript({target:{tabId},func:()=>{
- const r=chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]")).querySelector("#files").getBoundingClientRect()
+ const root=chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"))
+ root.querySelector("#more-btn").click()
+ const r=root.querySelector("#files").getBoundingClientRect()
  return [r.x+8,r.y+8]
  }}))[0].result,tabId)
  const cdp=await ctx.newCDPSession(page)
@@ -193,11 +198,12 @@ test("active-tab local regression fixture", async (t) => {
             const overlay = chrome.dom.openOrClosedShadowRoot(
               document.querySelector("[data-to-figma-overlay]"),
             );
-            const b = overlay.querySelector("#copy"),
+            const b = overlay.querySelector("#copy-primary"),
               r = b.getBoundingClientRect();
+            const toastMsg = overlay.querySelector("#toast-msg");
             return {
-              name: overlay.querySelector("b").textContent,
-              status: overlay.querySelector("small").textContent,
+              name: overlay.querySelector("#sel-name").textContent,
+              status: toastMsg?.title || toastMsg?.textContent || "",
               x: r.left + r.width / 2,
               y: r.top + r.height / 2,
               ready: !b.disabled,
@@ -212,7 +218,7 @@ test("active-tab local regression fixture", async (t) => {
       info = await state();
     }
     assert.ok(info.ready, info.status);
-    assert.ok(info.name.startsWith("div"), info.name);
+    assert.match(info.name, /^(#workspace|Main|Container)/, info.name);
     const secure = await page.evaluate(() => window.isSecureContext);
     const fallback = !secure && ctx.waitForEvent("page", { timeout: 12000 });
     await page.mouse.click(info.x, info.y);

@@ -1,0 +1,368 @@
+import { icon20, type IconName } from "./theme";
+import {
+  formatLength,
+  inspectElement,
+  inspectPageSummary,
+  type LengthUnit,
+} from "../toolkit/inspector";
+import { extractColorTokens, type ColorTokenInventory } from "../toolkit/tokens";
+import { discoverPageAssets, triggerAssetDownload, type PageAsset } from "../toolkit/assets";
+import { VIEWPORT_PRESETS, viewportKind, type ViewportKind } from "../../shared/viewports";
+
+export interface ToastController {
+  show(message: string, opts?: { durationMs?: number; actionLabel?: string; onAction?: () => void }): void;
+  hide(): void;
+}
+
+export function createToastController(shadow: ShadowRoot): ToastController {
+  const toast = shadow.querySelector<HTMLElement>("#toast")!;
+  const msg = shadow.querySelector<HTMLElement>("#toast-msg")!;
+  const actionBtn = shadow.querySelector<HTMLButtonElement>("#toast-action")!;
+  const closeBtn = shadow.querySelector<HTMLButtonElement>("#toast-close")!;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const hide = () => {
+    clearTimeout(timer);
+    toast.classList.remove("open");
+    actionBtn.hidden = true;
+    actionBtn.onclick = null;
+  };
+
+  closeBtn.onclick = hide;
+
+  return {
+    hide,
+    show(message, opts) {
+      clearTimeout(timer);
+      const firstLine = message.split("\n")[0].trim() || message.trim();
+      msg.textContent = firstLine;
+      msg.title = message;
+      if (opts?.actionLabel && opts?.onAction) {
+        actionBtn.textContent = opts.actionLabel;
+        actionBtn.hidden = false;
+        actionBtn.onclick = () => {
+          opts.onAction?.();
+        };
+      } else {
+        actionBtn.hidden = true;
+        actionBtn.onclick = null;
+      }
+      toast.classList.add("open");
+      const ttl = opts?.durationMs ?? (opts?.actionLabel ? 0 : 3400);
+      if (ttl > 0) {
+        timer = setTimeout(hide, ttl);
+      }
+    },
+  };
+}
+
+function makeKvRow(label: string, value: string, onCopy: (val: string, label: string) => void): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "kv-row";
+  const k = document.createElement("span");
+  k.textContent = label;
+  const code = document.createElement("code");
+  code.title = value;
+  code.textContent = value;
+  const cp = document.createElement("button");
+  cp.className = "copy-mini";
+  cp.textContent = "Copy";
+  cp.onclick = () => onCopy(value, label);
+  row.append(k, code, cp);
+  return row;
+}
+
+export function readableElementLabel(el: Element): string {
+  const aria = el.getAttribute("aria-label")?.trim();
+  if (aria) return aria;
+  const alt = el.getAttribute("alt")?.trim();
+  if (alt) return alt;
+  const role = el.getAttribute("role");
+  if (role) return role[0].toUpperCase() + role.slice(1);
+  switch (el.localName) {
+    case "nav": return "Navigation";
+    case "header": return "Header";
+    case "footer": return "Footer";
+    case "main": return "Main";
+    case "aside": return "Sidebar";
+    case "h1":
+    case "h2":
+    case "h3":
+    case "h4": return "Heading";
+    case "p": return "Paragraph";
+    case "button": return "Button";
+    case "a": return "Link";
+    case "img": return "Image";
+    case "svg": return "Vector Icon";
+    case "article": return "Card";
+    case "section": return "Section";
+    default: return el.id ? `#${el.id}` : "Container";
+  }
+}
+
+export function renderInspectorContent(
+  shadow: ShadowRoot,
+  active: Element | undefined,
+  tab: "el" | "page",
+  unit: LengthUnit,
+  onCopy: (value: string, label: string) => void,
+  onSelectCrumb: (el: Element) => void,
+) {
+  const get = <T extends HTMLElement = HTMLElement>(s: string) => shadow.querySelector<T>(s)!;
+  get("#insp-el-body").hidden = tab !== "el";
+  get("#insp-page-body").hidden = tab !== "page";
+
+  if (tab === "page") {
+    const p = inspectPageSummary();
+    get("#insp-page-body").replaceChildren(
+      ...[
+        ["Title", p.title],
+        ["Viewport", `${p.viewport.width} × ${p.viewport.height}`],
+        ["Doc height", `${p.scrollHeight}px`],
+        ["Elements", String(p.elementCount)],
+        ["Media", `${p.imageCount} imgs · ${p.svgCount} svgs`],
+        ["Fonts", p.fontFamilies.join(", ") || "system-ui"],
+      ].map(([k, v]) => makeKvRow(k, v, onCopy)),
+    );
+    return;
+  }
+
+  if (!active) {
+    get("#insp-sec-el").textContent = "Click an element on the page to inspect.";
+    return;
+  }
+
+  const d = inspectElement(active);
+  const fmt = (n: number) => formatLength(n, unit, d.rootFontSize, d.fontSize);
+
+  get("#insp-sec-el").replaceChildren(
+    makeKvRow("Name", d.name, onCopy),
+    makeKvRow("Tag / Role", `${d.tag} (${d.role})`, onCopy),
+  );
+
+  // Raw DOM breadcrumbs live strictly inside the Inspector panel.
+  const chain: Element[] = [];
+  let cur: Element | null = active;
+  while (cur && chain.length < 7) {
+    if (getComputedStyle(cur).display !== "contents") chain.unshift(cur);
+    cur = cur.parentElement;
+  }
+  const crumbsEl = get("#crumbs");
+  crumbsEl.replaceChildren();
+  chain.forEach((node, idx) => {
+    if (idx > 0) {
+      const sep = document.createElement("span");
+      sep.textContent = "›";
+      crumbsEl.append(sep);
+    }
+    const b = document.createElement("button");
+    b.textContent = node.getAttribute("aria-label") || node.localName;
+    b.onclick = () => onSelectCrumb(node);
+    crumbsEl.append(b);
+  });
+
+  get("#insp-sec-layout").replaceChildren(
+    makeKvRow("Dimensions", `${fmt(d.width)} × ${fmt(d.height)}`, onCopy),
+    makeKvRow("Position", `${d.position} (${fmt(d.x)}, ${fmt(d.y)})`, onCopy),
+    makeKvRow("Display", `${d.display}${d.display === "flex" ? ` ${d.flexDirection}` : ""}`, onCopy),
+    makeKvRow("Align / Gap", `${d.alignItems} · ${d.gap}`, onCopy),
+  );
+
+  get("#insp-sec-spacing").replaceChildren(
+    makeKvRow("Padding", d.padding.map(fmt).join(" "), onCopy),
+    makeKvRow("Margin", d.margin.map(fmt).join(" "), onCopy),
+    makeKvRow("Overflow", d.overflow, onCopy),
+  );
+
+  get("#insp-sec-type").replaceChildren(
+    makeKvRow("Font", `${d.fontFamily} ${fmt(d.fontSize)}`, onCopy),
+    makeKvRow("Weight", d.fontWeight, onCopy),
+    makeKvRow("Line / Track", `${d.lineHeight} · ${d.letterSpacing}`, onCopy),
+    makeKvRow("Text Color", d.color, onCopy),
+  );
+
+  get("#insp-sec-appear").replaceChildren(
+    makeKvRow("Fill", d.background, onCopy),
+    makeKvRow("Border", `${d.borderWidth.map(fmt).join(" ")} · ${d.borderColor}`, onCopy),
+    makeKvRow("Radius", d.borderRadius, onCopy),
+    makeKvRow("Shadow", d.boxShadow, onCopy),
+    makeKvRow("Opacity", String(d.opacity), onCopy),
+  );
+
+  const cssHost = get("#insp-sec-css");
+  if (!d.authoredRules.length) {
+    cssHost.textContent = "Computed styles active (no matching same-origin rules).";
+  } else {
+    cssHost.replaceChildren(
+      ...d.authoredRules.slice(0, 4).map((rule) =>
+        makeKvRow(
+          rule.selector,
+          rule.declarations.map((x) => `${x.prop}: ${x.value}`).join("; "),
+          onCopy,
+        ),
+      ),
+    );
+  }
+}
+
+export function renderColorsPanel(
+  shadow: ShadowRoot,
+  selected: Element | undefined,
+  onCopy: (value: string, label: string) => void,
+): ColorTokenInventory {
+  const inv = extractColorTokens(selected ?? null);
+  const contrastEl = shadow.querySelector<HTMLElement>("#color-contrast")!;
+  if (inv.contrastSample) {
+    const c = inv.contrastSample;
+    contrastEl.textContent = `Contrast ${c.fgHex} on ${c.bgHex} · ${c.ratio}:1 (${c.level})`;
+  } else {
+    contrastEl.textContent = "Select an element to measure WCAG contrast.";
+  }
+
+  shadow.querySelector<HTMLElement>("#color-list")!.replaceChildren(
+    ...inv.palette.slice(0, 14).map((item) => {
+      const btn = document.createElement("button");
+      btn.className = "swatch";
+      btn.title = `${item.hex} · ${item.rgb} · ${item.hsl}`;
+      const chip = document.createElement("span");
+      chip.className = "swatch-chip";
+      chip.style.background = item.hex;
+      const meta = document.createElement("span");
+      meta.style.cssText = "display:flex;flex-direction:column;min-width:0";
+      const hex = document.createElement("strong");
+      hex.style.fontSize = "12px";
+      hex.textContent = item.hex;
+      const tag = document.createElement("span");
+      tag.className = "pop-sub";
+      tag.style.cssText = "font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+      tag.textContent = item.source === "css-var" ? (item.tokenName || "token") : `inferred · ${item.usage}`;
+      meta.append(hex, tag);
+      btn.append(chip, meta);
+      btn.onclick = () => onCopy(item.hex, "color");
+      return btn;
+    }),
+  );
+
+  shadow.querySelector<HTMLElement>("#type-list")!.replaceChildren(
+    ...inv.typography.slice(0, 4).map((t) =>
+      makeKvRow(t.family, `${t.size}/${t.lineHeight} · ${t.weight}`, onCopy),
+    ),
+  );
+  return inv;
+}
+
+export function renderAssetsPanel(
+  shadow: ShadowRoot,
+  filter: "all" | "img" | "svg" | "background",
+): PageAsset[] {
+  const all = discoverPageAssets(80);
+  const shown =
+    filter === "all"
+      ? all
+      : all.filter((a) => (filter === "img" ? a.kind === "img" || a.kind === "canvas" || a.kind === "poster" : a.kind === filter));
+  shadow.querySelector<HTMLElement>("#asset-summary")!.textContent =
+    `${shown.length} asset${shown.length === 1 ? "" : "s"}${filter === "all" ? "" : ` (${filter.toUpperCase()})`}`;
+  shadow.querySelector<HTMLElement>("#asset-grid")!.replaceChildren(
+    ...shown.map((asset) => {
+      const card = document.createElement("div");
+      card.className = "asset-card";
+      const thumb = document.createElement("div");
+      thumb.className = "asset-thumb";
+      const img = document.createElement("img");
+      img.src = asset.previewUrl;
+      img.alt = asset.name;
+      thumb.append(img);
+
+      const name = document.createElement("div");
+      name.style.cssText = "font-size:12px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+      name.textContent = asset.name;
+
+      const foot = document.createElement("div");
+      foot.className = "row-wrap";
+      foot.style.justifyContent = "space-between";
+      const dims = document.createElement("span");
+      dims.className = "pop-sub";
+      dims.style.fontSize = "11px";
+      dims.textContent = `${asset.format} · ${asset.width}×${asset.height}`;
+      const dl = document.createElement("button");
+      dl.className = "copy-mini";
+      dl.textContent = "Save";
+      dl.onclick = () => triggerAssetDownload(asset);
+      foot.append(dims, dl);
+      card.append(thumb, name, foot);
+      return card;
+    }),
+  );
+  return all;
+}
+
+const VP_ICONS: Record<ViewportKind, IconName> = {
+  desktop: "desktop",
+  tablet: "tablet",
+  mobile: "mobile",
+};
+
+export function renderResponsiveCards(
+  shadow: ShadowRoot,
+  showAll: boolean,
+  selectedIds: string[],
+  sizes: Record<string, [number, number]>,
+  onChange: () => void,
+) {
+  const PRIMARY = ["desktop", "tablet-portrait", "mobile"];
+  const shown = showAll
+    ? VIEWPORT_PRESETS
+    : VIEWPORT_PRESETS.filter((p) => PRIMARY.includes(p.id));
+  const pop = shadow.querySelector<HTMLElement>("#popover-responsive")!;
+  pop.classList.toggle("expanded", showAll);
+  const moreBtn = shadow.querySelector<HTMLButtonElement>("#vp-more")!;
+  moreBtn.textContent = showAll ? "Fewer presets" : "All presets";
+  moreBtn.setAttribute("aria-expanded", String(showAll));
+  shadow.querySelector<HTMLElement>("#vp-custom")!.hidden = !showAll;
+
+  const grid = shadow.querySelector<HTMLElement>("#vp-grid")!;
+  grid.replaceChildren(
+    ...shown.map((preset) => {
+      const [w, h] = sizes[preset.id] ?? [preset.width, preset.height];
+      const checked = selectedIds.includes(preset.id);
+      const row = document.createElement("div");
+      row.className = `vp-row${checked ? " selected" : ""}`;
+      row.innerHTML = `<label>${icon20(VP_ICONS[viewportKind(preset.id)], 18)}<input type="checkbox" data-vp="${preset.id}"${checked ? " checked" : ""}><span class="name">${preset.label}</span></label>
+<span class="dims">${w}×${h}</span>
+<span class="vp-dims-inputs"><input type="number" data-w="${preset.id}" min="240" max="3840" value="${w}" aria-label="${preset.label} width"><span>×</span><input type="number" data-h="${preset.id}" min="240" max="3840" value="${h}" aria-label="${preset.label} height"></span>`;
+      return row;
+    }),
+    (() => {
+      const checked = selectedIds.includes("current");
+      const row = document.createElement("div");
+      row.className = `vp-row${checked ? " selected" : ""}`;
+      row.innerHTML = `<label>${icon20("desktop", 18)}<input type="checkbox" data-vp="current"${checked ? " checked" : ""}><span class="name">Current viewport</span></label>
+<span class="dims" id="vp-current-size">${window.innerWidth}×${window.innerHeight}</span>`;
+      return row;
+    })(),
+  );
+
+  for (const input of grid.querySelectorAll<HTMLInputElement>("input")) {
+    input.addEventListener("change", () => {
+      const id = input.dataset.vp;
+      if (id) {
+        if (input.checked && !selectedIds.includes(id)) selectedIds.push(id);
+        else if (!input.checked) {
+          const i = selectedIds.indexOf(id);
+          if (i >= 0) selectedIds.splice(i, 1);
+        }
+      }
+      const wId = input.dataset.w;
+      const hId = input.dataset.h;
+      if (wId && hId) {
+        const row = input.closest(".vp-row")!;
+        const nw = row.querySelector<HTMLInputElement>("[data-w]")!.valueAsNumber;
+        const nh = row.querySelector<HTMLInputElement>("[data-h]")!.valueAsNumber;
+        sizes[wId] = [nw, nh];
+        if (!selectedIds.includes(wId)) selectedIds.push(wId);
+        row.querySelector<HTMLInputElement>("[data-vp]")!.checked = true;
+      }
+      onChange();
+    });
+  }
+}

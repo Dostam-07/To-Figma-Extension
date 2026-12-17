@@ -83,6 +83,7 @@ await withPicker(async ({ page, ui }) => {
 // 2. Responsive viewport selection in the real panel.
 await withPicker(async ({ page, ui }) => {
   await ui("clear-status");
+  await ui("open-responsive");
   const chosen = await ui("select", {
     on: ["desktop", "tablet-portrait", "mobile"],
     off: ["current"],
@@ -110,11 +111,11 @@ await withPicker(async ({ page, ui }) => {
   let done = panel;
   for (let i = 0; i < 120; i++) {
     done = await ui("panel");
-    if (/Captured \d|Copied\./i.test(done.status)) break;
+    if (/Captured \d|Copied/i.test(done.status)) break;
     await page.waitForTimeout(100);
   }
   console.log("capture status:", JSON.stringify(done.status.split("\n")[0]));
-  if (!/Copied\./.test(done.status))
+  if (!/Copied/i.test(done.status))
     throw Error(`the capture did not complete: ${done.status}`);
   await shot(page, "picker-copy-confirmation");
 });

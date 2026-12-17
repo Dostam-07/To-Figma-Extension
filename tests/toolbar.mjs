@@ -32,6 +32,12 @@ export async function activate(ctx,sw,page){
 }
 export async function pair(ctx,sw,page,bridge){
  const id=await activate(ctx,sw,page)
+ const morePoint=await sw.evaluate(async tabId=>(await chrome.scripting.executeScript({target:{tabId},func:()=>{
+ const root=chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"))
+ const m=root.querySelector("#more-btn").getBoundingClientRect()
+ return [m.x+m.width/2,m.y+m.height/2]
+ }}))[0].result,id)
+ await page.mouse.click(...morePoint)
  const point=await sw.evaluate(async tabId=>(await chrome.scripting.executeScript({target:{tabId},func:()=>{
  const b=chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]")).querySelector("#bridge-btn").getBoundingClientRect()
  return [b.x+b.width/2,b.y+b.height/2]

@@ -50,7 +50,7 @@ async function archive(name,entries){
  console.log(filename,entries.length,zip.length)
 }
 const groups={
- extension:["Browser-Extension",["manifest.json","worker.js","picker.js","copy.js","copy.html","pair.js","pair.html","ZOD-LICENSE.txt",...[16,32,48,128].map(n=>"icons/"+n+".png")]],
+ extension:["Browser-Extension",["manifest.json","worker.js","picker.js","copy.js","copy.html","pair.js","pair.html","ZOD-LICENSE.txt","FIG-KIWI-LICENSE.txt","FFLATE-LICENSE.txt",...[16,32,48,128].map(n=>"icons/"+n+".png")]],
  plugin:["Figma-Plugin",["manifest.json","main.js","ui.html","ZOD-LICENSE.txt"]],
  bridge:["Local-Bridge",["bridge.mjs","Start Bridge.cmd","Start Bridge.command","ZOD-LICENSE.txt"]]
 }

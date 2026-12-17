@@ -2,17 +2,17 @@
 <meta charset="utf-8" />
 <style>
   :root {
-    --bg: #f8fafc;
+    --bg: #fafafa;
     --surface: #ffffff;
-    --surface-subtle: #f1f5f9;
-    --ink: #0f172a;
-    --ink-muted: #475569;
-    --border: #e2e8f0;
-    --border-strong: #cbd5e1;
-    --accent: #4f46e5;
-    --accent-hover: #4338ca;
-    --accent-soft: #f1f5f9;
-    --accent-ink: #3730a3;
+    --surface-subtle: #f4f4f5;
+    --ink: #171717;
+    --ink-muted: #525252;
+    --border: #e5e5e5;
+    --border-strong: #d4d4d4;
+    --accent: #ed795f;
+    --accent-hover: #d8654b;
+    --accent-soft: rgba(237, 121, 95, 0.12);
+    --accent-ink: #b8442a;
     --ok: #166534;
     --ok-bg: #dcfce7;
     --ok-border: #bbf7d0;
@@ -30,17 +30,17 @@
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #0f172a;
-      --surface: #1e293b;
-      --surface-subtle: #0f172a;
-      --ink: #f8fafc;
-      --ink-muted: #94a3b8;
-      --border: #334155;
-      --border-strong: #475569;
-      --accent: #6366f1;
-      --accent-hover: #818cf8;
-      --accent-soft: #1e293b;
-      --accent-ink: #c7d2fe;
+      --bg: #171717;
+      --surface: #222222;
+      --surface-subtle: #2a2a2a;
+      --ink: #fafafa;
+      --ink-muted: #a3a3a3;
+      --border: #2e2e2e;
+      --border-strong: #3f3f46;
+      --accent: #ed795f;
+      --accent-hover: #f18a73;
+      --accent-soft: rgba(237, 121, 95, 0.16);
+      --accent-ink: #fafafa;
       --ok: #86efac;
       --ok-bg: #052e16;
       --ok-border: #166534;
@@ -299,7 +299,7 @@
   }
   button.primary {
     background: var(--accent);
-    color: #ffffff;
+    color: #171717;
     border-color: var(--accent);
     font-weight: 600;
   }
@@ -483,6 +483,15 @@
     <label class="chk"><input type="checkbox" id="opt-al" checked /> Intelligent Auto Layout</label>
     <label class="chk"><input type="checkbox" id="opt-ds" /> Generate design system</label>
     <label class="chk"><input type="checkbox" id="opt-comp" /> Extract components</label>
+  </div>
+  <div class="custom-dims">
+    <label for="opt-fallback-font" class="group-label" style="margin:0">Missing font fallback</label>
+    <input id="opt-fallback-font" type="text" value="Inter" placeholder="Inter" style="width:110px" />
+    <span class="seg" role="group" aria-label="Fallback presets">
+      <button type="button" onclick="document.querySelector('#opt-fallback-font').value='Inter'" style="padding:3px 7px;font-size:10.5px">Inter</button>
+      <button type="button" onclick="document.querySelector('#opt-fallback-font').value='Roboto'" style="padding:3px 7px;font-size:10.5px">Roboto</button>
+      <button type="button" onclick="document.querySelector('#opt-fallback-font').value='Segoe UI'" style="padding:3px 7px;font-size:10.5px">Segoe UI</button>
+    </span>
   </div>
   <div class="actions">
     <button id="import-url" class="primary" type="button" style="flex: 1">Import</button>
@@ -1302,6 +1311,7 @@
       placeAfter: !!(queue && queue.done > 0),
       confirmed,
       selectedViewportIndices,
+      fallbackFont: document.querySelector("#opt-fallback-font")?.value || "Inter",
     };
     // Don't send yet for multi-viewport bundles - wait for user to click Import
     if (!needsReview) {
@@ -1567,38 +1577,62 @@
       const tw = Math.max(1, Math.round(origW * scale));
       const th = Math.max(1, Math.round(origH * scale));
 
-      let bytes;
-      if (scale < 1) {
-        const canvas = document.createElement("canvas");
-        canvas.width = tw;
-        canvas.height = th;
-        const ctx = canvas.getContext("2d");
-        ctx.imageSmoothingQuality = "high";
-        ctx.drawImage(bitmap, 0, 0, tw, th);
-        bitmap.close();
-        const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-        canvas.width = 0;
-        canvas.height = 0;
-        if (!blob) throw Error("Could not encode resampled PNG.");
-        bytes = new Uint8Array(await blob.arrayBuffer());
-      } else {
-        bitmap.close();
-        bytes = new Uint8Array(await file.arrayBuffer());
-      }
+      const workCanvas = document.createElement("canvas");
+      workCanvas.width = tw;
+      workCanvas.height = th;
+      const ctx = workCanvas.getContext("2d");
+      if (!ctx) throw Error("2D canvas unavailable.");
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(bitmap, 0, 0, tw, th);
+      bitmap.close();
+
+      reconProgressBar.style.width = "35%";
+      reconProgressText.textContent = "35%";
+      reconProgressStage.textContent = "Segmenting regions and styles...";
+
+      const rgba = ctx.getImageData(0, 0, tw, th).data;
+      const cropCanvas = document.createElement("canvas");
+      const cropCtx = cropCanvas.getContext("2d");
+      const cropPng = (cx, cy, cw, ch) => {
+        if (!cropCtx || cw < 1 || ch < 1) return null;
+        cropCanvas.width = cw;
+        cropCanvas.height = ch;
+        cropCtx.clearRect(0, 0, cw, ch);
+        cropCtx.drawImage(workCanvas, cx, cy, cw, ch, 0, 0, cw, ch);
+        const dataUrl = cropCanvas.toDataURL("image/png");
+        const comma = dataUrl.indexOf(",");
+        return comma >= 0 ? dataUrl.slice(comma + 1) : null;
+      };
+
+      const analyzed = ImageAnalysis.analyzeImageToCapture(rgba, {
+        width: tw,
+        height: th,
+        name: file.name || "Image Reference",
+        mode,
+        cropPng,
+      });
+      workCanvas.width = 0;
+      workCanvas.height = 0;
+      cropCanvas.width = 0;
+      cropCanvas.height = 0;
+
+      reconProgressBar.style.width = "70%";
+      reconProgressText.textContent = "70%";
+      reconProgressStage.textContent = "Generating native Figma layers...";
 
       send({
         type: "reconstruct-image",
         requestId: currentRequestId,
         name: file.name || "Image Reference",
-        bytes,
+        capture: analyzed,
         width: tw,
         height: th,
         originalWidth: origW,
         originalHeight: origH,
-        mimeType: file.type,
+        resampled: scale < 1,
         mode,
-        maxDimension,
-        language,
+        extractDesignSystem: reconExtractDs.checked,
+        createComponents: reconCreateComponents.checked,
       });
     } catch {
       busy = false;

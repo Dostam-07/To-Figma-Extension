@@ -37,7 +37,9 @@ and [the capability matrix](KNOWN_LIMITATIONS.md).
 | Browser extension (Chrome, Edge, MV3) | Implemented, verification pending | Installed build captures a real public site in both browsers with the distributed manifest |
 | [x] Figma plugin (development import) | Implemented and verified | 0.3.11 desktop trial imported the distributed manifest on the real IANA bundle: 96 layers, 38 text layers, 33 Auto Layout frames, imported with visual warnings |
 | [x] Clipboard transfer | Implemented and verified | Automated browser tests copy a checksummed envelope and the plugin parses it |
-| Optional loopback bridge | Implemented, verification pending | Authenticated bridge captured a real tab end to end in the current build |
+| Optional loopback bridge | Implemented, verification pending | Authenticated bridge captured a real tab end to end in the current build; dock pill stays hidden on non-localhost URLs |
+| Quick Copy (direct canvas paste) | Implemented, verification pending | Chrome clipboard serializes `text/html` Figma Kiwi payload (`fig-kiwi` round-trip verified in Chromium); live Figma canvas `Ctrl/Cmd+V` check with plugin/bridge closed remains open |
+| Browser design toolkit dock | Implemented, verification pending | Floating Graphite/Coral dock adds Select toggle, Computed vs Authored Inspector, Measure guides, Colors/Tokens + EyeDropper, Asset Browser, Layout Grid, Animations and Reconstructed Code Export; automated Chromium suite passes |
 | Responsive capture (up to 12 viewports) | Implemented, verification pending | Three viewports captured on a real site, restored, and imported; cancelled jobs restorable |
 | [x] Reproducible packaging | Implemented and verified | Consecutive package runs produce identical SHA-256 and every archive entry matches the built files |
 | [x] CI stability | Implemented and verified | Consecutive runs on `main` green, including the Figma bundle gate and the docs gate |
@@ -88,7 +90,7 @@ and [the capability matrix](KNOWN_LIMITATIONS.md).
 | Component variants | Planned | Repeated structures with state differences produce a component set |
 | Shared foundations across pages | Planned | Two pages of one product reuse one token set |
 | [x] Image Reference raster import | Implemented and verified | PNG, JPEG and GIF uploads import as one native frame with an image fill; files over 4096 px are resampled and report a raster-only warning. Covered by the plugin image-tab browser test |
-| Image Reference reconstruction pipeline | In progress | Shared plan schema, local worker modules (preprocess, OCR, region detection, classification, layout inference, style extraction, plan assembly) and four mode controls exist; the plugin orchestrator still returns "Not yet implemented" and creates no editable reconstruction or desktop evidence yet |
+| Image Reference reconstruction pipeline | Implemented, verification pending | `shared/image-analysis.ts` performs offline canvas pixel segmentation (cards, rows/columns, buttons, dividers, geometric text blocks, cropped sub-images without a full-screenshot backdrop) and routes into the transactional Auto Layout renderer (`plugin/render.ts`); Figma Desktop trial open |
 
 ## Advanced workflows
 

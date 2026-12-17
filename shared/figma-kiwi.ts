@@ -1,0 +1,559 @@
+import { composeClipboardHtml, encodeFigmaData } from "@figit/fig-kiwi";
+import { sha1 } from "@noble/hashes/sha1";
+import { inferStack, prepareDocumentFlow, type Stack } from "./layout";
+import { semanticLayerName } from "./naming";
+import type { Capture, Color, Gradient, Layer } from "./schema";
+import { sizing, type Sizing } from "./sizing";
+
+export interface FigmaClipboardResult {
+  figBytes: Uint8Array;
+  base64: string;
+  html: string;
+  stats: {
+    nodes: number;
+    frames: number;
+    texts: number;
+    rectangles: number;
+    images: number;
+    autoLayouts: number;
+    complexSvgs: number;
+    rasterizedSvgs: number;
+  };
+  warnings: string[];
+}
+
+type KiwiGuid = { sessionID: number; localID: number };
+
+const EPS = 0.01;
+const BLOB_SESSION_ID = 1;
+
+function decodeBase64(b64: string): Uint8Array {
+  const clean = b64.includes(",") ? b64.slice(b64.indexOf(",") + 1) : b64;
+  const bin = atob(clean);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function posKey(index: number): string {
+  // Strictly ascending ASCII tokens starting with Figma's '!' convention.
+  return "!" + String(index).padStart(6, "0");
+}
+
+function mapFontFamily(raw: string): string {
+  const clean = raw.replace(/['"]/g, "").trim();
+  if (!clean || /^(ui-sans-serif|system-ui|-apple-system|BlinkMacSystemFont)$/i.test(clean)) {
+    return "Inter";
+  }
+  return clean;
+}
+
+function mapFontStyle(weight: number, italic?: boolean): string {
+  const w = Math.round(weight);
+  const base =
+    w >= 900 ? "Black"
+      : w >= 800 ? "Extra Bold"
+      : w >= 700 ? "Bold"
+      : w >= 600 ? "Semi Bold"
+      : w >= 500 ? "Medium"
+      : w >= 300 ? "Light"
+      : w >= 200 ? "Extra Light"
+      : w >= 100 ? "Thin"
+      : "Regular";
+  if (!italic) return base;
+  return base === "Regular" ? "Italic" : `${base} Italic`;
+}
+
+function toKiwiColor(c: Color): { r: number; g: number; b: number; a: number } {
+  return {
+    r: Math.max(0, Math.min(1, c.r || 0)),
+    g: Math.max(0, Math.min(1, c.g || 0)),
+    b: Math.max(0, Math.min(1, c.b || 0)),
+    a: 1,
+  };
+}
+
+function solidPaint(c: Color | undefined) {
+  if (!c || c.a <= 0.001) return null;
+  return {
+    type: "SOLID",
+    color: toKiwiColor(c),
+    opacity: Math.max(0, Math.min(1, c.a)),
+    visible: true,
+    blendMode: "NORMAL",
+  };
+}
+
+function gradientPaint(g: Gradient | undefined) {
+  if (!g || !g.stops || g.stops.length < 2) return null;
+  const rad = ((g.angle - 90) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const type =
+    g.type === "conic"
+      ? "GRADIENT_ANGULAR"
+      : g.type === "radial"
+        ? "GRADIENT_RADIAL"
+        : "GRADIENT_LINEAR";
+  return {
+    type,
+    opacity: 1,
+    visible: true,
+    blendMode: "NORMAL",
+    stops: g.stops.map((s) => ({
+      color: {
+        r: Math.max(0, Math.min(1, s.color.r || 0)),
+        g: Math.max(0, Math.min(1, s.color.g || 0)),
+        b: Math.max(0, Math.min(1, s.color.b || 0)),
+        a: Math.max(0, Math.min(1, s.color.a ?? 1)),
+      },
+      position: Math.max(0, Math.min(1, s.position)),
+    })),
+    transform: {
+      m00: cos,
+      m01: -sin,
+      m02: 0.5 - cos * 0.5 + sin * 0.5,
+      m10: sin,
+      m11: cos,
+      m12: 0.5 - sin * 0.5 - cos * 0.5,
+    },
+  };
+}
+
+function clampFinite(value: number, min = -100000, max = 100000): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(min, Math.min(max, value));
+}
+
+function mapStackAlign(value: Stack["main"]): "MIN" | "CENTER" | "MAX" | "SPACE_BETWEEN" {
+  switch (value) {
+    case "center": return "CENTER";
+    case "end": return "MAX";
+    case "between": return "SPACE_BETWEEN";
+    default: return "MIN";
+  }
+}
+
+function mapCrossAlign(value: Stack["cross"]): "MIN" | "CENTER" | "MAX" {
+  switch (value) {
+    case "center": return "CENTER";
+    case "end": return "MAX";
+    default: return "MIN";
+  }
+}
+
+function cloneLayerForFlow(node: Layer): Layer {
+  return {
+    ...node,
+    box: { ...node.box },
+    padding: [...node.padding] as Layer["padding"],
+    radii: [...node.radii] as Layer["radii"],
+    children: node.children.map(cloneLayerForFlow),
+  };
+}
+
+/**
+ * Convert a To Figma `Capture` into a native Figma Kiwi clipboard HTML payload.
+ * Preserves Frames, Auto Layout (`HORIZONTAL`/`VERTICAL`), padding/spacing,
+ * editable Text nodes, Rectangles, and embedded Image blobs without requiring
+ * the companion plugin or local bridge.
+ */
+export function buildFigmaClipboardPayload(
+  capture: Capture,
+  options?: {
+    svgRasterAssets?: Map<string, string>;
+    fileKey?: string;
+    pasteID?: number;
+  },
+): FigmaClipboardResult {
+  const warnings = new Set<string>();
+  const stats = {
+    nodes: 0,
+    frames: 0,
+    texts: 0,
+    rectangles: 0,
+    images: 0,
+    autoLayouts: 0,
+    complexSvgs: 0,
+    rasterizedSvgs: 0,
+  };
+
+  let nextLocalId = 2;
+  const blobs: Array<{ bytes: Uint8Array }> = [];
+  const blobCache = new Map<string, { blobIndex: number; hash: Uint8Array }>();
+
+  const registerImageBytes = (base64Data: string) => {
+    const existing = blobCache.get(base64Data);
+    if (existing) return existing;
+    const bytes = decodeBase64(base64Data);
+    const hash = sha1(bytes);
+    const blobIndex = blobs.length;
+    blobs.push({ bytes });
+    const entry = { blobIndex, hash };
+    blobCache.set(base64Data, entry);
+    stats.images += 1;
+    return entry;
+  };
+
+  const docGuid: KiwiGuid = { sessionID: 0, localID: 0 };
+  const canvasGuid: KiwiGuid = { sessionID: 0, localID: 1 };
+
+  const nodeChanges: Array<Record<string, unknown>> = [
+    {
+      guid: docGuid,
+      phase: "CREATED",
+      type: "DOCUMENT",
+      name: "Document",
+    },
+    {
+      guid: canvasGuid,
+      parentIndex: { guid: docGuid, position: posKey(0) },
+      phase: "CREATED",
+      type: "CANVAS",
+      name: capture.meta?.sourceUrl ? `${capture.meta.sourceUrl}` : capture.root.name || "Page 1",
+    },
+  ];
+
+  const makeImagePaint = (assetIndex: number | undefined, fit?: "cover" | "contain") => {
+    if (assetIndex == null) return null;
+    const b64 = capture.assets[assetIndex];
+    if (!b64) {
+      warnings.add(`Missing image asset #${assetIndex}`);
+      return null;
+    }
+    try {
+      const { blobIndex, hash } = registerImageBytes(b64);
+      return {
+        type: "IMAGE",
+        opacity: 1,
+        visible: true,
+        blendMode: "NORMAL",
+        image: {
+          hash,
+          name: `asset-${assetIndex}`,
+          dataBlob: blobIndex,
+        },
+        imageScaleMode: fit === "contain" ? "FIT" : "FILL",
+      };
+    } catch {
+      warnings.add(`Could not decode image asset #${assetIndex}`);
+      return null;
+    }
+  };
+
+  const buildFills = (layer: Layer) => {
+    const fills: Array<Record<string, unknown>> = [];
+    const base = solidPaint(layer.paint);
+    if (base) fills.push(base);
+    const grad = gradientPaint(layer.gradient);
+    if (grad) fills.push(grad);
+    const imgTarget = layer.kind === "image" ? layer : layer.background;
+    if (imgTarget && imgTarget.asset != null) {
+      const imgPaint = makeImagePaint(imgTarget.asset, imgTarget.fit);
+      if (imgPaint) fills.push(imgPaint);
+    }
+    return fills;
+  };
+
+  const buildStrokesAndRadii = (layer: Layer, nc: Record<string, unknown>) => {
+    const borderWidths = layer.borderWidths;
+    const maxWeight = borderWidths
+      ? Math.max(...borderWidths)
+      : layer.stroke.width;
+    const strokePaint = solidPaint(layer.stroke.color);
+    if (strokePaint && maxWeight > 0) {
+      nc.strokePaints = [strokePaint];
+      nc.strokeAlign = "INSIDE";
+      if (borderWidths && new Set(borderWidths).size > 1) {
+        nc.borderStrokeWeightsIndependent = true;
+        nc.borderTopWeight = Math.max(0, borderWidths[0]);
+        nc.borderRightWeight = Math.max(0, borderWidths[1]);
+        nc.borderBottomWeight = Math.max(0, borderWidths[2]);
+        nc.borderLeftWeight = Math.max(0, borderWidths[3]);
+      } else {
+        nc.strokeWeight = Math.max(0, maxWeight);
+      }
+    }
+
+    const [tl = 0, tr = 0, br = 0, bl = 0] = layer.radii;
+    if (tl > EPS && tl === tr && tr === br && br === bl) {
+      nc.cornerRadius = tl;
+    } else if (tl > EPS || tr > EPS || br > EPS || bl > EPS) {
+      nc.rectangleTopLeftCornerRadius = Math.max(0, tl);
+      nc.rectangleTopRightCornerRadius = Math.max(0, tr);
+      nc.rectangleBottomRightCornerRadius = Math.max(0, br);
+      nc.rectangleBottomLeftCornerRadius = Math.max(0, bl);
+    }
+  };
+
+  const buildEffects = (layer: Layer) => {
+    if (!layer.shadows?.length) return undefined;
+    return layer.shadows.map((s) => ({
+      type: s.inset ? "INNER_SHADOW" : "DROP_SHADOW",
+      color: {
+        r: Math.max(0, Math.min(1, s.color.r)),
+        g: Math.max(0, Math.min(1, s.color.g)),
+        b: Math.max(0, Math.min(1, s.color.b)),
+        a: Math.max(0, Math.min(1, s.color.a)),
+      },
+      offset: { x: clampFinite(s.x), y: clampFinite(s.y) },
+      radius: Math.max(0, s.blur),
+      spread: clampFinite(s.spread),
+      visible: true,
+      blendMode: "NORMAL",
+      showShadowBehindNode: true,
+    }));
+  };
+
+  const emitNode = (
+    layer: Layer,
+    parentGuid: KiwiGuid,
+    siblingIndex: number,
+    parentCtx?: { node: Layer; stack: Stack; size: Sizing },
+  ) => {
+    const guid: KiwiGuid = { sessionID: BLOB_SESSION_ID, localID: nextLocalId++ };
+    const x = parentCtx ? layer.box.x : siblingIndex === 0 ? 0 : layer.box.x;
+    const y = parentCtx ? layer.box.y : siblingIndex === 0 ? 0 : layer.box.y;
+    const w = Math.max(1, clampFinite(layer.box.w, 1, 65536));
+    const h = Math.max(1, clampFinite(layer.box.h, 1, 65536));
+
+    const stack = layer.kind === "frame" ? inferStack(layer) : null;
+    const sizePolicy = sizing(layer, stack, parentCtx);
+
+    const base: Record<string, unknown> = {
+      guid,
+      parentIndex: { guid: parentGuid, position: posKey(siblingIndex) },
+      phase: "CREATED",
+      name: semanticLayerName(layer),
+      visible: true,
+      opacity: Math.max(0, Math.min(1, layer.opacity ?? 1)),
+      blendMode: "NORMAL",
+      size: { x: w, y: h },
+      transform: { m00: 1, m01: 0, m02: clampFinite(x), m10: 0, m11: 1, m12: clampFinite(y) },
+      horizontalConstraint: "MIN",
+      verticalConstraint: "MIN",
+    };
+
+    if (parentCtx) {
+      if (layer.floating) {
+        base.stackPositioning = "ABSOLUTE";
+      } else {
+        const isParentHoriz = parentCtx.stack.axis === "row";
+        const mainPolicy = isParentHoriz ? sizePolicy.x : sizePolicy.y;
+        const crossPolicy = isParentHoriz ? sizePolicy.y : sizePolicy.x;
+        if (mainPolicy === "FILL") base.stackChildPrimaryGrow = 1;
+        if (crossPolicy === "FILL") base.stackChildAlignSelf = "STRETCH";
+      }
+    }
+
+    if (layer.kind === "text") {
+      stats.texts += 1;
+      stats.nodes += 1;
+      const t = layer.text;
+      const fill = solidPaint(t.color);
+      const nc: Record<string, unknown> = {
+        ...base,
+        type: "TEXT",
+        fontSize: Math.max(1, Math.min(2000, t.size || 14)),
+        fontName: {
+          family: mapFontFamily(t.family),
+          style: mapFontStyle(t.weight || 400, t.italic),
+          postscript: "",
+        },
+        textData: {
+          characters: t.value ?? "",
+        },
+        textAlignHorizontal: (
+          {
+            left: "LEFT",
+            right: "RIGHT",
+            center: "CENTER",
+            justify: "JUSTIFIED",
+          } as const
+        )[t.align ?? "left"],
+        textAlignVertical: "TOP",
+        textAutoResize:
+          sizePolicy.x === "HUG"
+            ? "WIDTH_AND_HEIGHT"
+            : sizePolicy.y === "HUG"
+              ? "HEIGHT"
+              : "NONE",
+        fillPaints: fill ? [fill] : [],
+      };
+      if (t.line && t.line > 0) {
+        nc.lineHeight = { value: Math.max(1, Math.min(4000, t.line)), units: "PIXELS" };
+      }
+      if (t.tracking && Math.abs(t.tracking) > EPS) {
+        nc.letterSpacing = { value: clampFinite(t.tracking, -200, 200), units: "PIXELS" };
+      }
+      if (t.textCase) nc.textCase = t.textCase;
+      if (t.decoration) nc.textDecoration = t.decoration;
+      nodeChanges.push(nc);
+      return;
+    }
+
+    if (layer.kind === "svg") {
+      const rasterDataUrl = options?.svgRasterAssets?.get(layer.svg);
+      if (rasterDataUrl) {
+        stats.rectangles += 1;
+        stats.rasterizedSvgs += 1;
+        stats.nodes += 1;
+        const { blobIndex, hash } = registerImageBytes(rasterDataUrl);
+        nodeChanges.push({
+          ...base,
+          type: "RECTANGLE",
+          fillPaints: [
+            {
+              type: "IMAGE",
+              opacity: 1,
+              visible: true,
+              blendMode: "NORMAL",
+              image: { hash, name: "svg-icon", dataBlob: blobIndex },
+              imageScaleMode: "FIT",
+            },
+          ],
+        });
+        warnings.add("Inline SVG icon rasterized for direct canvas paste; use Advanced Import for editable vectors.");
+        return;
+      }
+      stats.complexSvgs += 1;
+      stats.frames += 1;
+      stats.nodes += 1;
+      warnings.add(`${layer.name || "SVG"} uses vector markup; paste via Companion Plugin for editable vector paths.`);
+      const nc: Record<string, unknown> = {
+        ...base,
+        type: "FRAME",
+        frameMaskDisabled: false,
+        fillPaints: buildFills(layer),
+      };
+      buildStrokesAndRadii(layer, nc);
+      nodeChanges.push(nc);
+      return;
+    }
+
+    if (layer.kind === "image") {
+      stats.rectangles += 1;
+      stats.nodes += 1;
+      const nc: Record<string, unknown> = {
+        ...base,
+        type: "RECTANGLE",
+        fillPaints: buildFills(layer),
+      };
+      buildStrokesAndRadii(layer, nc);
+      const effects = buildEffects(layer);
+      if (effects) nc.effects = effects;
+      nodeChanges.push(nc);
+      return;
+    }
+
+    // Container / Frame node (or leaf decorative rectangle)
+    const isLeafRect =
+      layer.children.length === 0 &&
+      !stack &&
+      !layer.scroll &&
+      !layer.role &&
+      !layer.background?.asset &&
+      (layer.paint.a > 0 || layer.stroke.width > 0 || !!layer.gradient);
+    if (isLeafRect) {
+      stats.rectangles += 1;
+      stats.nodes += 1;
+      const nc: Record<string, unknown> = {
+        ...base,
+        type: "RECTANGLE",
+        fillPaints: buildFills(layer),
+      };
+      buildStrokesAndRadii(layer, nc);
+      const effects = buildEffects(layer);
+      if (effects) nc.effects = effects;
+      nodeChanges.push(nc);
+      return;
+    }
+
+    stats.frames += 1;
+    stats.nodes += 1;
+    const nc: Record<string, unknown> = {
+      ...base,
+      type: "FRAME",
+      frameMaskDisabled: !layer.clip && !layer.scroll,
+      fillPaints: buildFills(layer),
+    };
+    buildStrokesAndRadii(layer, nc);
+    const effects = buildEffects(layer);
+    if (effects) nc.effects = effects;
+
+    if (layer.scroll) {
+      nc.scrollDirection =
+        layer.scroll.horizontal && layer.scroll.vertical
+          ? "BOTH"
+          : layer.scroll.horizontal
+            ? "HORIZONTAL"
+            : "VERTICAL";
+      nc.frameMaskDisabled = false;
+    }
+
+    if (stack) {
+      stats.autoLayouts += 1;
+      const isHoriz = stack.axis === "row";
+      nc.stackMode = isHoriz ? "HORIZONTAL" : "VERTICAL";
+      nc.stackSpacing = Math.max(0, stack.gap);
+      nc.stackVerticalPadding = Math.max(0, layer.padding[0] || 0);
+      nc.stackPaddingRight = Math.max(0, layer.padding[1] || 0);
+      nc.stackPaddingBottom = Math.max(0, layer.padding[2] || 0);
+      nc.stackHorizontalPadding = Math.max(0, layer.padding[3] || 0);
+      nc.stackPrimaryAlignItems = mapStackAlign(stack.main);
+      nc.stackCounterAlignItems = mapCrossAlign(stack.cross);
+
+      const primaryPolicy = isHoriz ? sizePolicy.x : sizePolicy.y;
+      const counterPolicy = isHoriz ? sizePolicy.y : sizePolicy.x;
+      nc.stackPrimarySizing = primaryPolicy === "HUG" ? "RESIZE_TO_FIT" : "FIXED";
+      nc.stackCounterSizing = counterPolicy === "HUG" ? "RESIZE_TO_FIT" : "FIXED";
+
+      if (stack.wrapGap !== undefined) {
+        nc.stackWrap = "WRAP";
+        nc.stackCounterSpacing = Math.max(0, stack.wrapGap);
+      } else {
+        nc.stackWrap = "NO_WRAP";
+      }
+    }
+
+    nodeChanges.push(nc);
+
+    const nextParentCtx = stack ? { node: layer, stack, size: sizePolicy } : undefined;
+    layer.children.forEach((child, idx) => {
+      emitNode(child, guid, idx, nextParentCtx);
+    });
+  };
+
+  const flowRoot = prepareDocumentFlow(cloneLayerForFlow(capture.root));
+  emitNode(flowRoot, canvasGuid, 0);
+
+  const pasteID =
+    options?.pasteID ??
+    (Math.floor(Math.random() * 900000) + 100000);
+  const fileKey = options?.fileKey ?? "TOFIGMA01";
+
+  const message = {
+    type: "NODE_CHANGES",
+    sessionID: 0,
+    ackID: 0,
+    pasteID,
+    pasteFileKey: fileKey,
+    nodeChanges,
+    blobs,
+  };
+
+  const { figBytes, base64 } = encodeFigmaData(message);
+  const html = composeClipboardHtml(base64, {
+    dataType: "scene",
+    fileKey,
+    pasteID,
+  });
+
+  return {
+    figBytes,
+    base64,
+    html,
+    stats,
+    warnings: [...warnings],
+  };
+}

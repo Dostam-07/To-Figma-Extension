@@ -51,8 +51,9 @@ try {
 
   await copyFile("plugin/manifest.json", `${stagePlugin}/manifest.json`);
 const ids=await build({entryPoints:["shared/identity.ts"],write:false,bundle:true,format:"iife",globalName:"Identity"})
+const imgAna=await build({entryPoints:["shared/image-analysis.ts"],write:false,bundle:true,format:"iife",globalName:"ImageAnalysis"})
   const pluginUi = (await readFile("plugin/ui.html", "utf8"))
-    .replace("<script>", () => "<script>" + ids.outputFiles[0].text + "\n")
+    .replace("<script>", () => "<script>" + ids.outputFiles[0].text + "\n" + imgAna.outputFiles[0].text + "\n")
     .replaceAll("__VERSION__", pkg.version);
   for (const [, inlineScript] of pluginUi.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
     new Script(inlineScript, { filename: "plugin/ui.html" });
@@ -60,6 +61,8 @@ const ids=await build({entryPoints:["shared/identity.ts"],write:false,bundle:tru
   await writeFile(stagePlugin + "/ui.html", pluginUi);
   await copyFile("extension/pair.html",stageExt+"/pair.html")
   await copyFile("node_modules/zod/LICENSE",stageExt+"/ZOD-LICENSE.txt")
+  await copyFile("node_modules/@figit/fig-kiwi/LICENSE",stageExt+"/FIG-KIWI-LICENSE.txt")
+  await copyFile("node_modules/fflate/LICENSE",stageExt+"/FFLATE-LICENSE.txt")
   await copyFile("node_modules/zod/LICENSE", `${stagePlugin}/ZOD-LICENSE.txt`);
 
   for(const dir of [stageExt,stagePlugin])await copyFile("node_modules/@noble/hashes/LICENSE",dir+"/HASHES-LICENSE.txt")

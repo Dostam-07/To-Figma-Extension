@@ -33,17 +33,17 @@ try {
   const box = await map.boundingBox();
   await ui("select", { on: ["current"], scope: "full" });
   let result = await captureViaUi();
-  for (let i = 0; i < 3 && !/Copied\./.test(result.status); i++) {
+  for (let i = 0; i < 3 && !/Copied/.test(result.status); i++) {
     // A graphical surface first asks for a viewport capture; the next click
     // starts the viewport job, and a final click copies the finished bundle.
     result = await captureViaUi();
     if (/Captured \d/.test(result.status)) {
       await page.waitForTimeout(400);
       result = await ui("panel");
-      if (!/Copied\./.test(result.status)) result = await host.copyExisting();
+      if (!/Copied/.test(result.status)) result = await host.copyExisting();
     }
   }
-  assert.match(result.status, /Copied\./);
+  assert.match(result.status, /Copied/);
   const raw = await paste();
   assert.ok(raw.startsWith("TO-FIGMA/1 "));
   const capture = JSON.parse(raw.slice(11));

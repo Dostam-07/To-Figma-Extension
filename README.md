@@ -62,7 +62,9 @@ shipped. The [roadmap](#roadmap) lists every item, what is done and what remains
 | Responsive capture | Desktop, Tablet, Mobile, other presets and custom sizes; real window resize, review before copy, retry failed, cancel and full window/scroll restore | Implemented; browser workflow tested; desktop acceptance pending |
 | Design system extraction | Opt-in paint/text styles, a `To Figma · Tokens` variable collection, component extraction and Design System Only bundle import | Implemented; desktop acceptance pending; token provenance and aliases open |
 | Localhost bridge | Optional `127.0.0.1` token-authenticated bridge for repeated URL capture of localhost/loopback apps only | Implemented; verification pending |
-| Image Reference | Raster reference import works today. The OCR/layout reconstruction pipeline and four mode controls are in progress; reconstruction currently returns "Not yet implemented" | Partial: raster import verified; reconstruction in progress |
+| Dual transfer & Quick Copy | Quick Copy writes native Figma Kiwi `text/html` directly to the clipboard (plugin and bridge closed) for frames, Auto Layout, text, rectangles and images; Copy to Figma writes `TO-FIGMA/1 ` bundles for the companion plugin | Implemented; Chromium Kiwi round-trip tested, live Figma Desktop paste verification pending |
+| Browser design toolkit dock | Floating Graphite/Coral dock with Select toggle, Computed vs Authored Inspector, distance Measurement, Colors & CSS Tokens, Asset Browser, Layout Grid, Animations and Reconstructed Code Export | Implemented; Chromium unpacked extension suite passes |
+| Image Reference | Raster import verified; offline pixel segmentation (`shared/image-analysis.ts`) reconstructs native frames, Auto Layout stacks, palette and cropped sub-images into the plugin builder | Implemented; automated plugin recorder test passes, Figma Desktop verification pending |
 | Packaging and gates | Reproducible ZIP archives with `SHA256SUMS.txt`, documentation link/version gate, Figma SES bundle gate, plugin startup shim and release verifier | Verified in CI and local checks |
 
 ## See it
@@ -71,7 +73,7 @@ shipped. The [roadmap](#roadmap) lists every item, what is done and what remains
   <img src="docs/media/picker-element-selection.webp" alt="The To Figma picker over the live IANA Example Domains page with the h1 heading selected and its measured size shown" width="820">
 </p>
 
-<p align="center"><sub>The shipping picker on a live public page: element selected, measured size, capture scope and viewport panel.</sub></p>
+<p align="center"><sub>The shipping floating design dock on a live public page: element selected, floating action bar, measured size, and single-row viewport selector.</sub></p>
 
 The pair below alternates a real browser capture of the [IANA Example Domains page](https://www.iana.org/help/example-domains)
 at 390 px with the frame the plugin built and Figma exported at 1×. Text stayed editable and the
@@ -456,7 +458,7 @@ need their recorded acceptance pass.
 | Planned | [ ] Component variants | Repeated structures with state differences produce a component set |
 | Planned | [ ] Shared foundations across pages | Two pages of one product reuse one token set |
 | Implemented and verified | [x] Image Reference raster import | PNG, JPEG and GIF uploads import as one native frame with an image fill; files over 4096 px are resampled and report a raster-only warning; covered by the plugin image-tab browser test |
-| In progress | [ ] Image Reference reconstruction pipeline | Shared plan schema, local worker modules (preprocess, OCR, region detection, classification, layout inference, style extraction, plan assembly) and four mode controls exist; the plugin orchestrator returns "Not yet implemented" and creates no editable reconstruction or desktop evidence yet |
+| Implemented, verification pending | [ ] Image Reference reconstruction pipeline | `shared/image-analysis.ts` performs offline canvas pixel segmentation (cards, rows/columns, buttons, dividers, geometric text blocks, cropped sub-images) into `plugin/render.ts`; automated test passes, Figma Desktop verification pending |
 
 ### Advanced workflows
 
@@ -486,9 +488,9 @@ matrix, per-feature boundaries and measurement method are in [KNOWN_LIMITATIONS.
   iframe base maps are image fills; map hover states are limited to four changing tooltip/popup
   surfaces on inline SVG maps, labels come only from the changed surface, and Figma prototype
   reactions are click-triggered navigation, not hover playback or simulated zoom.
-- **Image Reference reconstruction is not shipped.** Today's Image Reference tab imports a raster
-  reference frame with an image fill; the OCR, layout, style and plan workers are in-progress
-  scaffolding, and the plugin currently reports reconstruction as not yet implemented.
+- **Image Reference text recognition uses offline geometric blocks.** `shared/image-analysis.ts`
+  reconstructs frames, Auto Layout containers, buttons, colors and cropped image regions locally
+  without network OCR; detected text lines emit editable geometric text placeholders to edit manually.
 - **Design system provenance is partial.** Styles and variables come from measured CSS names where
   available, but aliases, cross-page reuse, variants and re-import binding are planned.
 - **Virtualised lists only capture mounted rows.** Nothing is force-loaded, and lazy content can
@@ -508,7 +510,7 @@ Contributions are welcome — bug reports with a real page and viewport are espe
 ```bash
 npm ci
 npm run build      # extension and plugin
-npm test           # typecheck, documentation gate, build, 74 automated tests
+npm test           # typecheck, documentation gate, build, automated tests
 npm run package    # four archives plus SHA256SUMS.txt, verified
 ```
 
@@ -520,6 +522,7 @@ npm run package    # four archives plus SHA256SUMS.txt, verified
   Image Reference pipeline design and current status.
 - [docs/image-reference-audit.md](docs/image-reference-audit.md) — what the Image Reference tab does
   today and what remains.
+- [docs/REQUIREMENTS_MATRIX.md](docs/REQUIREMENTS_MATRIX.md) — master requirements traceability matrix.
 - [docs/progress.md](docs/progress.md) — recorded desktop evidence and engineering notes.
 - [CHANGELOG.md](CHANGELOG.md) — released changes.
 - [SECURITY.md](SECURITY.md) — reporting a vulnerability.

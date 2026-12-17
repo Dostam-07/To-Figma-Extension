@@ -85,7 +85,7 @@ test(
       await tab.waitForTimeout(100);
     }
     const copied = await host.copyExisting();
-    assert.match(copied.status, /Copied\./);
+    assert.match(copied.status, /Copied/);
     const raw = await paste();
     assert.ok(raw.startsWith("TO-FIGMA/1 "));
     const capture = JSON.parse(raw.slice(11));

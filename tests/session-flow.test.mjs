@@ -94,13 +94,14 @@ test("a retry keeps the viewports that already succeeded", async (t) => {
     // Fix the page, then retry only the failed viewport.
     app.reveal();
     await ui("clear-status");
+    await ui("open-responsive");
     const retryPoint = (await ui("panel")).retryPoint;
     assert.ok(retryPoint.x > 0, "The retry control must be visible");
     await page.mouse.click(retryPoint.x, retryPoint.y);
     let info = await ui("panel");
     for (let i = 0; i < 400; i++) {
       info = await ui("panel");
-      if (!/^Capturing/.test(info.copy) && /Copied\./.test(info.status)) break;
+      if (!/^Capturing|^Retrying/i.test(info.copy) && /Copied/.test(info.status)) break;
       await page.waitForTimeout(100);
     }
     assert.match(info.status, /Captured 2 viewports/, info.status);

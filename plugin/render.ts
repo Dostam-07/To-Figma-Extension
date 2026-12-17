@@ -9,6 +9,7 @@ import {
   ImportTransaction,
   visualSignatureWithPosition,
 } from "./design-system";
+import { semanticLayerName } from "../shared/naming";
 
 const rgb = ({ r, g, b }: Color) => ({ r, g, b });
 const paint = (c: Color): SolidPaint[] =>
@@ -166,6 +167,8 @@ export type RenderOptions = {
   cancel?: () => boolean;
   selectedViewportIndices?: number[];
   designSystemOnly?: boolean; // import tokens/styles/components without layout frames
+  fallbackFont?: string;
+  fontSubstitutions?: Record<string, string>;
 };
 
 export type JobState =
@@ -258,21 +261,25 @@ export async function render(
   async function font(t: CapturedTextStyle & { line?: number }) {
     if (options.cancel?.()) throw Error("Import cancelled.");
     const weight = style(t.weight);
-    const family = /^(ui-sans-serif|system-ui|-apple-system)$/i.test(t.family)
+    const overridden = options.fontSubstitutions?.[t.family]?.trim();
+    const mapped = overridden || t.family;
+    const family = /^(ui-sans-serif|system-ui|-apple-system)$/i.test(mapped)
       ? "Segoe UI"
-      : t.family;
+      : mapped;
     const face = t.italic
       ? weight === "Regular"
         ? "Italic"
         : weight + " Italic"
       : weight;
     const requested = t.family + " " + face;
-    const key = JSON.stringify([requested, t.localFonts]);
+    const userFallback = options.fallbackFont?.trim() || "Inter";
+    const key = JSON.stringify([requested, t.localFonts, overridden, userFallback]);
     if (!fonts.has(key)) {
       for (const candidate of [
         { family, style: face },
         ...(face === "Semi Bold" ? [{ family, style: "Semibold" }] : []),
         ...(t.localFonts ?? []).filter(name => name !== family).map(name => ({ family: name, style: face })),
+        ...(userFallback !== "Inter" ? [{ family: userFallback, style: face }, { family: userFallback, style: "Regular" }] : []),
         { family: "Inter", style: face },
         { family: "Inter", style: "Regular" },
       ]) {
@@ -352,7 +359,7 @@ export async function render(
         if (options.cancel?.()) throw Error("Import cancelled.");
       }
       n.opacity = d.opacity;
-      n.name = d.name;
+      n.name = semanticLayerName(d);
       n.resize(
         clampDim(d.box.w, (m) => warnings.add(m)),
         clampDim(d.box.h, (m) => warnings.add(m)),
@@ -459,7 +466,7 @@ export async function render(
       }
     }
 
-    n.name = d.name;
+    n.name = semanticLayerName(d);
     n.resize(
       clampDim(d.box.w, (m) => warnings.add(d.name + " · " + m)),
       clampDim(d.box.h, (m) => warnings.add(d.name + " · " + m)),
@@ -709,7 +716,8 @@ export async function render(
           pending.push(...layer.children);
         }
         const builtRoot = await build(source);
-        builtRoot.name = entry.name;
+        builtRoot.name =
+          entry.name === entry.layer.name ? semanticLayerName(entry.layer) : entry.name;
         measureTypography(activeMappings, source, smart);
         if (smart) {
           constructLayouts(activeMappings, warnings);
@@ -977,6 +985,60 @@ export async function render(
 
     const liveNodes = [...new Set([...survivingMade, ...[...survivingMappings.values()].map(m => m.node)])].filter(n => !n.removed);
     const liveTexts = liveNodes.filter((n) => n.type === "TEXT").length;
+
+    // Non-destructive re-import sync check against prior frames on the current page
+    const sourceUrl = data.meta?.sourceUrl;
+    if (sourceUrl && liveRoots.length > 0 && typeof page.children !== "undefined") {
+      const firstRoot = liveRoots[0];
+      const priorMatch = (Array.isArray(page.children) ? page.children : []).find((node) => {
+        if (liveRoots.includes(node as Output) || typeof node.getPluginData !== "function") return false;
+        try {
+          const syncRaw = node.getPluginData("to-figma:sourceSync");
+          if (!syncRaw) return false;
+          const sync = JSON.parse(syncRaw) as { sourceUrl?: string; width?: number };
+          return sync.sourceUrl === sourceUrl && Math.abs((sync.width ?? 0) - firstRoot.width) < 4;
+        } catch {
+          return false;
+        }
+      });
+      if (priorMatch) {
+        try {
+          const prev = JSON.parse(priorMatch.getPluginData("to-figma:sourceSync")) as {
+            layers?: number;
+            texts?: number;
+          };
+          const dLayers = liveNodes.length - (prev.layers ?? 0);
+          const dTexts = liveTexts - (prev.texts ?? 0);
+          const fmtDelta = (n: number, unit: string) =>
+            n === 0 ? `0 ${unit}` : `${n > 0 ? "+" : ""}${n} ${unit}`;
+          warnings.add(
+            `Re-import sync · Found previous frame "${priorMatch.name}" (${fmtDelta(dLayers, "layers")}, ${fmtDelta(dTexts, "texts")}). Imported alongside to protect manual edits.`,
+          );
+        } catch {
+          // Skip invalid metadata cleanly
+        }
+      }
+      for (const r of liveRoots) {
+        if (typeof r.setPluginData === "function") {
+          try {
+            r.setPluginData(
+              "to-figma:sourceSync",
+              JSON.stringify({
+                v: 1,
+                sourceUrl,
+                width: Math.round(r.width),
+                height: Math.round(r.height),
+                layers: liveNodes.length,
+                texts: liveTexts,
+                importedAt: Date.now(),
+              }),
+            );
+          } catch {
+            // Optional metadata
+          }
+        }
+      }
+    }
     const frames = [...survivingMappings.values()].filter(({ source, node }) =>
       !node.removed && node.type === "FRAME" && !source.scroll && source.children.some(child => !child.floating));
     const layouts = frames.filter(({ node }) => node.type === "FRAME" && node.layoutMode !== "NONE").length;

@@ -1,4 +1,18 @@
 import { transferRoute, payloadHeader } from "../shared/transfer";
+import { copyDirectFigmaPaste, type DirectPasteOptions, type DirectPasteOutcome } from "./figma-clipboard";
+import type { Capture } from "../shared/schema";
+
+export async function copyQuickToFigma(
+  capture: Capture,
+  signal: AbortSignal,
+  report: (s: string) => void,
+  options?: DirectPasteOptions,
+): Promise<DirectPasteOutcome> {
+  const outcome = await copyDirectFigmaPaste(capture, signal, options);
+  report(outcome.message);
+  return outcome;
+}
+
 export async function copyCapture(
   payload: string,
   signal: AbortSignal,

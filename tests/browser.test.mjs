@@ -61,12 +61,13 @@ test("component handoff and conversion", async (t) => {
               const root = chrome.dom.openOrClosedShadowRoot(
                 document.querySelector("[data-to-figma-overlay]"),
               );
-              const b = root.querySelector("#copy"),
+              const b = root.querySelector("#copy-primary"),
                 r = b.getBoundingClientRect();
+              const toastMsg = root.querySelector("#toast-msg");
               return {
-                label: root.querySelector("b").textContent,
+                label: root.querySelector("#sel-name").textContent,
                 disabled: b.disabled,
-                status: root.querySelector("small").textContent,
+                status: toastMsg?.title || toastMsg?.textContent || "",
                 x: r.x + 25,
                 y: r.y + 15,
               };
@@ -75,7 +76,7 @@ test("component handoff and conversion", async (t) => {
           return out.result;
         }, url);
       let state = await button();
-      assert.match(state.label, /article/);
+      assert.match(state.label, /Evening tide print/);
       assert.equal(state.disabled, false, state.status);
       await page.screenshot({ path: "artifacts/selection.png" });
       await page.mouse.click(state.x, state.y);

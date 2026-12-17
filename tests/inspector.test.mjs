@@ -155,19 +155,21 @@ body{font:14px/20px Arial,sans-serif;padding:24px;background:#f4f5f9}
           const root = chrome.dom.openOrClosedShadowRoot(
             document.querySelector("[data-to-figma-overlay]"),
           );
+          const toastMsg = root.querySelector("#toast-msg");
           return {
-            title: root.querySelector("b").textContent,
-            status: root.querySelector("small").textContent,
+            title: root.querySelector("#sel-name").textContent,
+            multiBadge: root.querySelector("#sel-multi-count")?.textContent || "",
+            status: toastMsg?.title || toastMsg?.textContent || "",
             crumbs: Array.from(
               root.querySelectorAll("#crumbs button"),
               (b) => b.textContent,
             ),
-            metrics: root.querySelector("#metrics").textContent,
+            metrics: root.querySelector("#insp-sec-spacing").textContent,
             bp: root.querySelector("#bp-info").textContent,
             multiCount: root.querySelectorAll(".multi-box").length,
             hud: root.querySelector("#hud").textContent,
-            detailsOpen: root.querySelector("#details").classList.contains("open"),
-            copyReady: !root.querySelector("#copy").disabled,
+            detailsOpen: root.querySelector("#panel-inspector").classList.contains("open"),
+            copyReady: !root.querySelector("#copy-primary").disabled,
           };
         },
       });
@@ -183,7 +185,7 @@ body{font:14px/20px Arial,sans-serif;padding:24px;background:#f4f5f9}
   await page.mouse.click(c1Box.x + 10, c1Box.y + 10);
   await page.waitForTimeout(150);
   state = await readOverlay();
-  assert.match(state.title, /^section/);
+  assert.match(state.title, /^Vector card/);
   assert.ok(state.crumbs.includes("Vector card"));
   assert.match(state.bp, /768px, 1280px/);
   assert.ok(state.copyReady);
@@ -194,7 +196,7 @@ body{font:14px/20px Arial,sans-serif;padding:24px;background:#f4f5f9}
   await page.keyboard.up("Shift");
   await page.waitForTimeout(150);
   state = await readOverlay();
-  assert.match(state.title, /^section \+1/);
+  assert.equal(state.multiBadge, "+1");
   assert.equal(state.multiCount, 1);
 
   // Toggle Inspector panel and click Full page button via shadow DOM click.
@@ -206,15 +208,15 @@ body{font:14px/20px Arial,sans-serif;padding:24px;background:#f4f5f9}
           document.querySelector("[data-to-figma-overlay]"),
         );
         root.querySelector("#inspect").click();
-        root.querySelector("#full").click();
+        root.querySelector("#sel-full").click();
       },
     });
   }, tabId);
   await page.waitForTimeout(150);
   state = await readOverlay();
   assert.equal(state.detailsOpen, true);
-  assert.match(state.metrics, /Padding:/);
-  assert.match(state.title, /^body/);
+  assert.match(state.metrics, /Padding/);
+  assert.match(state.title, /^Container/);
 
   await page.keyboard.press("Escape");
   assert.equal(await page.locator("[data-to-figma-overlay]").count(), 0);

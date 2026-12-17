@@ -17,6 +17,15 @@
     }
   },
   
-"permissions": ["activeTab", "scripting","storage","alarms"],
+  "permissions": ["activeTab", "scripting","storage","alarms"],
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+F",
+        "mac": "Alt+Shift+F"
+      },
+      "description": "Open or close To Figma design dock"
+    }
+  },
   "background": { "service_worker": "worker.js" }
 }

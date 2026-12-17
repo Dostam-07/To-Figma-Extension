@@ -59,6 +59,13 @@ export function plugin({ rejectFonts = false, drift = false, availableFonts = ["
       setRangeFills() {},
       setRangeTextDecoration() {},
       removed: false,
+      _pluginData: {},
+      setPluginData(k, v) {
+        this._pluginData[k] = String(v);
+      },
+      getPluginData(k) {
+        return this._pluginData[k] ?? "";
+      },
       resize(w, h) {
         this.width = w;
         this.height = h;
@@ -70,6 +77,10 @@ export function plugin({ rejectFonts = false, drift = false, availableFonts = ["
         if (child.removed) throw Error("Cannot reparent removed node");
         const old = child.parent?.children;
         if (old?.includes(child)) old.splice(old.indexOf(child), 1);
+        else {
+          const pi = figma.currentPage.children.indexOf(child);
+          if (pi >= 0) figma.currentPage.children.splice(pi, 1);
+        }
         child.parent = this;
         this.children.splice(idx, 0, child);
       },
@@ -78,6 +89,9 @@ export function plugin({ rejectFonts = false, drift = false, availableFonts = ["
         if (this.parent) {
           const i = this.parent.children.indexOf(this);
           if (i >= 0) this.parent.children.splice(i, 1);
+        } else {
+          const pi = figma.currentPage.children.indexOf(this);
+          if (pi >= 0) figma.currentPage.children.splice(pi, 1);
         }
         [...this.children].forEach((child) => child.remove());
       },
@@ -118,9 +132,13 @@ export function plugin({ rejectFonts = false, drift = false, availableFonts = ["
   }
   const figma = {
     mixed: Symbol("mixed"),
-    currentPage: { id: "page", selection: [] },
+    currentPage: { id: "page", selection: [], children: [] },
     viewport: { center: { x: 400, y: 400 }, scrollAndZoomIntoView() {} },
-    createFrame: () => make("FRAME"),
+    createFrame: () => {
+      const n = make("FRAME");
+      figma.currentPage.children.push(n);
+      return n;
+    },
     createNodeFromSvg: (svg) => {
       if (!svg.includes("<svg")) throw Error("Invalid SVG");
       const n = make("FRAME");

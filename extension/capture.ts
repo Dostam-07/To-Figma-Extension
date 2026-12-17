@@ -14,6 +14,7 @@ import { mapInfoOf, type MapInfo } from "./map-model";
 import { discoverHoverStates } from "./map-states";
 import { combineCaptureVariants } from "../shared/bundle";
 import { alignment as textAlignment, inlineText, localFontHints, measuredLine, textStyle } from "./inline-text";
+import { applyPrivacyRedaction, type PrivacyFilterOptions } from "./toolkit/privacy";
 
 export function discoverBreakpoints(doc: Document = document): number[] {
   const conditions: string[] = [];
@@ -591,7 +592,33 @@ export type CaptureOptions = {
   surfaceNeedsCapture?: () => void;
   captureMapStates?: boolean;
   maxMapStates?: number;
+  privacy?: Partial<PrivacyFilterOptions>;
 };
+
+function applyPrivacyFilter(cap: Capture, privacy?: Partial<PrivacyFilterOptions>): Capture {
+  if (!privacy?.redactEmails && !privacy?.redactTokens) return cap;
+  let totalRedacted = 0;
+  const redactNode = (node: Layer) => {
+    if (node.kind === "text") {
+      const res = applyPrivacyRedaction(node.text.value, privacy);
+      if (res.redactedCount > 0) {
+        totalRedacted += res.redactedCount;
+        node.text.value = res.text;
+        node.name = res.text.slice(0, 50);
+      }
+    }
+    for (const child of node.children) redactNode(child);
+  };
+  redactNode(cap.root);
+  for (const v of cap.variants ?? []) redactNode(v.root);
+  if (totalRedacted > 0) {
+    cap.warnings = [
+      ...cap.warnings,
+      `Privacy filter redacted ${totalRedacted} sensitive text pattern(s).`,
+    ];
+  }
+  return cap;
+}
 
 export async function capture(
   root: Element,
@@ -1836,15 +1863,15 @@ export async function captureSelection(
         clip: true,
         children: [content],
       };
-      return {
+      return applyPrivacyFilter({
         version: 1,
         root: visibleRoot,
         assets,
         warnings: [...warnings, "Visible viewport only"],
         meta: buildMeta("visible", "full", 1),
-      };
+      }, options.privacy);
     }
-    const baseCapture: Capture = {
+    const baseCapture: Capture = applyPrivacyFilter({
       version: 1,
       root: layer,
       assets,
@@ -1854,7 +1881,7 @@ export async function captureSelection(
         isFull ? "full" : "quick",
         1,
       ),
-    };
+    }, options.privacy);
     if (!options.captureMapStates) return baseCapture;
     const states = await discoverHoverStates(
       ownerDoc,
@@ -1969,7 +1996,7 @@ export async function captureSelection(
       "Visible viewport only. Content outside the current viewport is clipped",
     );
   }
-  return {
+  return applyPrivacyFilter({
     version: 1,
     root: {
       ...blank(),
@@ -1987,5 +2014,5 @@ export async function captureSelection(
     assets,
     warnings: [...warnings],
     meta: buildMeta("multi", "multi", targets.length),
-  };
+  }, options.privacy);
 }

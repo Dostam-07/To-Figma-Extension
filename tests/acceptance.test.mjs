@@ -45,7 +45,7 @@ test("localhost acceptance app: desktop, tablet, mobile, dark theme, scrollables
           const root = chrome.dom.openOrClosedShadowRoot(
             document.querySelector("[data-to-figma-overlay]"),
           );
-          root.querySelector("#full").click();
+          root.querySelector("#sel-full").click();
         },
       });
     }, tabId);
@@ -57,11 +57,12 @@ test("localhost acceptance app: desktop, tablet, mobile, dark theme, scrollables
             const root = chrome.dom.openOrClosedShadowRoot(
               document.querySelector("[data-to-figma-overlay]"),
             );
-            const copy = root.querySelector("#copy");
+            const copy = root.querySelector("#copy-primary");
             const r = copy.getBoundingClientRect();
+            const toastMsg = root.querySelector("#toast-msg");
             return {
               ready: !copy.disabled,
-              status: root.querySelector("small").textContent,
+              status: toastMsg?.title || toastMsg?.textContent || "",
               x: r.left + r.width / 2,
               y: r.top + r.height / 2,
             };

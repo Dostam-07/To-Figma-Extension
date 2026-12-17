@@ -77,9 +77,13 @@ test("the extension captures desktop, tablet and mobile in one job", async (t) =
     t,
     "chromium",
     async ({ ui, paste, captureViaUi, copyExisting, page, ctx, worker }) => {
-      // 1. The viewport controls are visible without opening anything.
+      // 1. The default dock is a compact single row; viewport controls stay inside the Responsive popover.
+      const closedPanel = await ui("panel");
+      assert.equal(closedPanel.visible, false, "Responsive popover must start closed to keep dock single-row");
+      assert.ok(closedPanel.dockHeight >= 48 && closedPanel.dockHeight <= 56, `Dock height must be 48-56px, got ${closedPanel.dockHeight}`);
+      await ui("open-responsive");
       const panel = await ui("panel");
-      assert.equal(panel.visible, true, "The viewport panel must be visible");
+      assert.equal(panel.visible, true, "The responsive popover must open on click");
       for (const label of ["Desktop / Web", "Tablet portrait", "Mobile"])
         assert.ok(
           panel.labels.includes(label),
@@ -314,7 +318,7 @@ test("the extension captures desktop, tablet and mobile in one job", async (t) =
         cancelled = await ui("panel");
         if (
           cancelled.copy !== "Capturing…" &&
-          /Copied\.|Nothing was captured|cancelled/i.test(cancelled.status)
+          /Copied|Nothing was captured|cancelled/i.test(cancelled.status)
         )
           break;
         await page.waitForTimeout(100);
