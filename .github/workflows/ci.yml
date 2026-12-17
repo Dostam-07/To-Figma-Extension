@@ -114,6 +114,9 @@ jobs:
       - name: Verify Figma plugin compatibility
         run: npm run verify:plugin
 
+      - name: Verify version consistency
+        run: npm run verify:version
+
       - name: Verify manifests
         run: |
           test -f dist/extension/manifest.json
@@ -154,6 +157,9 @@ jobs:
         with:
           name: dist-packages
           path: dist/
+
+      - name: Verify version consistency
+        run: npm run verify:version
 
       - name: Create Release
         uses: softprops/action-gh-release@v3
