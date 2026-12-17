@@ -598,9 +598,28 @@ export async function render(
         progress("Extracting reusable components…");
         const frameRoots = survivingMade.filter((n): n is FrameNode => !n.removed && n.type === "FRAME");
         if (frameRoots.length > 0) {
+          const byNode = new Map<SceneNode, Mapping>([...survivingMappings.values()].map(mapping => [mapping.node, mapping]));
+          function replaceMapping(before: SceneNode, after: SceneNode) {
+            if (before.type !== after.type && !(before.type === "FRAME" &&
+                (after.type === "COMPONENT" || after.type === "INSTANCE"))) return;
+            if (after.type === "FRAME" || after.type === "RECTANGLE" || after.type === "TEXT" ||
+                after.type === "COMPONENT" || after.type === "INSTANCE") {
+              const mapping = byNode.get(before);
+              if (mapping) {
+                mapping.node = after;
+                byNode.set(after, mapping);
+                survivingMappings.set(mapping.source, mapping);
+              }
+            }
+            if ("children" in before && "children" in after)
+              before.children.forEach((child, index) => {
+                if (after.children[index]) replaceMapping(child, after.children[index]);
+              });
+          }
           const comp = await extractComponentsAcrossRoots(frameRoots, warnings, {
             tx,
             cancel: options.cancel,
+            onReplace: replaceMapping,
           });
           componentsCreated += comp.componentsCreated;
           instancesCreated += comp.instancesCreated;
@@ -790,6 +809,7 @@ export async function render(
       progress("Extracting reusable components…");
       const frameRoots = roots.filter((r): r is FrameNode => !r.removed && r.type === "FRAME");
       if (frameRoots.length > 0) {
+        // Build byNode from survivingMappings and keep it in sync with onReplace
         const byNode = new Map<SceneNode, Mapping>([...survivingMappings.values()].map(mapping => [mapping.node, mapping]));
         function replaceMapping(before: SceneNode, after: SceneNode) {
           if (before.type !== after.type && !(before.type === "FRAME" &&
@@ -800,6 +820,8 @@ export async function render(
             if (mapping) {
               mapping.node = after;
               byNode.set(after, mapping);
+              // Also update survivingMappings to keep it in sync for subsequent uses
+              survivingMappings.set(mapping.source, mapping);
             }
           }
           if ("children" in before && "children" in after)
@@ -819,8 +841,8 @@ export async function render(
     }
 
     if (smart && (options.designSystem || options.components)) {
-      for (const mappings of viewportMappings)
-        for (const repaired of repairReflow(mappings)) repairedLayouts.add(repaired);
+      // Use survivingMappings (updated by onReplace) instead of stale viewportMappings
+      for (const repaired of repairReflow(survivingMappings)) repairedLayouts.add(repaired);
     }
     const maps = entries.flatMap((entry) => collectMaps(entry.layer));
     for (const { node, source } of survivingMappings.values()) {

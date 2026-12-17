@@ -87,12 +87,12 @@ and [the capability matrix](KNOWN_LIMITATIONS.md).
 | Design System Only mode | Implemented, verification pending | Tokens import with zero page layers |
 | Semantic token provenance | In progress | Every token carries its CSS origin or is marked inferred |
 | Variable aliases and existing style reuse | Planned | Re-import maps to existing styles instead of duplicating |
-| Component extraction and variants | In progress | Repeated structures import as editable components/instances; currently a 0.3.14 multi-viewport Shikshagraha bundle with Extract components on failed twice with `in get_y: node id "15:2642" does not exist`; fix and desktop trial required |
+| Component extraction and variants | Implemented, verification pending | Fixed 0.3.15 `in get_y: node id "15:2642"` crash by updating `survivingMappings` in `onReplace` callback during `extractComponentsAcrossRoots`; regression test in `tests/safety.test.mjs` verifies component equivalence; desktop trial with multi-viewport Shikshagraha bundle pending |
 | Shared foundations across pages | Planned | Two pages of one product reuse one token set |
 | [x] Image Reference raster import | Implemented and verified | PNG, JPEG and GIF uploads import as one native frame with an image fill; files over 4096 px are resampled and report a raster-only warning. Covered by the plugin image-tab browser test |
 | Map import-mode selector and live map preview | Planned | User can choose Editable / Interactive / Visual mode for map surfaces and preview the chosen mode before import; current build imports maps by automatic provider rules |
 | Pseudo-elements and generated content | Planned | `::before` and `::after` with real generated content reconstruct as native nodes instead of being omitted with a warning |
-| [x] Image Reference reconstruction pipeline | Implemented and verified | 0.3.14 Figma Desktop trial on a 1440 × 1088 Shikshagraha section reconstructed 71 layers, 40 text, 2 Auto Layout, 9/9 assets, 288 px max local box error, 26 overlaps / 21 overflow. Offline geometric text blocks only (OCR reserved); full-viewport screenshot produced 0 regions. Variables fell back to Styles under the plan limit |
+| Image Reference reconstruction pipeline | Implemented, quality issues documented | 0.3.14 Figma Desktop trial on a 1440 × 1088 Shikshagraha section reconstructed 71 layers, 40 text, 2 Auto Layout, 9/9 assets, 288 px max local box error, 26 overlaps / 21 overflow. Offline geometric text blocks only (OCR reserved); full-viewport screenshot produced 0 regions. Variables fell back to Styles under the plan limit. Quality below production threshold: overlaps, overflow, and lack of true text recognition require improvement. |
 
 ## Advanced workflows
 
