@@ -62,7 +62,9 @@ try {
   await cp("extension/icons", `${stageExt}/icons`, { recursive: true });
   await copyFile("extension/copy.html", `${stageExt}/copy.html`);
 
-  await copyFile("plugin/manifest.json", `${stagePlugin}/manifest.json`);
+  const pluginManifest = await readUtf8Json("plugin/manifest.json");
+  pluginManifest.version = pkg.version;
+  await writeFile(`${stagePlugin}/manifest.json`, JSON.stringify(pluginManifest, null, 2) + "\n");
 const ids=await build({entryPoints:["shared/identity.ts"],write:false,bundle:true,format:"iife",globalName:"Identity"})
 const imgAna=await build({entryPoints:["shared/image-analysis.ts"],write:false,bundle:true,format:"iife",globalName:"ImageAnalysis"})
   const pluginUi = (await readFile("plugin/ui.html", "utf8"))
@@ -170,7 +172,6 @@ const imgAna=await build({entryPoints:["shared/image-analysis.ts"],write:false,b
   }
 
   // Validate plugin manifest and all referenced files.
-  const pluginManifest = await readUtf8Json(`${stagePlugin}/manifest.json`);
   for(const domain of pluginManifest.networkAccess.devAllowedDomains){
     const address=new URL(domain)
     if(address.hostname!=="localhost"||address.protocol!=="http:"||!["4179","4180"].includes(address.port))throw Error("Unexpected development bridge address")

@@ -30,12 +30,12 @@
   <a href="#compatibility-and-known-limitations">Limitations</a>
 </p>
 
-**Current version: 0.3.15** — extension and plugin are versioned together. This repository contains
-the 0.3.15 source build; package it with `npm run package` or use the assets on the
-[releases page](https://github.com/Dostam-07/To-Figma-Extension/releases/latest).
+**Development version: 0.3.15** — extension and plugin are versioned together. This repository contains
+the 0.3.15 source build; package it with `npm run package`.
 
-**Get it:** [download a release](https://github.com/Dostam-07/To-Figma-Extension/releases/latest) ·
-[installation guide](INSTALL.md) · [build from source](#installation)
+**Latest stable release: [v0.3.14](https://github.com/Dostam-07/To-Figma-Extension/releases/tag/v0.3.14)** — download from the
+[releases page](https://github.com/Dostam-07/To-Figma-Extension/releases/latest).
+[Installation guide](INSTALL.md) · [Build from source](#installation)
 
 No To Figma account, subscription, import credit or cloud conversion service is involved. The
 extension reads the tab you point it at, the plugin builds nodes locally, and the capture travels

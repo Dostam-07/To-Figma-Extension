@@ -98,17 +98,29 @@ for (const file of files) {
 // in prose, so only the two user-facing documents are held to the current
 // version everywhere in the text. The "Current version" rule above still covers
 // the rest of the docs.
+// README.md may mention both the development version and the latest stable release.
+// INSTALL.md must only reference the current version.
 for (const file of ["README.md", "INSTALL.md"]) {
   const text = await readFile(resolve(ROOT, file), "utf8");
   // Lookarounds, not \b: "127.0.0.1" in prose must not read as a release.
   const mentioned = [
     ...text.matchAll(/(?<![\d.])0\.\d+\.\d+(?![\d.])/g),
   ].map((m) => m[0]);
-  for (const version of new Set(mentioned))
-    if (version !== pkg.version)
-      errors.push(`${file}: mentions version ${version}, package is ${pkg.version}`);
-  if (file === "README.md" && !mentioned.includes(pkg.version))
-    errors.push(`README.md does not state the current version ${pkg.version}`);
+  if (file === "README.md") {
+    // README may mention both development version and latest release
+    if (!mentioned.includes(pkg.version))
+      errors.push(`README.md does not state the development version ${pkg.version}`);
+    // Allow one older version to be mentioned as "latest release" (v0.3.14)
+    const otherVersions = new Set(mentioned).difference(new Set([pkg.version]));
+    if (otherVersions.size > 1) {
+      errors.push(`README.md mentions multiple non-development versions: ${[...otherVersions].join(", ")}`);
+    }
+  } else {
+    // INSTALL.md must only reference the current version
+    for (const version of new Set(mentioned))
+      if (version !== pkg.version)
+        errors.push(`${file}: mentions version ${version}, package is ${pkg.version}`);
+  }
 }
 
 for (const warning of warnings) console.warn("warn:", warning);
