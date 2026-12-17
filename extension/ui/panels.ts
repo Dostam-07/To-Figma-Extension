@@ -91,6 +91,7 @@ function makeKvRow(label: string, value: string, onCopy: (val: string, label: st
   const code = document.createElement("code");
   code.title = value;
   code.textContent = value;
+  code.style.cssText = "font-family:var(--ui-mono);font-variant-numeric:tabular-nums";
   const cp = document.createElement("button");
   cp.className = "copy-mini";
   cp.textContent = "Copy";
@@ -324,7 +325,7 @@ export function renderAssetsPanel(
       foot.style.justifyContent = "space-between";
       const dims = document.createElement("span");
       dims.className = "pop-sub";
-      dims.style.fontSize = "11px";
+      dims.style.cssText = "font-size:11px;font-family:var(--ui-mono);font-variant-numeric:tabular-nums";
       dims.textContent = `${asset.format} · ${asset.width}×${asset.height}`;
       const actions = document.createElement("div");
       actions.className = "row-wrap";

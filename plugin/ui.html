@@ -11,6 +11,7 @@
     --border-strong: #d4d4d4;
     --accent: #ed795f;
     --accent-hover: #d8654b;
+    --accent-text: #b8442a;
     --accent-soft: rgba(237, 121, 95, 0.12);
     --accent-ink: #b8442a;
     --ok: #166534;
@@ -39,6 +40,7 @@
       --border-strong: #3f3f46;
       --accent: #ed795f;
       --accent-hover: #f18a73;
+      --accent-text: #ed795f;
       --accent-soft: rgba(237, 121, 95, 0.16);
       --accent-ink: #fafafa;
       --ok: #86efac;
@@ -85,7 +87,7 @@
   .brand {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
+    gap: 8px;
   }
   .brand svg {
     color: var(--accent);
@@ -126,7 +128,7 @@
     font-size: 11px;
     font-weight: 500;
     padding: 4px 8px;
-    border-radius: 999px;
+    border-radius: 6px;
     background: var(--surface);
     color: var(--ink-muted);
     border: 1px solid var(--border);
@@ -186,7 +188,7 @@
   .panel {
     display: none;
     flex-direction: column;
-    gap: 9px;
+    gap: 8px;
   }
   .panel.active {
     display: flex;
@@ -312,7 +314,7 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
     padding: 8px 10px;
-    font-size: 11.5px;
+    font-size: 11px;
     color: var(--ink);
   }
   .guide.warn {
@@ -369,7 +371,7 @@
     margin-top: 8px;
     border-top: 1px solid var(--border);
     padding-top: 8px;
-    font-size: 11.5px;
+    font-size: 11px;
     color: var(--ink-muted);
   }
   summary {
@@ -417,7 +419,7 @@
 
 <div id="setup-box" class="guide" hidden style="margin-bottom: 10px">
   <strong>To Figma __VERSION__ · Local bridge</strong>
-  <div style="font-size: 11.5px; margin-bottom: 6px;">
+  <div style="font-size: 11px; margin-bottom: 6px;">
     The local bridge is only required for <strong>localhost/loopback URLs</strong> (e.g., http://localhost:3000).
     For published websites (https://example.com), use <strong>Guided Browser Capture</strong> via clipboard — no bridge needed.
     <ol style="margin: 6px 0 0 18px; padding: 0;">
@@ -438,19 +440,19 @@
 
 <div class="tabs" role="tablist">
   <button id="tab-url" role="tab" aria-selected="true">
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
     URL to Figma
   </button>
   <button id="tab-clip" role="tab" aria-selected="false">
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
     Clipboard
   </button>
   <button id="tab-img" role="tab" aria-selected="false" title="Pipeline B: raster image reference">
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
     Image Reference
   </button>
   <button id="tab-ds" role="tab" aria-selected="false" title="Design System Only — import tokens, styles & components without layout">
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="2"/></svg>
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="2"/></svg>
     Design System
   </button>
 </div>
@@ -488,9 +490,9 @@
     <label for="opt-fallback-font" class="group-label" style="margin:0">Missing font fallback</label>
     <input id="opt-fallback-font" type="text" value="Inter" placeholder="Inter" style="width:110px" />
     <span class="seg" role="group" aria-label="Fallback presets">
-      <button type="button" onclick="document.querySelector('#opt-fallback-font').value='Inter'" style="padding:3px 7px;font-size:10.5px">Inter</button>
-      <button type="button" onclick="document.querySelector('#opt-fallback-font').value='Roboto'" style="padding:3px 7px;font-size:10.5px">Roboto</button>
-      <button type="button" onclick="document.querySelector('#opt-fallback-font').value='Segoe UI'" style="padding:3px 7px;font-size:10.5px">Segoe UI</button>
+      <button type="button" onclick="document.querySelector('#opt-fallback-font').value='Inter'" style="padding:3px 7px;font-size:11px">Inter</button>
+      <button type="button" onclick="document.querySelector('#opt-fallback-font').value='Roboto'" style="padding:3px 7px;font-size:11px">Roboto</button>
+      <button type="button" onclick="document.querySelector('#opt-fallback-font').value='Segoe UI'" style="padding:3px 7px;font-size:11px">Segoe UI</button>
     </span>
   </div>
   <div class="actions">
