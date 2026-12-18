@@ -11,62 +11,14 @@ export function renderDockTemplate(): string {
 <div id="hud"></div>
 <div id="dock-tooltip" role="tooltip"></div>
 
-<!-- Contextual capture bar - appears above main dock when Figma icon is clicked -->
-<div id="capture-bar" class="capture-bar" hidden aria-label="Figma capture options">
-  <div class="capture-bar-content">
-    <span class="capture-bar-title">Capture to Figma</span>
-    <div class="capture-bar-groups">
-      <div class="capture-group">
-        <span class="capture-group-label">Viewport</span>
-        <button id="capture-device" class="capture-btn" aria-haspopup="listbox" aria-expanded="false">
-          <span id="capture-device-label">Current</span>
-          ${icon20("chevronDown", 12)}
-        </button>
-      </div>
-      <div class="capture-group">
-        <button id="capture-fullpage" class="capture-btn primary" title="Capture entire page (full scroll)">
-          ${icon20("full", 16)}<span>Entire Page</span>
-        </button>
-      </div>
-      <div class="capture-group">
-        <button id="capture-select" class="capture-btn primary" title="Select specific element">
-          ${icon20("cursor", 16)}<span>Select Element</span>
-        </button>
-      </div>
-      <button id="capture-close" class="capture-btn ghost" aria-label="Close capture options">${icon20("close", 14)}</button>
-    </div>
-  </div>
-  <!-- Device selector dropdown -->
-  <div id="capture-device-menu" class="capture-menu" role="listbox" hidden>
-    <button role="option" data-device="current">Current viewport</button>
-    <button role="option" data-device="desktop">Desktop (1440×900)</button>
-    <button role="option" data-device="tablet">Tablet (768×1024)</button>
-    <button role="option" data-device="mobile">Mobile (390×844)</button>
-    <button role="option" data-device="custom">Custom dimensions…</button>
-  </div>
-  <!-- Advanced capture settings popover -->
-  <div id="capture-settings-popover" class="popover" role="dialog" aria-label="Advanced capture settings" hidden>
-    <div class="pop-head">
-      <h3 class="pop-title">Capture Settings</h3>
-      <button id="capture-settings-close" class="dock-btn" style="width:28px;height:28px" aria-label="Close settings">${icon20("close", 16)}</button>
-    </div>
-    <div class="menu-list">
-      <label class="menu-item chk"><input type="checkbox" id="cap-opt-full" checked /> Full page</label>
-      <label class="menu-item chk"><input type="checkbox" id="cap-opt-scroll" checked /> Nested scrollables</label>
-      <label class="menu-item chk" title="Reload page in independent frame when window size cannot fit preset"><input type="checkbox" id="cap-opt-frame" /> Allow live frame reloads</label>
-      <label class="menu-item chk"><input type="checkbox" id="cap-opt-map" /> Map hover states</label>
-    </div>
-  </div>
-</div>
-
 <div id="sel-bar" aria-label="Selected element actions">
   <span class="sel-label" id="sel-name">Selection</span>
   <span class="sel-sep"></span>
   <button id="sel-up" disabled title="Select parent">${icon20("up", 15)}<span>Parent</span></button>
   <button id="sel-down" disabled title="Select child">${icon20("down", 15)}<span>Child</span></button>
   <button id="sel-multi" hidden title="Shift+Click to select multiple elements"><span id="sel-multi-count">+0</span></button>
-  <button id="sel-full" title="Select full page">${icon20("full", 15)}<span>Full</span></button>
-  <button id="sel-visible" title="Select visible viewport">${icon20("visible", 15)}<span>Visible</span></button>
+  <button id="sel-full" title="Copy entire page">${icon20("full", 15)}<span>Full</span></button>
+  <button id="sel-visible" title="Copy visible viewport">${icon20("visible", 15)}<span>Visible</span></button>
   <button id="sel-inspect" title="Open Inspector">${icon20("inspect", 15)}</button>
 </div>
 
@@ -77,35 +29,92 @@ export function renderDockTemplate(): string {
   <button id="toast-close" aria-label="Dismiss notification">${icon20("close", 15)}</button>
 </div>
 
-<div id="popover-copy" class="popover" role="menu" aria-label="Copy options">
+<div id="onboard-bar" role="region" aria-label="How To Figma works" hidden>
+  <div class="coach-steps">
+    <span class="coach-step"><span class="coach-num">1</span>Pick what to copy</span>
+    <span class="coach-step"><span class="coach-num">2</span>Choose Quick Copy or Advanced Copy</span>
+    <span class="coach-step"><span class="coach-num">3</span>Paste in Figma</span>
+  </div>
+  <button id="onboard-dismiss" class="pop-btn" style="height:28px;font-size:12px;flex:none">Got it</button>
+</div>
+
+<div id="popover-copy" class="popover" role="dialog" aria-label="Copy to Figma">
   <div class="pop-head">
     <h3 class="pop-title">Copy to Figma</h3>
-    <button id="copy-pop-close" class="dock-btn" style="width:28px;height:28px" aria-label="Close copy menu">${icon20("close", 16)}</button>
+    <button id="copy-pop-close" class="dock-btn icon-only" style="width:28px;height:28px" aria-label="Close copy panel">${icon20("close", 16)}</button>
   </div>
-  <div class="menu-list">
-    <button id="mode-plugin" class="menu-item" role="menuitemradio" aria-checked="true">
-      <span><span class="m-title">Advanced Figma Import</span><span class="m-desc">Structured bundle for To Figma plugin (Verified)</span></span>
-    </button>
-    <button id="mode-quick" class="menu-item" role="menuitemradio" aria-checked="false">
-      <span><span class="m-title">Quick Copy (Beta Canvas Paste)</span><span class="m-desc">Experimental native paste without plugin (Figma Desktop unverified)</span></span>
-    </button>
-    <div class="menu-divider"></div>
-    <button id="copy-opt-element" class="menu-item" role="menuitem"><span><span class="m-title">Copy selected element</span></span></button>
-    <button id="copy-opt-full" class="menu-item" role="menuitem"><span><span class="m-title">Copy full page</span></span></button>
-    <button id="copy-opt-visible" class="menu-item" role="menuitem"><span><span class="m-title">Copy visible viewport</span></span></button>
-    <button id="download" class="menu-item" role="menuitem"><span><span class="m-title">Save capture bundle</span><span class="m-desc">Export JSON file for offline import</span></span></button>
+
+  <div class="copy-step-label">1. What to copy</div>
+  <div class="scope-tabs" role="radiogroup" aria-label="What to copy">
+    <button id="scope-element" role="radio" aria-checked="true">Component</button>
+    <button id="scope-full" role="radio" aria-checked="false">Full page</button>
+    <button id="scope-visible" role="radio" aria-checked="false">Visible area</button>
+  </div>
+  <div id="copy-scope-hint" class="pop-sub" style="margin-top:4px;font-size:11.5px">Click an element on the page to enable Component copy.</div>
+
+  <div class="copy-step-label">2. How to copy</div>
+  <div class="route-stack" role="radiogroup" aria-label="Copy route">
+    <div id="route-card-quick" class="route-card" data-selected="true" data-disabled="false">
+      <button id="mode-quick" class="route-trigger" role="radio" aria-checked="true">
+        <span>
+          <span class="route-head">Quick Copy <span class="badge-beta">Beta</span></span>
+          <span class="route-desc">Paste straight into Figma with Ctrl/Cmd+V. No plugin needed. One screen size.</span>
+        </span>
+      </button>
+      <div id="quick-disabled-reason" class="pop-sub" hidden style="color:var(--ui-warn);font-size:11.5px"></div>
+      <div id="quick-sub" class="route-sub">
+        <div class="row-wrap" style="justify-content:space-between">
+          <span class="pop-sub" style="font-size:12px">Fonts</span>
+          <div class="seg-tabs" role="group" aria-label="Quick Copy font mode">
+            <button id="quick-font-orig" aria-pressed="true" style="padding:3px 8px;font-size:11.5px">Keep original</button>
+            <button id="quick-font-inter" aria-pressed="false" style="padding:3px 8px;font-size:11.5px">Use Inter</button>
+          </div>
+        </div>
+        <div id="quick-budget-note" class="budget-banner" hidden>
+          <span id="quick-budget-text"></span>
+          <div><button id="quick-switch-adv" class="pop-btn" style="height:26px;font-size:11.5px" hidden>Switch to Advanced Copy</button></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="route-card-plugin" class="route-card" data-selected="false">
+      <button id="mode-plugin" class="route-trigger" role="radio" aria-checked="false">
+        <span>
+          <span class="route-head">Advanced Copy</span>
+          <span class="route-desc">Several screen sizes, vectors, design tokens. Needs the To Figma plugin.</span>
+        </span>
+      </button>
+      <div id="adv-sub" class="route-sub" hidden>
+        <div id="copy-adv-chips" class="size-chips" role="group" aria-label="Screen sizes"></div>
+        <div class="row-wrap" style="justify-content:space-between">
+          <button id="copy-edit-sizes" class="pop-btn" style="height:28px;font-size:12px">Edit sizes…</button>
+          <button id="download" class="pop-btn" style="height:28px;font-size:12px">${icon20("download", 14)} Save as file</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="copy-panel-foot">
+    <div id="copy-panel-status" class="pop-sub" aria-live="polite"></div>
+    <ul id="vp-states" role="list" aria-label="Screen size capture states"></ul>
+    <div class="row-wrap">
+      <button id="copy-panel-go" class="pop-btn primary" style="flex:1">Quick Copy · Component</button>
+      <button id="retry-failed" class="pop-btn" hidden>Retry failed</button>
+      <button id="recapture" class="pop-btn" hidden>Recapture</button>
+      <button id="discard" class="pop-btn" hidden>Discard</button>
+    </div>
   </div>
 </div>
 
-<div id="popover-responsive" class="popover" role="dialog" aria-label="Responsive viewports">
+<div id="popover-responsive" class="popover" role="dialog" aria-label="Screen sizes">
   <div class="pop-head">
     <div>
-      <h3 class="pop-title">Responsive Viewports</h3>
+      <h3 class="pop-title">Screen Sizes</h3>
       <span class="pop-sub" id="vp-summary">1 selected</span>
     </div>
     <div class="row-wrap">
       <button id="vp-more" class="pop-btn" style="height:28px;font-size:12px" aria-expanded="false">All presets</button>
-      <button id="vp-pop-close" class="dock-btn" style="width:28px;height:28px" aria-label="Close responsive popover">${icon20("close", 16)}</button>
+      <button id="vp-pop-close" class="dock-btn icon-only" style="width:28px;height:28px" aria-label="Close screen sizes">${icon20("close", 16)}</button>
     </div>
   </div>
   <div id="vp-grid" class="vp-cards" role="group" aria-label="Viewport presets"></div>
@@ -116,20 +125,28 @@ export function renderDockTemplate(): string {
     <input type="number" id="vp-custom-h" min="240" max="3840" value="1366" aria-label="Custom height" style="width:68px">
   </div>
   <div class="row-wrap" style="justify-content:space-between;margin-bottom:8px">
-    <label class="row-wrap" style="cursor:pointer" title="Reload page in independent frame when window size cannot fit preset"><input type="checkbox" id="allow-frame"> Independent reloads</label>
     <div class="row-wrap">
       <button id="vp-all" class="pop-btn" style="height:28px;font-size:12px">All</button>
       <button id="vp-none" class="pop-btn" style="height:28px;font-size:12px">Clear</button>
       <button id="vp-preview-btn" class="pop-btn" style="height:28px;font-size:12px">Preview</button>
     </div>
+    <button id="vp-apply-copy" class="pop-btn primary" style="height:28px;font-size:12px">Copy options</button>
   </div>
-  <div id="vp-preview-stage" class="row-wrap" hidden style="overflow-x:auto;padding:8px;background:var(--ui-elevated);border-radius:10px;border:1px solid var(--ui-border);margin-bottom:8px;max-height:200px"></div>
-  <ul id="vp-states" role="list" aria-label="Viewport capture states"></ul>
-  <div class="row-wrap" style="margin-top:10px">
-    <button id="vp-capture-go" class="pop-btn primary" style="flex:1">Capture viewports</button>
-    <button id="retry-failed" class="pop-btn" hidden>Retry failed</button>
-    <button id="recapture" class="pop-btn" hidden>Recapture</button>
-    <button id="discard" class="pop-btn" hidden>Discard</button>
+  <div id="vp-preview-stage" class="row-wrap" hidden style="overflow-x:auto;padding:8px;background:var(--ui-elevated);border-radius:10px;border:1px solid var(--ui-border);max-height:200px"></div>
+</div>
+
+<div id="popover-warnings" class="popover" role="dialog" aria-label="Capture details and warnings">
+  <div class="pop-head">
+    <div>
+      <h3 class="pop-title">Capture Details &amp; Warnings</h3>
+      <span id="warn-summary" class="pop-sub">No issues recorded.</span>
+    </div>
+    <button id="warn-pop-close" class="dock-btn icon-only" style="width:28px;height:28px" aria-label="Close capture details">${icon20("close", 16)}</button>
+  </div>
+  <div id="warn-groups"></div>
+  <div class="row-wrap" style="margin-top:8px">
+    <button id="warn-retry-hidden" class="pop-btn" hidden>Include hidden text &amp; copy again</button>
+    <button id="warn-switch-adv" class="pop-btn primary" hidden>Use Advanced Copy</button>
   </div>
 </div>
 
@@ -141,7 +158,7 @@ export function renderDockTemplate(): string {
     </div>
     <div class="row-wrap">
       <button id="unit-toggle" class="pop-btn" style="height:28px;font-size:12px">px</button>
-      <button id="insp-close" class="dock-btn" style="width:28px;height:28px" aria-label="Close inspector">${icon20("close", 16)}</button>
+      <button id="insp-close" class="dock-btn icon-only" style="width:28px;height:28px" aria-label="Close inspector">${icon20("close", 16)}</button>
     </div>
   </div>
   <div id="insp-el-body">
@@ -161,7 +178,7 @@ export function renderDockTemplate(): string {
     <h3 class="pop-title">Colors &amp; Tokens</h3>
     <div class="row-wrap">
       <button id="color-eyedropper" class="pop-btn" style="height:28px;font-size:12px">Eyedropper</button>
-      <button id="color-close" class="dock-btn" style="width:28px;height:28px" aria-label="Close colors">${icon20("close", 16)}</button>
+      <button id="color-close" class="dock-btn icon-only" style="width:28px;height:28px" aria-label="Close colors">${icon20("close", 16)}</button>
     </div>
   </div>
   <div id="color-contrast" class="pop-sub" style="margin-bottom:8px">Select an element to measure WCAG contrast.</div>
@@ -182,7 +199,7 @@ export function renderDockTemplate(): string {
     </div>
     <div class="row-wrap">
       <button id="asset-download-all" class="pop-btn" style="height:28px;font-size:12px">Manifest</button>
-      <button id="asset-close" class="dock-btn" style="width:28px;height:28px" aria-label="Close assets">${icon20("close", 16)}</button>
+      <button id="asset-close" class="dock-btn icon-only" style="width:28px;height:28px" aria-label="Close assets">${icon20("close", 16)}</button>
     </div>
   </div>
   <div class="seg-tabs" style="margin-bottom:8px">
@@ -199,7 +216,7 @@ export function renderDockTemplate(): string {
     <h3 class="pop-title">Tools &amp; Settings</h3>
     <div class="row-wrap">
       <button id="theme-cycle" class="pop-btn" style="height:28px;font-size:12px">Theme: Dark</button>
-      <button id="more-close" class="dock-btn" style="width:28px;height:28px" aria-label="Close more tools">${icon20("close", 16)}</button>
+      <button id="more-close" class="dock-btn icon-only" style="width:28px;height:28px" aria-label="Close more tools">${icon20("close", 16)}</button>
     </div>
   </div>
   <div class="more-overflow">
@@ -218,6 +235,7 @@ export function renderDockTemplate(): string {
       <button id="anim-btn" class="pop-btn" aria-pressed="false">${icon20("motion", 16)} Animations</button>
       <button id="code-btn" class="pop-btn" aria-pressed="false">${icon20("code", 16)} Code</button>
       <button id="preview-btn" class="pop-btn" disabled>Preview capture</button>
+      <button id="how-it-works-btn" class="pop-btn">How it works</button>
     </div>
     <div id="grid-controls" class="row-wrap" hidden style="margin-bottom:8px">
       <label>Cols <input type="number" id="grid-cols" min="1" max="24" value="12" style="width:52px"></label>
@@ -262,12 +280,14 @@ export function renderDockTemplate(): string {
   <div id="more-pane-settings" hidden>
     <div class="row-wrap" style="margin-bottom:8px">
       <label><input type="checkbox" id="scroll-opt" checked> Nested scrollables</label>
+      <label title="Reload page in a separate frame when window size cannot fit preset; may reset unsaved page state"><input type="checkbox" id="allow-frame"> Reload page in a separate frame (may reset unsaved state)</label>
       <label><input type="checkbox" id="map-states"> Map hover states</label>
-      <button id="theme-capture-btn" class="pop-btn" style="height:28px;font-size:12px">Capture Light + Dark</button>
+      <label><input type="checkbox" id="opt-hidden-opacity0"> Include hidden text (opacity: 0)</label>
     </div>
     <div class="row-wrap" style="margin-bottom:8px">
       <label><input type="checkbox" id="priv-emails"> Redact emails</label>
       <label><input type="checkbox" id="priv-tokens"> Redact tokens</label>
+      <button id="theme-capture-btn" class="pop-btn" style="height:28px;font-size:12px">Capture Light + Dark</button>
     </div>
     <div class="row-wrap" style="margin-bottom:8px">
       <label>Max scroll px <input type="number" id="max-scroll" min="400" max="32768" value="12000" style="width:72px"></label>
@@ -282,30 +302,28 @@ export function renderDockTemplate(): string {
       <label>Colors <input type="text" id="sc-colors" maxlength="1" value="c" style="width:32px;text-align:center"></label>
       <label>Copy <input type="text" id="sc-quick" maxlength="1" value="q" style="width:32px;text-align:center"></label>
     </div>
-    <div id="onboard-bar" class="row-wrap" style="padding:8px;border-radius:8px;background:var(--ui-accent-soft);margin-top:6px" hidden>
-      <span style="flex:1;font-size:12px">Click any element to capture. Open Tools/Responsive popovers cleanly when needed.</span>
-      <button id="onboard-dismiss" class="pop-btn" style="height:26px;font-size:12px">Got it</button>
-    </div>
   </div>
 </div>
 
 <aside id="to-figma-dock" aria-label="To Figma design dock">
-  <span id="dock-grip" data-tip="Drag toolbar">${LOGO_20}</span>
-  <button id="tool-select" class="dock-btn" aria-pressed="true" data-tip="Select element" aria-label="Select element">${icon20("cursor")}</button>
-  <button id="inspect" class="dock-btn" aria-pressed="false" data-tip="Inspect styles" aria-label="Inspect styles">${icon20("inspect")}</button>
-  <button id="tool-measure" class="dock-btn" aria-pressed="false" data-tip="Measure distances" aria-label="Measure distances">${icon20("measure")}</button>
-  <button id="tool-colors" class="dock-btn" aria-pressed="false" data-tip="Colors and tokens" aria-label="Colors and tokens">${icon20("palette")}</button>
-  <button id="tool-responsive" class="dock-btn" aria-pressed="false" data-tip="Responsive viewports" aria-label="Responsive viewports">${icon20("responsive")}</button>
-  <button id="tool-assets" class="dock-btn" aria-pressed="false" data-tip="Browse assets" aria-label="Browse assets">${icon20("assets")}</button>
+  <span id="dock-grip" tabindex="0" role="button" data-tip="Drag toolbar" aria-label="Drag toolbar">${icon20("grip", 16)}</span>
+  <span id="dock-brand" aria-hidden="true">${LOGO_20}</span>
+  <button id="tool-select" class="dock-btn" aria-pressed="true" data-tip="Select element (V)" aria-label="Select element">${icon20("cursor", 17)}<span>Select</span></button>
+  <button id="inspect" class="dock-btn" aria-pressed="false" data-tip="Inspect styles (I)" aria-label="Inspect styles">${icon20("inspect", 17)}<span>Inspect</span></button>
+  <button id="tool-measure" class="dock-btn" aria-pressed="false" data-tip="Measure distances (M)" aria-label="Measure distances">${icon20("measure", 17)}<span>Measure</span></button>
+  <button id="tool-colors" class="dock-btn" aria-pressed="false" data-tip="Colors and tokens (C)" aria-label="Colors and tokens">${icon20("palette", 17)}<span>Colors</span></button>
+  <button id="tool-responsive" class="dock-btn" aria-pressed="false" data-tip="Screen sizes" aria-label="Screen sizes">${icon20("responsive", 17)}<span>Sizes</span></button>
+  <button id="tool-assets" class="dock-btn" aria-pressed="false" data-tip="Browse assets" aria-label="Browse assets">${icon20("assets", 17)}<span>Assets</span></button>
   <span class="dock-sep"></span>
   <div class="copy-split">
-    <button id="copy-primary" disabled title="Copy to Figma">${icon20("copy", 17)}<span>Copy to Figma</span></button>
-    <button id="copy-chevron" aria-expanded="false" aria-label="Copy options">${icon20("chevronDown", 16)}</button>
+    <button id="copy-primary" disabled data-tip="Copy to Figma (Q)">${icon20("copy", 16)}<span>Quick Copy · Component</span></button>
+    <button id="copy-chevron" aria-expanded="false" data-tip="Choose what &amp; how to copy" aria-label="Copy options">${icon20("chevronDown", 16)}</button>
   </div>
   <span class="dock-sep"></span>
-  <button id="more-btn" class="dock-btn" aria-pressed="false" data-tip="More tools and settings" aria-label="More tools">${icon20("more")}</button>
-  <button id="exit" class="dock-btn" data-tip="Close toolbar (Esc)" aria-label="Close toolbar">${icon20("close")}</button>
-</aside>`;
+  <button id="more-btn" class="dock-btn icon-only" aria-pressed="false" data-tip="More tools and settings" aria-label="More tools">${icon20("more", 17)}</button>
+  <button id="exit" class="dock-btn icon-only" data-tip="Close toolbar (Esc)" aria-label="Close toolbar">${icon20("close", 17)}</button>
+</aside>
+<div id="dock-status" aria-live="polite">Nothing selected: click an element · Quick Copy, then Ctrl/Cmd+V in Figma</div>`;
 }
 
 export function attachDockChrome(
@@ -333,7 +351,7 @@ export function attachDockChrome(
     }).catch(() => {});
   }
 
-  // Smooth dock drag with persistence.
+  // Smooth dock drag with persistence (only from the dedicated 6-dot grip).
   let dragging = false;
   let startX = 0;
   let startY = 0;
@@ -373,20 +391,30 @@ export function attachDockChrome(
   grip.addEventListener("pointerup", endDrag, { signal });
   grip.addEventListener("pointercancel", endDrag, { signal });
 
-  // Accessible hover tooltips above dock controls.
+  // Accessible hover AND keyboard-focus tooltips above dock controls.
+  let pointerActive = false;
+  shadow.addEventListener("pointerdown", () => { pointerActive = true; }, { capture: true, signal });
+  window.addEventListener("keydown", () => { pointerActive = false; }, { capture: true, signal });
+
+  const showTip = (el: HTMLElement) => {
+    const text = el.dataset.tip;
+    if (!text) return;
+    tip.textContent = text;
+    tip.style.display = "block";
+    const r = el.getBoundingClientRect();
+    const tr = tip.getBoundingClientRect();
+    tip.style.left = `${Math.max(8, Math.min(window.innerWidth - tr.width - 8, r.left + r.width / 2 - tr.width / 2))}px`;
+    tip.style.top = `${Math.max(8, r.top - tr.height - 8)}px`;
+  };
+  const hideTip = () => { tip.style.display = "none"; };
+
   for (const el of shadow.querySelectorAll<HTMLElement>("[data-tip]")) {
-    el.addEventListener("pointerenter", () => {
-      const text = el.dataset.tip;
-      if (!text) return;
-      tip.textContent = text;
-      tip.style.display = "block";
-      const r = el.getBoundingClientRect();
-      const tr = tip.getBoundingClientRect();
-      tip.style.left = `${Math.max(8, Math.min(window.innerWidth - tr.width - 8, r.left + r.width / 2 - tr.width / 2))}px`;
-      tip.style.top = `${Math.max(8, r.top - tr.height - 8)}px`;
+    el.addEventListener("pointerenter", () => showTip(el), { signal });
+    el.addEventListener("focus", () => {
+      if (!pointerActive || el.matches(":focus-visible")) showTip(el);
     }, { signal });
-    const hideTip = () => { tip.style.display = "none"; };
     el.addEventListener("pointerleave", hideTip, { signal });
+    el.addEventListener("blur", hideTip, { signal });
     el.addEventListener("click", hideTip, { signal });
   }
 

@@ -1,5 +1,5 @@
-import type { Box, CapturedTextStyle, Layer } from "../shared/schema";
-import { color, px } from "./style";
+import type { Box, CapturedTextStyle, Color, Layer } from "../shared/schema";
+import { color, parseLinearGradient, px } from "./style";
 
 type TextData = Extract<Layer, { kind: "text" }>["text"];
 type Run = NonNullable<TextData["runs"]>[number];
@@ -40,7 +40,60 @@ export function alignment(s: CSSStyleDeclaration): TextData["align"] {
     (s.textAlign === "start" && s.direction === "rtl") ? "right" : "left";
 }
 
-export function textStyle(s: CSSStyleDeclaration, line: number, hints?: FontHints): CapturedTextStyle {
+/** Resolve text fill color across `-webkit-text-fill-color`, `background-clip: text` gradients, and standard CSS `color`. */
+export function resolveTextColor(
+  s: CSSStyleDeclaration,
+  warn?: (message: string) => void,
+): Color {
+  const fillRaw = s.getPropertyValue("-webkit-text-fill-color").trim();
+  const baseColor =
+    fillRaw && fillRaw.toLowerCase() !== "currentcolor"
+      ? color(fillRaw)
+      : color(s.color);
+  const clipVal = (
+    s.backgroundClip ||
+    s.getPropertyValue("-webkit-background-clip") ||
+    ""
+  ).toLowerCase();
+  const isBgClipText = clipVal
+    .split(",")
+    .some((token) => token.trim() === "text");
+  if (isBgClipText && (baseColor.a <= 0.001 || s.backgroundImage.includes("gradient"))) {
+    const grad = parseLinearGradient(s.backgroundImage);
+    if (grad && grad.stops.length > 0) {
+      const solidStop =
+        grad.stops.find((st) => st.color.a > 0.01) ?? grad.stops[0];
+      if (solidStop && solidStop.color.a > 0.001) {
+        warn?.("Gradient text approximated with solid color fill");
+        return solidStop.color;
+      }
+    }
+    const stopMatches = s.backgroundImage.match(
+      /(?:rgba?|hsla?|oklab|oklch|color)\([^)]+\)|#[0-9a-f]{3,8}\b/gi,
+    );
+    if (stopMatches) {
+      for (const candidate of stopMatches) {
+        try {
+          const parsed = color(candidate);
+          if (parsed.a > 0.001) {
+            warn?.("Gradient text approximated with solid color fill");
+            return parsed;
+          }
+        } catch {
+          /* ignore unparseable stop */
+        }
+      }
+    }
+  }
+  return baseColor;
+}
+
+export function textStyle(
+  s: CSSStyleDeclaration,
+  line: number,
+  hints?: FontHints,
+  warn?: (message: string) => void,
+): CapturedTextStyle {
   const size = px(s.fontSize);
   const family = s.fontFamily.split(",")[0].replace(/['"]/g, "").trim();
   const computedLine = px(s.lineHeight) || line;
@@ -52,7 +105,7 @@ export function textStyle(s: CSSStyleDeclaration, line: number, hints?: FontHint
     localFonts: hints?.get(family.toLowerCase()),
     weight: px(s.fontWeight),
     italic: s.fontStyle !== "normal",
-    color: color(s.color),
+    color: resolveTextColor(s, warn),
     textCase: s.textTransform === "uppercase" ? "UPPER" : s.textTransform === "lowercase" ? "LOWER" : undefined,
     decoration: s.textDecorationLine.includes("underline")
       ? "UNDERLINE" : s.textDecorationLine.includes("line-through") ? "STRIKETHROUGH" : undefined,
@@ -92,6 +145,7 @@ export function inlineText(
   excluded: string,
   warn: (message: string) => void,
   hints: FontHints,
+  onSkip?: (reason: "visibilityHidden" | "displayNone" | "opacity0" | "contentVisibilityHidden" | "textSecurity" | "transparentFill") => void,
 ): { text: TextData; box: Box } | undefined {
   const simple = el.matches("p,h1,h2,h3,h4,h5,h6,li,dt,dd,a,pre,blockquote");
   if ((!simple && !el.childElementCount) || !/^(block|flow-root|list-item|inline)$/.test(style.display) ||
@@ -99,6 +153,7 @@ export function inlineText(
       style.writingMode !== "horizontal-tb") return;
 
   const pieces: Piece[] = [];
+  const localSkips: Array<"visibilityHidden" | "displayNone" | "opacity0" | "contentVisibilityHidden" | "textSecurity" | "transparentFill"> = [];
   const range = el.ownerDocument.createRange();
   let unsupported = false;
   function walk(parent: Element, s: CSSStyleDeclaration, href?: string, decoration?: CapturedTextStyle["decoration"]) {
@@ -107,11 +162,19 @@ export function inlineText(
       if (pieces.length >= 2048) return false;
       if (node.nodeType === 3) {
         const n = node as Text;
-        if (!n.length || s.getPropertyValue("-webkit-text-security") !== "none") continue;
+        if (!n.length) continue;
+        if (s.getPropertyValue("-webkit-text-security") !== "none") {
+          if (n.data.trim()) localSkips.push("textSecurity");
+          continue;
+        }
         range.selectNodeContents(n);
         const rects = Array.from(range.getClientRects()).filter(r => r.width > 0 && r.height > 0);
-        const ts = textStyle(s, measuredLine(s, rects), hints);
+        const ts = textStyle(s, measuredLine(s, rects), hints, warn);
         if (ts.size <= 0 || ts.line <= 0) return false;
+        if (ts.color.a <= 0.001) {
+          if (n.data.trim()) localSkips.push("transparentFill");
+          continue;
+        }
         pieces.push({ value: n.data, style: { ...ts, decoration: inheritedDecoration, href }, rects });
         continue;
       }
@@ -119,8 +182,10 @@ export function inlineText(
       const child = node as Element;
       if (child.matches(excluded)) continue;
       const cs = win.getComputedStyle(child);
-      if (cs.display === "none" || cs.visibility !== "visible" || +cs.opacity === 0 ||
-          cs.contentVisibility === "hidden") continue;
+      if (cs.display === "none") { localSkips.push("displayNone"); continue; }
+      if (cs.visibility !== "visible") { localSkips.push("visibilityHidden"); continue; }
+      if (+cs.opacity === 0) { localSkips.push("opacity0"); continue; }
+      if (cs.contentVisibility === "hidden") { localSkips.push("contentVisibilityHidden"); continue; }
       if (child.matches("br")) {
         const lineH = px(cs.lineHeight) || measuredLine(style, []);
         pieces.push({ value: "\n", style: textStyle(cs, lineH, hints), rects: [], lineBreak: true });
@@ -197,10 +262,12 @@ export function inlineText(
   if (unsupported || !["none", "uppercase", "lowercase"].includes(style.textTransform) || style.direction === "rtl" ||
       px(style.wordSpacing) || style.wordBreak !== "normal" || style.overflowWrap !== "normal")
     warn("Some CSS text shaping or baseline settings may differ in Figma");
+  for (const r of localSkips) onSkip?.(r);
   return {
     box: inline ? { ...content, h: Math.max(content.h, line) } : content,
     text: {
-      ...textStyle(style, line, hints),
+      ...textStyle(style, line, hints, warn),
+      ...(pieces[0]?.style.color ? { color: pieces[0].style.color } : {}),
       value,
       align: alignment(style),
       runs,

@@ -18,7 +18,9 @@ export interface FigmaClipboardResult {
     autoLayouts: number;
     complexSvgs: number;
     rasterizedSvgs: number;
+    skippedTransparentTexts: number;
   };
+  requestedFonts: string[];
   warnings: string[];
 }
 
@@ -40,13 +42,25 @@ function posKey(index: number): string {
   return "!" + String(index).padStart(6, "0");
 }
 
-function mapFontFamily(raw: string): string {
-  const first = raw.split(",")[0] ?? raw;
-  const clean = first.replace(/['"]/g, "").trim();
-  if (!clean || /^(sans-serif|ui-sans-serif|system-ui|-apple-system|BlinkMacSystemFont)$/i.test(clean)) {
-    return "Inter";
+function mapFontFamily(raw: string, fontMode: "original" | "inter" = "original"): string {
+  if (fontMode === "inter") return "Inter";
+  const parts = raw
+    .split(",")
+    .map((p) => p.replace(/['"]/g, "").trim())
+    .filter(Boolean);
+  for (const clean of parts) {
+    if (/^(sans-serif|ui-sans-serif|system-ui|-apple-system|BlinkMacSystemFont)$/i.test(clean)) {
+      return "Inter";
+    }
+    if (/^(monospace|ui-monospace)$/i.test(clean)) {
+      return "Roboto Mono";
+    }
+    if (/^(serif|ui-serif)$/i.test(clean)) {
+      return "Georgia";
+    }
+    return clean;
   }
-  return clean;
+  return "Inter";
 }
 
 function mapFontStyle(weight: number, italic?: boolean): string {
@@ -57,12 +71,17 @@ function mapFontStyle(weight: number, italic?: boolean): string {
       : w >= 700 ? "Bold"
       : w >= 600 ? "Semi Bold"
       : w >= 500 ? "Medium"
+      : w >= 400 ? "Regular"
       : w >= 300 ? "Light"
       : w >= 200 ? "Extra Light"
-      : w >= 100 ? "Thin"
-      : "Regular";
+      : "Thin";
   if (!italic) return base;
   return base === "Regular" ? "Italic" : `${base} Italic`;
+}
+
+function colorSignature(c: Color | undefined): string {
+  if (!c || c.a <= 0.001) return "none";
+  return `${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${Math.round(c.a * 1000)}`;
 }
 
 function toKiwiColor(c: Color): { r: number; g: number; b: number; a: number } {
@@ -165,9 +184,12 @@ export function buildFigmaClipboardPayload(
     svgRasterAssets?: Map<string, string>;
     fileKey?: string;
     pasteID?: number;
+    fontMode?: "original" | "inter";
   },
 ): FigmaClipboardResult {
+  const fontMode = options?.fontMode ?? "original";
   const warnings = new Set<string>();
+  const requestedFontSet = new Set<string>();
   const stats = {
     nodes: 0,
     frames: 0,
@@ -177,6 +199,7 @@ export function buildFigmaClipboardPayload(
     autoLayouts: 0,
     complexSvgs: 0,
     rasterizedSvgs: 0,
+    skippedTransparentTexts: 0,
   };
 
   let nextLocalId = 2;
@@ -348,22 +371,98 @@ export function buildFigmaClipboardPayload(
     }
 
     if (layer.kind === "text") {
+      const t = layer.text;
+      const baseFill = solidPaint(t.color);
+      const firstOpaqueRunColor = t.runs?.find((r) => r.color && r.color.a > 0.001)?.color;
+      if (!baseFill && !firstOpaqueRunColor) {
+        stats.skippedTransparentTexts += 1;
+        warnings.add("Skipped transparent text layer");
+        return;
+      }
       stats.texts += 1;
       stats.nodes += 1;
-      const t = layer.text;
-      const fill = solidPaint(t.color);
+      const effectiveBaseColor = baseFill ? t.color : firstOpaqueRunColor;
+      const fill = baseFill ?? solidPaint(firstOpaqueRunColor);
+      const baseFamily = mapFontFamily(t.family, fontMode);
+      const baseStyle = mapFontStyle(t.weight || 400, t.italic);
+      const baseSize = Math.max(1, Math.min(2000, t.size || 14));
+      const baseDecoration = t.decoration ?? "NONE";
+      const baseCase = t.textCase ?? "ORIGINAL";
+      const baseHref = t.href ?? "";
+      if (baseFamily !== "Inter") requestedFontSet.add(baseFamily);
+
+      const chars = t.value ?? "";
+      const textData: Record<string, unknown> = {
+        characters: chars,
+      };
+      if (t.runs && t.runs.length > 0 && chars.length > 0) {
+        const characterStyleIDs = new Array<number>(chars.length).fill(0);
+        const styleOverrideTable: Array<Record<string, unknown>> = [];
+        const overrideIds = new Map<string, number>();
+        let nextStyleId = 1;
+        const baseColorSig = colorSignature(effectiveBaseColor);
+
+        for (const run of t.runs) {
+          const runFamily = mapFontFamily(run.family, fontMode);
+          const runStyle = mapFontStyle(run.weight || 400, run.italic);
+          const runSize = Math.max(1, Math.min(2000, run.size || baseSize));
+          const runColorSig = colorSignature(run.color);
+          const runFill = solidPaint(run.color);
+          const runDecoration = run.decoration ?? "NONE";
+          const runCase = run.textCase ?? "ORIGINAL";
+          const runHref = run.href ?? "";
+
+          const ov: Record<string, unknown> = {};
+          if (runFamily !== baseFamily || runStyle !== baseStyle) {
+            if (runFamily !== "Inter") requestedFontSet.add(runFamily);
+            ov.fontName = { family: runFamily, style: runStyle, postscript: "" };
+          }
+          if (Math.abs(runSize - baseSize) > 0.1) {
+            ov.fontSize = runSize;
+          }
+          if (runColorSig !== baseColorSig) {
+            ov.fillPaints = runFill ? [runFill] : [];
+          }
+          if (runDecoration !== baseDecoration) {
+            ov.textDecoration = runDecoration;
+          }
+          if (runCase !== baseCase) {
+            ov.textCase = runCase;
+          }
+          if (runHref && runHref !== baseHref) {
+            ov.hyperlink = { url: runHref, openInNewTab: true };
+          }
+          if (Object.keys(ov).length === 0) continue;
+
+          const key = JSON.stringify(ov);
+          let styleID = overrideIds.get(key);
+          if (styleID == null) {
+            styleID = nextStyleId++;
+            overrideIds.set(key, styleID);
+            styleOverrideTable.push({ styleID, ...ov });
+          }
+          const start = Math.max(0, Math.min(chars.length, run.start));
+          const end = Math.max(start, Math.min(chars.length, run.end));
+          for (let i = start; i < end; i++) {
+            characterStyleIDs[i] = styleID;
+          }
+        }
+        if (styleOverrideTable.length > 0) {
+          textData.characterStyleIDs = characterStyleIDs;
+          textData.styleOverrideTable = styleOverrideTable;
+        }
+      }
+
       const nc: Record<string, unknown> = {
         ...base,
         type: "TEXT",
-        fontSize: Math.max(1, Math.min(2000, t.size || 14)),
+        fontSize: baseSize,
         fontName: {
-          family: mapFontFamily(t.family),
-          style: mapFontStyle(t.weight || 400, t.italic),
+          family: baseFamily,
+          style: baseStyle,
           postscript: "",
         },
-        textData: {
-          characters: t.value ?? "",
-        },
+        textData,
         textAlignHorizontal: (
           {
             left: "LEFT",
@@ -389,6 +488,7 @@ export function buildFigmaClipboardPayload(
       }
       if (t.textCase) nc.textCase = t.textCase;
       if (t.decoration) nc.textDecoration = t.decoration;
+      if (baseHref) nc.hyperlink = { url: baseHref, openInNewTab: true };
       nodeChanges.push(nc);
       return;
     }
@@ -555,6 +655,7 @@ export function buildFigmaClipboardPayload(
     base64,
     html,
     stats,
+    requestedFonts: [...requestedFontSet].sort(),
     warnings: [...warnings],
   };
 }

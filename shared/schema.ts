@@ -118,7 +118,7 @@ const base = z.object({
   grow: z.boolean(),
   widthPolicy: z.enum(["auto", "relative", "fixed"]).optional(),
   heightPolicy: z.enum(["auto", "relative", "fixed"]).optional(),
-  role: z.enum(["action", "heading", "paragraph", "label"]).optional(),
+  role: z.enum(["action", "heading", "paragraph", "label", "skeleton"]).optional(),
   justify: z.enum(["start", "end", "between", "center"]).optional(),
   align: z.enum(["start", "center", "end"]).optional(),
   flow: z.enum(["row", "column", "infer", "free"]),
@@ -256,6 +256,28 @@ const truncationInfo = z.object({
   reasons: z.array(z.string()).max(32).optional(),
 });
 
+const textIntegrity = z.object({
+  domNonEmptyTextNodes: size.int(),
+  domVisibleTextNodes: size.int(),
+  capturedTextLayers: size.int(),
+  skipped: z.object({
+    opacity0: size.int(),
+    visibilityHidden: size.int(),
+    displayNone: size.int(),
+    contentVisibilityHidden: size.int(),
+    clipped: size.int(),
+    privateField: size.int(),
+    textSecurity: size.int(),
+    transparentFill: size.int(),
+    emptyRect: size.int(),
+    nodeLimit: size.int(),
+  }),
+  settled: z.boolean().optional(),
+  settledTimedOut: z.boolean().optional(),
+  requestedFonts: z.array(z.string().max(120)).max(64).optional(),
+  skeletonsDetected: size.int().optional(),
+});
+
 const meta = z
   .object({
     viewportId: z.string().max(128).optional(),
@@ -287,6 +309,7 @@ const meta = z
     theme: z.enum(["light", "dark", "custom"]).optional(),
     status: z.enum(["complete", "partial", "truncated"]).optional(),
     truncation: truncationInfo.optional(),
+    textIntegrity: textIntegrity.optional(),
     breakpoints: z.array(size).optional(),
     selectionCount: z.number().int().positive().optional(),
     mode: z.enum(["quick", "full", "multi"]).optional(),

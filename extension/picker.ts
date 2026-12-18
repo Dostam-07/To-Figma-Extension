@@ -1,14 +1,22 @@
 import { stable } from "./wait";
 import { routeKey } from "../shared/identity";
 import { copyCapture, copyQuickToFigma, type TransferResult } from "./transfer";
+import type { FigmaClipboardResult } from "../shared/figma-kiwi";
+import {
+  estimateQuickCopyBudget,
+  formatCopyCta,
+  type CopySessionState,
+} from "../shared/copy-cta";
 import { renderDockTemplate, attachDockChrome } from "./ui/dock";
 import {
   createToastController,
   readableElementLabel,
   renderAssetsPanel,
   renderColorsPanel,
+  renderCopySizeChips,
   renderInspectorContent,
   renderResponsiveCards,
+  renderWarningsDetails,
 } from "./ui/panels";
 import type { LengthUnit } from "./toolkit/inspector";
 import { computeDistanceGuides, getBoxRegion } from "./toolkit/measure";
@@ -84,6 +92,7 @@ const maxScrollEl = get<HTMLInputElement>("#max-scroll");
 const maxNodesEl = get<HTMLInputElement>("#max-nodes");
 const allowFrameInput = get<HTMLInputElement>("#allow-frame");
 const mapStatesInput = get<HTMLInputElement>("#map-states");
+const hiddenOpacityInput = get<HTMLInputElement>("#opt-hidden-opacity0");
 const copyPrimary = btn("copy-primary");
 const copyChevron = btn("copy-chevron");
 const retryFailedButton = btn("retry-failed");
@@ -111,6 +120,9 @@ let drawQueued = false;
 
 let payload = "";
 let lastData: Capture | undefined;
+let lastKiwiResult: FigmaClipboardResult | undefined;
+let lastTransferSucceeded = false;
+let activeViewportIndex = 1;
 let quickKey = "";
 let lastSurfacePending = false;
 let assetRevision = 0;
@@ -139,6 +151,8 @@ type Prefs = {
   custom: { on: boolean; width: number; height: number };
   scope: ScopeMode;
   copyMode: CopyMode;
+  fontMode: "original" | "inter";
+  includeHiddenOpacity0: boolean;
   includeScrollable: boolean;
   maxScrollExtent: number;
   maxNodes: number;
@@ -147,8 +161,6 @@ type Prefs = {
   clipboardMB: number;
   showAllViewports: boolean;
   theme: "dark" | "light" | "system";
-  fullPage: boolean;
-  nestedScrollables: boolean;
 };
 
 const prefs: Prefs = {
@@ -158,7 +170,9 @@ const prefs: Prefs = {
   ),
   custom: { on: false, width: 1024, height: 1366 },
   scope: "element",
-  copyMode: "plugin",
+  copyMode: "quick",
+  fontMode: "original",
+  includeHiddenOpacity0: false,
   includeScrollable: true,
   maxScrollExtent: 12000,
   maxNodes: 2500,
@@ -167,8 +181,6 @@ const prefs: Prefs = {
   clipboardMB: 24,
   showAllViewports: false,
   theme: "dark",
-  fullPage: true,
-  nestedScrollables: true,
 };
 
 const breakpoints = discoverBreakpoints();
@@ -186,16 +198,19 @@ function flushPrefsNow() {
 function savePrefs() {
   if (typeof chrome === "undefined" || !chrome.storage?.local) return;
   clearTimeout(saveTimer);
+  const { scope: _nonPersistedScope, ...persisted } = prefs;
+  void _nonPersistedScope;
   saveTimer = setTimeout(() => {
     saveTimer = undefined;
-    void chrome.storage.local.set({ capturePrefs: prefs }).catch(() => {});
+    void chrome.storage.local.set({ capturePrefs: persisted }).catch(() => {});
   }, 180);
 }
 
 // Single-popover coordinator
-const POPOVER_BUTTONS: Record<string, string> = {
+const POPOVER_BUTTONS: Record<string, string | null> = {
   "#popover-copy": "copy-chevron",
   "#popover-responsive": "tool-responsive",
+  "#popover-warnings": null,
   "#panel-inspector": "inspect",
   "#popover-colors": "tool-colors",
   "#popover-assets": "tool-assets",
@@ -206,27 +221,30 @@ function closeAllPopovers(exceptSelector?: string) {
   for (const [popSel, triggerId] of Object.entries(POPOVER_BUTTONS)) {
     if (popSel === exceptSelector) continue;
     get(popSel).classList.remove("open");
+    if (!triggerId) continue;
     const trigger = btn(triggerId);
     if (trigger.hasAttribute("aria-expanded")) trigger.setAttribute("aria-expanded", "false");
     else trigger.setAttribute("aria-pressed", "false");
   }
 }
 
-function togglePopover(popSel: string, triggerId: string): boolean {
+function togglePopover(popSel: string, triggerId: string | null): boolean {
   closeAllPopovers(popSel);
   const el = get(popSel);
   const open = el.classList.toggle("open");
-  const trigger = btn(triggerId);
-  if (trigger.hasAttribute("aria-expanded")) trigger.setAttribute("aria-expanded", String(open));
-  else trigger.setAttribute("aria-pressed", String(open));
+  if (triggerId) {
+    const trigger = btn(triggerId);
+    if (trigger.hasAttribute("aria-expanded")) trigger.setAttribute("aria-expanded", String(open));
+    else trigger.setAttribute("aria-pressed", String(open));
+  }
   return open;
 }
 
 attachDockChrome(shadow, () => closeAllPopovers(), lifetime.signal);
 
 function syncCopyModeMenu() {
-  btn("mode-plugin").setAttribute("aria-checked", String(prefs.copyMode === "plugin"));
-  btn("mode-quick").setAttribute("aria-checked", String(prefs.copyMode === "quick"));
+  btn("quick-font-orig").setAttribute("aria-pressed", String(prefs.fontMode === "original"));
+  btn("quick-font-inter").setAttribute("aria-pressed", String(prefs.fontMode === "inter"));
 }
 
 function selectedViewports(): ViewportRequest[] {
@@ -295,57 +313,158 @@ function configSnapshot(sessionId = captureState?.id ?? makeId()): CaptureConfig
     },
     viewports: viewports.map((v) => ({ id: v.id, label: v.label, width: v.width, height: v.height })),
     // Capture settings
-    fullPage: prefs.fullPage,
-    nestedScrollables: prefs.nestedScrollables,
+    fullPage: true,
+    nestedScrollables: prefs.includeScrollable,
   };
 }
 const configFingerprint = () => configKey(configSnapshot());
 const freshSession = () => !!captureState && captureState.key === configFingerprint();
 const capturedStates = () => (captureState?.viewports ?? []).filter((v) => v.state === "captured");
 
+function deriveCopySessionState(): CopySessionState {
+  if (running) return "capturing";
+  const vps = selectedViewports();
+  if (!vps.length) return "disabled";
+  if (captureState) {
+    const captured = capturedStates().length;
+    const failedCount = captureState.viewports.filter((v) => v.state === "failed" || v.state === "cancelled").length;
+    if (!freshSession()) return "stale";
+    if (captured > 0 && failedCount > 0) return "partial";
+    if (captured === 0 && failedCount > 0) return "failed";
+    if (lastTransferSucceeded) return "done";
+    return "idle";
+  }
+  if (lastTransferSucceeded && freshSession()) return "done";
+  if (prefs.scope === "element" && (!target || !target.isConnected)) return "disabled";
+  return "idle";
+}
+
+function updateDockStatus(ctaEffectiveRoute: CopyMode) {
+  const statusEl = shadow.querySelector<HTMLElement>("#dock-status");
+  if (!statusEl) return;
+  let targetPart = "";
+  if (prefs.scope === "full") {
+    targetPart = `<strong>Selected: Full page</strong> (${document.documentElement.scrollWidth}×${document.documentElement.scrollHeight})`;
+  } else if (prefs.scope === "visible") {
+    targetPart = `<strong>Selected: Visible area</strong> (${window.innerWidth}×${window.innerHeight})`;
+  } else if (target && target.isConnected) {
+    const r = target.getBoundingClientRect();
+    targetPart = `<strong>Selected: ${readableElementLabel(target)}</strong> · ${Math.round(r.width)}×${Math.round(r.height)}`;
+  } else {
+    targetPart = "<strong>Nothing selected:</strong> click an element";
+  }
+  const nextStep =
+    ctaEffectiveRoute === "quick"
+      ? "Quick Copy, then Ctrl/Cmd+V in Figma"
+      : "Advanced Copy, then paste in To Figma plugin";
+  statusEl.innerHTML = `${targetPart} · ${nextStep}`;
+}
+
+function toggleCopyChip(id: string) {
+  if (running) return;
+  const idx = prefs.selected.indexOf(id);
+  if (idx >= 0) prefs.selected.splice(idx, 1);
+  else prefs.selected.push(id);
+  if (id === "custom") prefs.custom.on = prefs.selected.includes("custom");
+  savePrefs();
+  renderViewportPopover();
+}
+
 function updateCopyControls() {
   const vps = selectedViewports();
-  const single = vps.length === 1 && vps[0].id === "current";
+  const hasSelection = !!target && target.isConnected;
+  const state = deriveCopySessionState();
+  const failedLabels = (captureState?.viewports ?? [])
+    .filter((v) => v.state === "failed" || v.state === "cancelled")
+    .map((v) => v.label);
+  const cta = formatCopyCta({
+    route: prefs.copyMode,
+    scope: prefs.scope,
+    viewportCount: vps.length,
+    hasSelection,
+    state,
+    capturedCount: capturedStates().length,
+    activeIndex: activeViewportIndex,
+    failedLabels,
+    hasBundle: !!(captureState?.bundle || payload),
+  });
+
   const labelSpan = copyPrimary.querySelector("span")!;
-  const vpGo = btn("vp-capture-go");
+  labelSpan.textContent = cta.primaryLabel;
+  copyPrimary.disabled = cta.primaryDisabled;
 
-  if (running) {
-    labelSpan.textContent = "Capturing…";
-    copyPrimary.disabled = true;
-    vpGo.disabled = true;
-    return;
+  const panelGo = btn("copy-panel-go");
+  panelGo.textContent = cta.primaryLabel;
+  panelGo.disabled = cta.primaryDisabled;
+
+  // Step 1: scope controls
+  btn("scope-element").setAttribute("aria-checked", String(prefs.scope === "element"));
+  btn("scope-full").setAttribute("aria-checked", String(prefs.scope === "full"));
+  btn("scope-visible").setAttribute("aria-checked", String(prefs.scope === "visible"));
+  btn("scope-element").disabled = !hasSelection;
+  const scopeHint = get("#copy-scope-hint");
+  if (prefs.scope === "element") {
+    if (hasSelection) {
+      const r = target!.getBoundingClientRect();
+      scopeHint.textContent = `Component: ${readableElementLabel(target!)} (${Math.round(r.width)}×${Math.round(r.height)})`;
+    } else {
+      scopeHint.textContent = "Click an element on the page to enable Component copy.";
+    }
+  } else if (prefs.scope === "full") {
+    scopeHint.textContent = "Entire scrollable page will be captured.";
+  } else {
+    scopeHint.textContent = `Current viewport (${window.innerWidth}×${window.innerHeight}) will be captured.`;
   }
 
-  if (!vps.length) {
-    labelSpan.textContent = "Copy to Figma";
-    copyPrimary.disabled = true;
-    vpGo.disabled = true;
-    return;
+  // Step 2: route cards & sub-options
+  const quickCard = get("#route-card-quick");
+  const pluginCard = get("#route-card-plugin");
+  const quickBtn = btn("mode-quick");
+  const pluginBtn = btn("mode-plugin");
+  quickCard.dataset.selected = String(cta.effectiveRoute === "quick");
+  quickCard.dataset.disabled = String(cta.quickDisabled);
+  quickBtn.disabled = cta.quickDisabled;
+  quickBtn.setAttribute("aria-checked", String(cta.effectiveRoute === "quick"));
+  const reasonEl = get("#quick-disabled-reason");
+  reasonEl.hidden = !cta.quickDisabledReason;
+  reasonEl.textContent = cta.quickDisabledReason ?? "";
+  get("#quick-sub").hidden = cta.effectiveRoute !== "quick";
+
+  pluginCard.dataset.selected = String(cta.effectiveRoute === "plugin");
+  pluginBtn.setAttribute("aria-checked", String(cta.effectiveRoute === "plugin"));
+  get("#adv-sub").hidden = !cta.sizeChipsVisible;
+  if (cta.sizeChipsVisible) {
+    renderCopySizeChips(shadow, prefs.selected, prefs.sizes, prefs.custom, toggleCopyChip);
   }
 
-  vpGo.disabled = !target && prefs.scope === "element";
-  if (single && !captureState) {
-    const canCapture = !!target || prefs.scope !== "element";
-    labelSpan.textContent = prefs.copyMode === "quick" ? "Quick Copy" : "Copy to Figma";
-    copyPrimary.disabled = !canCapture;
-    return;
+  // P1-7: Upfront Full Page Quick Copy size estimate
+  const budgetNote = get("#quick-budget-note");
+  const budgetText = get("#quick-budget-text");
+  const switchAdvBtn = btn("quick-switch-adv");
+  if (cta.effectiveRoute === "quick" && prefs.scope === "full") {
+    const domCount = document.body ? document.body.querySelectorAll("*").length : 0;
+    const mediaCount = document.body ? document.body.querySelectorAll("img,svg,canvas").length : 0;
+    const approxBytes = domCount * 1150 + mediaCount * 18000;
+    const est = estimateQuickCopyBudget(
+      domCount,
+      approxBytes,
+      prefs.maxNodes,
+      prefs.clipboardMB * 1024 * 1024,
+    );
+    budgetNote.hidden = false;
+    budgetNote.classList.toggle("warn", est.exceeds);
+    budgetText.textContent = est.exceeds && est.reason
+      ? `${est.label} · ${est.reason}`
+      : `Full page estimate: ${est.label} (limit ${prefs.maxNodes.toLocaleString()} nodes / ${prefs.clipboardMB} MB)`;
+    switchAdvBtn.hidden = !est.exceeds;
+  } else {
+    budgetNote.hidden = true;
+    budgetNote.classList.remove("warn");
+    switchAdvBtn.hidden = true;
   }
 
-  const captured = capturedStates().length;
-  const plural = (n: number) => (n === 1 ? "1 Viewport" : `${n} Viewports`);
-  if (!captured) {
-    labelSpan.textContent = `Capture ${plural(vps.length)}`;
-    copyPrimary.disabled = !target && prefs.scope === "element";
-    return;
-  }
-  if (!freshSession()) {
-    labelSpan.textContent = `Recapture ${plural(vps.length)}`;
-    copyPrimary.disabled = false;
-    return;
-  }
-  labelSpan.textContent =
-    captured === vps.length ? `Copy ${plural(vps.length)}` : `Copy ${captured} of ${plural(vps.length)}`;
-  copyPrimary.disabled = !captureState?.bundle;
+  get("#copy-panel-status").textContent = cta.panelStatus;
+  updateDockStatus(cta.effectiveRoute);
 }
 
 function renderViewportPopover() {
@@ -400,15 +519,11 @@ function syncSettingsUi() {
   (get("#vp-custom-h") as HTMLInputElement).value = String(prefs.custom.height);
   allowFrameInput.checked = prefs.allowFrame;
   mapStatesInput.checked = prefs.mapStates;
+  hiddenOpacityInput.checked = prefs.includeHiddenOpacity0;
   get<HTMLInputElement>("#clipboard-budget").value = String(prefs.clipboardMB);
   host.setAttribute("data-theme", prefs.theme);
   btn("theme-cycle").textContent = `Theme: ${prefs.theme[0].toUpperCase() + prefs.theme.slice(1)}`;
   syncCopyModeMenu();
-  // Capture settings popover
-  get<HTMLInputElement>("#cap-opt-full").checked = prefs.fullPage;
-  get<HTMLInputElement>("#cap-opt-scroll").checked = prefs.nestedScrollables;
-  get<HTMLInputElement>("#cap-opt-frame").checked = prefs.allowFrame;
-  get<HTMLInputElement>("#cap-opt-map").checked = prefs.mapStates;
 }
 
 function loadPrefs() {
@@ -439,17 +554,17 @@ function loadPrefs() {
           width: Number(saved.custom.width) || 1024,
           height: Number(saved.custom.height) || 1366,
         };
-      if (saved.scope === "element" || saved.scope === "full" || saved.scope === "visible")
-        prefs.scope = saved.scope;
       if (saved.copyMode === "plugin" || saved.copyMode === "quick")
         prefs.copyMode = saved.copyMode;
+      if (saved.fontMode === "original" || saved.fontMode === "inter")
+        prefs.fontMode = saved.fontMode;
+      if (typeof saved.includeHiddenOpacity0 === "boolean")
+        prefs.includeHiddenOpacity0 = saved.includeHiddenOpacity0;
       if (typeof saved.includeScrollable === "boolean") prefs.includeScrollable = saved.includeScrollable;
       if (Number(saved.maxScrollExtent) >= 400) prefs.maxScrollExtent = Number(saved.maxScrollExtent);
       if (Number(saved.maxNodes) >= 50) prefs.maxNodes = Number(saved.maxNodes);
       if (typeof saved.allowFrame === "boolean") prefs.allowFrame = saved.allowFrame;
       if (typeof saved.mapStates === "boolean") prefs.mapStates = saved.mapStates;
-      if (typeof saved.fullPage === "boolean") prefs.fullPage = saved.fullPage;
-      if (typeof saved.nestedScrollables === "boolean") prefs.nestedScrollables = saved.nestedScrollables;
       if (saved.theme === "dark" || saved.theme === "light" || saved.theme === "system")
         prefs.theme = saved.theme;
       renderViewportPopover();
@@ -688,6 +803,7 @@ function draw() {
     hud.style.display = "none";
   }
   renderMeasureOverlay(active, inspectEl);
+  updateDockStatus(selectedViewports().length > 1 ? "plugin" : prefs.copyMode);
 }
 
 function scheduleDraw() {
@@ -775,7 +891,7 @@ function renderHistoryList() {
               cap,
               signal,
               { onResult: (res) => handleTransferResult("quick", res, "", item.bundle) },
-              { budget: prefs.clipboardMB * 1024 * 1024, rasterizeSmallSvgs: true },
+              { budget: prefs.clipboardMB * 1024 * 1024, rasterizeSmallSvgs: true, fontMode: prefs.fontMode },
             );
           } catch {
             toast.show("Saved entry could not be unpacked.");
@@ -876,21 +992,77 @@ function showQuickUnsupportedPrompt(summaryPrefix: string, bundleText?: string) 
   );
 }
 
+function openWarningsPanel(cap?: Capture, kiwi?: FigmaClipboardResult) {
+  renderWarningsDetails(shadow, {
+    capture: cap ?? lastData,
+    requestedFonts: kiwi?.requestedFonts ?? lastKiwiResult?.requestedFonts,
+  });
+  togglePopover("#popover-warnings", null);
+}
+
 function handleTransferResult(
   mode: CopyMode,
   res: TransferResult,
   summaryPrefix = "",
   bundleText?: string,
+  capRef?: Capture,
 ) {
-  const text = summaryPrefix ? `${summaryPrefix} ${res.message}` : res.message;
+  if (res.direct?.result) lastKiwiResult = res.direct.result;
+  const activeCap = capRef ?? lastData;
   if (res.status === "copied") {
     lastFailedTransfer = null;
-    toast.show(text);
+    lastTransferSucceeded = true;
+    const ti = activeCap?.meta?.textIntegrity;
+    const trunc = activeCap?.meta?.truncation;
+    const guide =
+      mode === "quick"
+        ? "Copied. Click the Figma canvas and press Ctrl/Cmd+V."
+        : "Copied. Open To Figma · Local in Figma and paste into the Clipboard tab.";
+    const parts: string[] = [summaryPrefix || guide];
+    if (summaryPrefix) parts.push(guide);
+    if (ti) {
+      const skipOp0 = ti.skipped.opacity0 ?? 0;
+      parts.push(
+        skipOp0 > 0
+          ? `Captured ${ti.capturedTextLayers} text · ${skipOp0} skipped (opacity: 0).`
+          : `Captured ${ti.capturedTextLayers} text.`,
+      );
+    }
+    if (trunc?.truncated) {
+      parts.push(`Truncated at ${trunc.maxNodes} nodes.`);
+    }
+    if (mode === "quick" && res.direct?.result?.requestedFonts?.length) {
+      parts.push(`Figma may ask to replace ${res.direct.result.requestedFonts.join(", ")}. Choose a replacement and press Replace fonts.`);
+    }
+    const hasDetails =
+      (activeCap?.warnings?.length ?? 0) > 0 ||
+      (ti?.skipped.opacity0 ?? 0) > 0 ||
+      (res.direct?.result?.requestedFonts?.length ?? 0) > 0 ||
+      !!trunc?.truncated;
+    const canRetryHidden = !prefs.includeHiddenOpacity0 && (ti?.skipped.opacity0 ?? 0) > 0;
+    toast.show(parts.join(" "), {
+      durationMs: hasDetails || canRetryHidden ? 8000 : 4500,
+      actionLabel: hasDetails ? "View details" : undefined,
+      onAction: hasDetails ? () => openWarningsPanel(activeCap, res.direct?.result) : undefined,
+      secondaryLabel: canRetryHidden ? "Include hidden text" : undefined,
+      onSecondaryAction: canRetryHidden
+        ? () => {
+            void retryIncludingHiddenText();
+          }
+        : undefined,
+    });
+    updateCopyControls();
     return;
   }
+  const text = summaryPrefix ? `${summaryPrefix} ${res.message}` : res.message;
   if (res.status === "pending-popup") {
     lastFailedTransfer = null;
-    toast.show(text, { durationMs: 0 });
+    toast.show(
+      mode === "quick"
+        ? "One more click: browser needs confirmation in the copy window to copy native Figma HTML."
+        : "One more click: browser needs confirmation in the copy window to copy the bundle.",
+      { durationMs: 0 },
+    );
     return;
   }
   if (res.status === "unsupported") {
@@ -901,7 +1073,7 @@ function handleTransferResult(
   if (res.status === "over-budget") {
     lastFailedTransfer = null;
     toast.show(text, {
-      actionLabel: mode === "quick" && bundleText ? "Use Advanced Import" : bundleText ? "Save bundle" : undefined,
+      actionLabel: mode === "quick" && bundleText ? "Use Advanced Copy" : bundleText ? "Save as file" : undefined,
       onAction:
         mode === "quick" && bundleText
           ? () => {
@@ -910,7 +1082,7 @@ function handleTransferResult(
           : bundleText
             ? () => downloadBundleText(bundleText)
             : undefined,
-      secondaryLabel: mode === "quick" && bundleText ? "Save bundle" : undefined,
+      secondaryLabel: mode === "quick" && bundleText ? "Save as file" : undefined,
       onSecondaryAction: mode === "quick" && bundleText ? () => downloadBundleText(bundleText) : undefined,
     });
     return;
@@ -922,7 +1094,7 @@ function handleTransferResult(
       onAction: () => {
         void retryLastTransfer();
       },
-      secondaryLabel: bundleText ? "Save bundle" : undefined,
+      secondaryLabel: bundleText ? "Save as file" : undefined,
       onSecondaryAction: bundleText ? () => downloadBundleText(bundleText) : undefined,
     });
   }
@@ -1016,6 +1188,8 @@ function startSession(mode: "start" | "retry") {
 
   const state = captureState!;
   running = true;
+  lastTransferSucceeded = false;
+  activeViewportIndex = 1;
   renderStates();
   updateCopyControls();
 
@@ -1054,6 +1228,9 @@ function startSession(mode: "start" | "retry") {
 
   channel.onMessage.addListener((msg: any) => {
     if (msg?.type === "progress") {
+      const m = /([0-9]+)\s+of\s+([0-9]+)/i.exec(String(msg.text || ""));
+      if (m) activeViewportIndex = Number(m[1]) || activeViewportIndex;
+      updateCopyControls();
       toast.show(String(msg.text), {
         durationMs: 0,
         actionLabel: "Cancel",
@@ -1155,8 +1332,9 @@ function startSession(mode: "start" | "retry") {
   const opts = {
     allowFrame: prefs.allowFrame,
     includeScrollable: prefs.includeScrollable,
-    fullPage: prefs.fullPage,
-    nestedScrollables: prefs.nestedScrollables,
+    fullPage: true,
+    nestedScrollables: prefs.includeScrollable,
+    includeHiddenOpacity0: prefs.includeHiddenOpacity0,
     maxScrollExtent: prefs.maxScrollExtent,
     maxNodes: prefs.maxNodes,
     captureMapStates: prefs.mapStates,
@@ -1184,6 +1362,8 @@ async function runCapture(retry = false): Promise<boolean> {
   if (!target.isConnected) {
     target = undefined;
     lastData = undefined;
+    lastKiwiResult = undefined;
+    lastTransferSucceeded = false;
     payload = "";
     quickKey = "";
     lastSurfacePending = false;
@@ -1200,8 +1380,10 @@ async function runCapture(retry = false): Promise<boolean> {
   job?.abort();
   const { signal } = (job = new AbortController());
   copyPrimary.disabled = true;
+  lastTransferSucceeded = false;
   payload = "";
   lastData = undefined;
+  lastKiwiResult = undefined;
   lastSurfacePending = false;
   const allTargets = [target, ...extras.filter((n) => n !== target && n.isConnected)];
   let surfaceNeedsCapture = false;
@@ -1214,8 +1396,9 @@ async function runCapture(retry = false): Promise<boolean> {
       {
         suppliedFiles,
         includeScrollable: prefs.includeScrollable,
-        fullPage: prefs.fullPage,
-        nestedScrollables: prefs.nestedScrollables,
+        fullPage: true,
+        nestedScrollables: prefs.includeScrollable,
+        includeHiddenOpacity0: prefs.includeHiddenOpacity0,
         maxScrollExtent: prefs.maxScrollExtent,
         maxNodes: prefs.maxNodes,
         visible: prefs.scope === "visible",
@@ -1265,8 +1448,12 @@ async function runCapture(retry = false): Promise<boolean> {
   }
 }
 
-async function select(el: Element, retry = false) {
+async function select(el: Element, retry = false, isFullOrVisible = false) {
   target = el;
+  if (!isFullOrVisible && prefs.scope !== "element") {
+    prefs.scope = "element";
+  }
+  updateCopyControls();
   await runCapture(retry);
 }
 
@@ -1282,11 +1469,21 @@ function childLayer() {
   if (el) void select(el);
 }
 
+async function retryIncludingHiddenText() {
+  prefs.includeHiddenOpacity0 = true;
+  hiddenOpacityInput.checked = true;
+  savePrefs();
+  if (!target && prefs.scope === "element") return;
+  await runCapture(false);
+  if (lastData) await executeTransfer(selectedViewports().length > 1 ? "plugin" : prefs.copyMode);
+}
+
 async function executeTransfer(kind: CopyMode, summaryPrefix = "") {
   const vps = selectedViewports();
+  const effectiveKind: CopyMode = vps.length > 1 ? "plugin" : kind;
   const single = vps.length === 1 && vps[0].id === "current";
   if (captureState && freshSession() && captureState.bundle) {
-    if (kind === "quick") {
+    if (effectiveKind === "quick") {
       let cap: Capture;
       try {
         cap = unpack(captureState.bundle);
@@ -1302,8 +1499,12 @@ async function executeTransfer(kind: CopyMode, summaryPrefix = "") {
       await copyQuickToFigma(
         cap,
         signal,
-        { onResult: (res) => handleTransferResult("quick", res, summaryPrefix, captureState?.bundle) },
-        { budget: prefs.clipboardMB * 1024 * 1024, rasterizeSmallSvgs: true },
+        { onResult: (res) => handleTransferResult("quick", res, summaryPrefix, captureState?.bundle, cap) },
+        {
+          budget: prefs.clipboardMB * 1024 * 1024,
+          rasterizeSmallSvgs: true,
+          fontMode: prefs.fontMode,
+        },
       );
       return;
     }
@@ -1319,6 +1520,8 @@ async function executeTransfer(kind: CopyMode, summaryPrefix = "") {
   if (target && !target.isConnected) {
     target = undefined;
     lastData = undefined;
+    lastKiwiResult = undefined;
+    lastTransferSucceeded = false;
     payload = "";
     quickKey = "";
     lastSurfacePending = false;
@@ -1331,7 +1534,7 @@ async function executeTransfer(kind: CopyMode, summaryPrefix = "") {
 
   if (!lastData || quickKey !== configFingerprint()) {
     if (!target && prefs.scope === "element") {
-      toast.show("Select an element first.");
+      toast.show("Click an element on the page first.");
       return;
     }
     const ok = await runCapture();
@@ -1343,13 +1546,17 @@ async function executeTransfer(kind: CopyMode, summaryPrefix = "") {
     return;
   }
 
-  if (kind === "quick") {
+  if (effectiveKind === "quick") {
     const signal = beginTransferSignal();
     await copyQuickToFigma(
       lastData,
       signal,
-      { onResult: (res) => handleTransferResult("quick", res, summaryPrefix, payload) },
-      { budget: prefs.clipboardMB * 1024 * 1024, rasterizeSmallSvgs: true },
+      { onResult: (res) => handleTransferResult("quick", res, summaryPrefix, payload, lastData) },
+      {
+        budget: prefs.clipboardMB * 1024 * 1024,
+        rasterizeSmallSvgs: true,
+        fontMode: prefs.fontMode,
+      },
     );
     return;
   }
@@ -1376,15 +1583,15 @@ btn("sel-full").onclick = () => {
   prefs.scope = "full";
   extras.length = 0;
   history.length = 0;
-  void select(document.body || document.documentElement);
-  savePrefs();
+  updateCopyControls();
+  void select(document.body || document.documentElement, false, true);
 };
 btn("sel-visible").onclick = () => {
   prefs.scope = "visible";
   extras.length = 0;
   history.length = 0;
-  void select(document.body || document.documentElement);
-  savePrefs();
+  updateCopyControls();
+  void select(document.body || document.documentElement, false, true);
 };
 btn("sel-inspect").onclick = () => btn("inspect").click();
 
@@ -1546,14 +1753,14 @@ btn("vp-preview-btn").onclick = () => {
     }),
   );
 };
-btn("vp-capture-go").onclick = () => {
-  closeAllPopovers();
-  startSession("start");
+btn("vp-apply-copy").onclick = () => {
+  togglePopover("#popover-copy", "copy-chevron");
 };
 btn("retry-failed").onclick = () => startSession("retry");
 btn("recapture").onclick = () => {
   captureState = undefined;
   payload = "";
+  lastTransferSucceeded = false;
   startSession("start");
 };
 btn("discard").onclick = () => {
@@ -1563,54 +1770,102 @@ btn("discard").onclick = () => {
   captureState = undefined;
   retryIds = [];
   payload = "";
+  lastTransferSucceeded = false;
   renderStates();
   updateCopyControls();
   toast.show("Capture discarded.");
 };
 
-// Unified Copy split action & dropdown
+// Unified Copy split action & explicit Copy panel
+const triggerPrimaryCopy = () => {
+  const effective: CopyMode = selectedViewports().length > 1 ? "plugin" : prefs.copyMode;
+  void executeTransfer(effective);
+};
 copyPrimary.onclick = (e) => {
   if (!e.isTrusted || running) return;
-  void executeTransfer(prefs.copyMode);
+  triggerPrimaryCopy();
+};
+btn("copy-panel-go").onclick = (e) => {
+  if (!e.isTrusted || running) return;
+  triggerPrimaryCopy();
 };
 copyChevron.onclick = () => {
   syncCopyModeMenu();
+  updateCopyControls();
   togglePopover("#popover-copy", "copy-chevron");
 };
 btn("copy-pop-close").onclick = () => closeAllPopovers();
+btn("warn-pop-close").onclick = () => closeAllPopovers();
+btn("warn-retry-hidden").onclick = () => {
+  closeAllPopovers();
+  void retryIncludingHiddenText();
+};
+btn("warn-switch-adv").onclick = () => {
+  prefs.copyMode = "plugin";
+  savePrefs();
+  updateCopyControls();
+  closeAllPopovers();
+  if (payload) void transferAsPluginBundle(payload, "");
+  else void executeTransfer("plugin");
+};
+btn("scope-element").onclick = () => {
+  if (!target || !target.isConnected) {
+    toast.show("Click an element on the page first.");
+    return;
+  }
+  prefs.scope = "element";
+  lastTransferSucceeded = false;
+  updateCopyControls();
+  void runCapture();
+};
+btn("scope-full").onclick = () => {
+  prefs.scope = "full";
+  extras.length = 0;
+  history.length = 0;
+  lastTransferSucceeded = false;
+  updateCopyControls();
+  void select(document.body || document.documentElement, false, true);
+};
+btn("scope-visible").onclick = () => {
+  prefs.scope = "visible";
+  extras.length = 0;
+  history.length = 0;
+  lastTransferSucceeded = false;
+  updateCopyControls();
+  void select(document.body || document.documentElement, false, true);
+};
 btn("mode-plugin").onclick = () => {
   prefs.copyMode = "plugin";
   savePrefs();
   syncCopyModeMenu();
   updateCopyControls();
-  closeAllPopovers();
-  toast.show("Default set to Copy to Figma (Plugin Import).");
 };
 btn("mode-quick").onclick = () => {
+  if (selectedViewports().length > 1) return;
   prefs.copyMode = "quick";
   savePrefs();
   syncCopyModeMenu();
   updateCopyControls();
-  closeAllPopovers();
-  toast.show("Default set to Quick Copy (Beta Direct Canvas Paste).");
 };
-btn("copy-opt-element").onclick = () => {
-  prefs.scope = "element";
+btn("quick-font-orig").onclick = () => {
+  prefs.fontMode = "original";
   savePrefs();
-  closeAllPopovers();
-  void executeTransfer(prefs.copyMode);
+  syncCopyModeMenu();
 };
-btn("copy-opt-full").onclick = () => {
-  prefs.scope = "full";
+btn("quick-font-inter").onclick = () => {
+  prefs.fontMode = "inter";
   savePrefs();
-  closeAllPopovers();
-  void select(document.body || document.documentElement).then(() => executeTransfer(prefs.copyMode));
+  syncCopyModeMenu();
 };
-btn("copy-opt-visible").onclick = () => {
-  prefs.scope = "visible";
+btn("quick-switch-adv").onclick = () => {
+  prefs.copyMode = "plugin";
   savePrefs();
-  closeAllPopovers();
-  void select(document.body || document.documentElement).then(() => executeTransfer(prefs.copyMode));
+  syncCopyModeMenu();
+  updateCopyControls();
+};
+btn("copy-edit-sizes").onclick = () => {
+  renderViewportPopover();
+  togglePopover("#popover-responsive", "tool-responsive");
 };
 btn("download").onclick = () => {
   closeAllPopovers();
@@ -1636,126 +1891,10 @@ btn("more-btn").onclick = () => {
   }
 };
 btn("more-close").onclick = () => closeAllPopovers();
-
-// Capture bar handlers
-let captureBarVisible = false;
-const captureBar = get("#capture-bar");
-const captureDeviceBtn = get("#capture-device");
-const captureDeviceLabel = get("#capture-device-label");
-const captureDeviceMenu = get("#capture-device-menu");
-let captureDevice = "current";
-
-function showCaptureBar() {
-  if (!captureBarVisible) {
-    captureBar.hidden = false;
-    captureBarVisible = true;
-  }
-}
-
-function hideCaptureBar() {
-  if (captureBarVisible) {
-    captureBar.hidden = true;
-    captureBarVisible = false;
-    captureDeviceMenu.hidden = true;
-    captureDeviceBtn.setAttribute("aria-expanded", "false");
-  }
-}
-
-function toggleCaptureBar() {
-  if (captureBarVisible) {
-    hideCaptureBar();
-  } else {
-    showCaptureBar();
-  }
-}
-
-// Figma logo (dock-grip) click toggles capture bar
-const dockGrip = get("#dock-grip");
-dockGrip.onclick = (e) => {
-  if (!e.isTrusted) return;
-  toggleCaptureBar();
-};
-
-captureDeviceBtn.onclick = (e) => {
-  e.stopPropagation();
-  const open = captureDeviceMenu.hidden;
-  captureDeviceMenu.hidden = !open;
-  captureDeviceBtn.setAttribute("aria-expanded", String(open));
-};
-
-captureDeviceMenu.querySelectorAll("button").forEach((btn) => {
-  btn.onclick = () => {
-    captureDevice = btn.dataset.device || "current";
-    captureDeviceLabel.textContent = btn.textContent;
-    captureDeviceMenu.hidden = true;
-    captureDeviceBtn.setAttribute("aria-expanded", "false");
-    // Update responsive selection to match
-    updateCaptureDevice(captureDevice);
-  };
-});
-
-get("#capture-fullpage").onclick = async (e) => {
-  if (!e.isTrusted || running) return;
-  hideCaptureBar();
-  prefs.scope = "full";
-  savePrefs();
-  await select(document.body || document.documentElement);
-  void executeTransfer(prefs.copyMode);
-};
-
-get("#capture-select").onclick = async (e) => {
-  if (!e.isTrusted || running) return;
-  hideCaptureBar();
-  prefs.scope = "element";
-  savePrefs();
-  // Enter selection mode
-  locked = false;
-  selectMode = true;
-  function updateSelectionMode() {
-    btn("tool-select").setAttribute("aria-pressed", String(selectMode));
-    toast.show(selectMode ? "Select mode active." : "Browse mode active — interact with the page normally.");
-  }
-  updateSelectionMode();
-  void executeTransfer(prefs.copyMode);
-};
-
-get("#capture-close").onclick = (e) => {
-  if (!e.isTrusted) return;
-  hideCaptureBar();
-};
-
-// Capture settings popover
-const captureSettingsPopover = get("#capture-settings-popover");
-const captureSettingsBtn = get("#capture-device");
-captureSettingsBtn.addEventListener("contextmenu", (e) => {
-  e.preventDefault();
-  e.stopPropagation();
-  const open = captureSettingsPopover.hidden;
+btn("how-it-works-btn").onclick = () => {
   closeAllPopovers();
-  captureSettingsPopover.hidden = !open;
-});
-
-get("#capture-settings-close").onclick = () => {
-  captureSettingsPopover.hidden = true;
+  get("#onboard-bar").hidden = false;
 };
-
-function updateCaptureDevice(device: string) {
-  // Map device to viewport presets
-  const deviceToViewport: Record<string, string> = {
-    current: "current",
-    desktop: "desktop",
-    tablet: "tablet-portrait",
-    mobile: "mobile",
-  };
-  const vpId = deviceToViewport[device] || "current";
-  // Update the responsive panel selection
-  const checkbox = shadow.querySelector<HTMLInputElement>(`input[data-vp="${vpId}"]`);
-  if (checkbox && !checkbox.checked) {
-    checkbox.checked = true;
-    checkbox.dispatchEvent(new Event("change"));
-  }
-  toast.show(`Capture device: ${device}`);
-}
 for (const [tabId, paneId] of [
   ["more-tab-tools", "more-pane-tools"],
   ["more-tab-history", "more-pane-history"],
@@ -1938,8 +2077,9 @@ btn("theme-capture-btn").onclick = async (e) => {
 
 btn("exit").onclick = stop;
 btn("retry").onclick = (e) => { if (e.isTrusted && target) void runCapture(true); };
-scrollOpt.onchange = () => { prefs.includeScrollable = scrollOpt.checked; savePrefs(); if (target) void runCapture(); };
-mapStatesInput.onchange = () => { prefs.mapStates = mapStatesInput.checked; savePrefs(); if (target) void runCapture(); };
+scrollOpt.onchange = () => { prefs.includeScrollable = scrollOpt.checked; savePrefs(); updateCopyControls(); if (target) void runCapture(); };
+mapStatesInput.onchange = () => { prefs.mapStates = mapStatesInput.checked; savePrefs(); updateCopyControls(); if (target) void runCapture(); };
+hiddenOpacityInput.onchange = () => { prefs.includeHiddenOpacity0 = hiddenOpacityInput.checked; savePrefs(); if (target) void runCapture(); };
 for (const privId of ["#priv-emails", "#priv-tokens"]) {
   get<HTMLInputElement>(privId).onchange = () => {
     quickKey = "";
@@ -1948,12 +2088,6 @@ for (const privId of ["#priv-emails", "#priv-tokens"]) {
   };
 }
 allowFrameInput.onchange = () => { prefs.allowFrame = allowFrameInput.checked; savePrefs(); updateCopyControls(); };
-
-// Capture settings popover checkboxes
-get<HTMLInputElement>("#cap-opt-full").onchange = () => { prefs.fullPage = get<HTMLInputElement>("#cap-opt-full").checked; savePrefs(); };
-get<HTMLInputElement>("#cap-opt-scroll").onchange = () => { prefs.nestedScrollables = get<HTMLInputElement>("#cap-opt-scroll").checked; savePrefs(); };
-get<HTMLInputElement>("#cap-opt-frame").onchange = () => { prefs.allowFrame = get<HTMLInputElement>("#cap-opt-frame").checked; savePrefs(); allowFrameInput.checked = prefs.allowFrame; updateCopyControls(); };
-get<HTMLInputElement>("#cap-opt-map").onchange = () => { prefs.mapStates = get<HTMLInputElement>("#cap-opt-map").checked; savePrefs(); mapStatesInput.checked = prefs.mapStates; };
 get("#clipboard-budget").addEventListener("change", () => {
   const el = get<HTMLInputElement>("#clipboard-budget");
   prefs.clipboardMB = Math.min(128, Math.max(1, Number(el.value) || 24));
@@ -2177,14 +2311,12 @@ for (const type of ["pointerdown", "mousedown", "mouseup", "pointerup", "click"]
     e.stopImmediatePropagation();
     if (type === "click" && e instanceof MouseEvent) {
       const picked = smartTarget(e.target, e.altKey);
-      if (prefs.scope !== "element") {
-        prefs.scope = "element";
-        savePrefs();
-      }
+      prefs.scope = "element";
       if (e.shiftKey && target) {
         const i = extras.indexOf(picked);
         if (i >= 0) extras.splice(i, 1);
         else if (picked !== target) extras.push(picked);
+        updateCopyControls();
         void runCapture();
       } else {
         extras.length = 0;
@@ -2197,12 +2329,28 @@ for (const type of ["pointerdown", "mousedown", "mouseup", "pointerup", "click"]
 
 let hudInputFocused = false;
 shadow.addEventListener("focusin", (e) => {
-  hudInputFocused = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+  hudInputFocused = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || (e.target as HTMLElement)?.isContentEditable;
 });
 shadow.addEventListener("focusout", () => { hudInputFocused = false; });
 
+function isEditableTarget(e: KeyboardEvent): boolean {
+  if (hudInputFocused) return true;
+  const check = (node: unknown) =>
+    node instanceof HTMLInputElement ||
+    node instanceof HTMLTextAreaElement ||
+    node instanceof HTMLSelectElement ||
+    (node instanceof HTMLElement &&
+      (node.isContentEditable || node.getAttribute("role") === "textbox"));
+  if (check(e.target) || check(document.activeElement)) return true;
+  if (typeof e.composedPath === "function") {
+    for (const node of e.composedPath()) {
+      if (check(node)) return true;
+    }
+  }
+  return false;
+}
+
 window.addEventListener("keydown", (e) => {
-  if (hudInputFocused && e.key !== "Escape") return;
   if (!e.isTrusted) return;
   if (e.key === "Escape") {
     e.preventDefault();
@@ -2216,6 +2364,7 @@ window.addEventListener("keydown", (e) => {
     else stop();
     return;
   }
+  if (isEditableTarget(e)) return;
   if (["ArrowUp", "ArrowDown"].includes(e.key)) {
     e.preventDefault();
     e.stopImmediatePropagation();

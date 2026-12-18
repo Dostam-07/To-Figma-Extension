@@ -6,6 +6,7 @@ import { SAFE_CLIPBOARD_BYTES } from "../shared/transfer";
 export interface DirectPasteOptions {
   budget?: number;
   rasterizeSmallSvgs?: boolean;
+  fontMode?: "original" | "inter";
 }
 
 export interface DirectPasteOutcome {
@@ -101,7 +102,10 @@ export async function copyDirectFigmaPaste(
 
   let result: FigmaClipboardResult;
   try {
-    result = buildFigmaClipboardPayload(capture, { svgRasterAssets });
+    result = buildFigmaClipboardPayload(capture, {
+      svgRasterAssets,
+      fontMode: options.fontMode,
+    });
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err);
     return {
@@ -135,11 +139,15 @@ export async function copyDirectFigmaPaste(
       await navigator.clipboard.write([toClipboardItem(result.html)]);
       const warnNote =
         result.warnings.length > 0 ? ` (${result.warnings[0]})` : "";
+      const fontNote =
+        result.requestedFonts.length > 0
+          ? ` Figma may ask to replace ${result.requestedFonts.join(", ")}.`
+          : "";
       return {
         ok: true,
         bytes: byteSize,
         result,
-        message: `Copied native Figma HTML (Ctrl/Cmd+V). ${result.stats.nodes} layers, ${result.stats.autoLayouts} Auto Layout.${warnNote}`,
+        message: `Copied native Figma HTML (Ctrl/Cmd+V). ${result.stats.nodes} layers, ${result.stats.autoLayouts} Auto Layout.${warnNote}${fontNote}`,
       };
     } catch (err) {
       clipboardError = err instanceof Error ? err.message : String(err);

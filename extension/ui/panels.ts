@@ -421,3 +421,198 @@ export function renderResponsiveCards(
     });
   }
 }
+
+export function renderCopySizeChips(
+  shadow: ShadowRoot,
+  selectedIds: string[],
+  sizes: Record<string, [number, number]>,
+  custom: { on: boolean; width: number; height: number },
+  onToggle: (id: string) => void,
+) {
+  const host = shadow.querySelector<HTMLElement>("#copy-adv-chips");
+  if (!host) return;
+  const presets: Array<{ id: string; label: string }> = [
+    { id: "current", label: `Current (${window.innerWidth}×${window.innerHeight})` },
+    { id: "desktop", label: `Desktop (${(sizes["desktop"] ?? [1440, 900]).join("×")})` },
+    { id: "tablet-portrait", label: `Tablet (${(sizes["tablet-portrait"] ?? [768, 1024]).join("×")})` },
+    { id: "mobile", label: `Mobile (${(sizes["mobile"] ?? [390, 844]).join("×")})` },
+  ];
+  if (custom.on || selectedIds.includes("custom")) {
+    presets.push({ id: "custom", label: `Custom (${custom.width}×${custom.height})` });
+  }
+  host.replaceChildren(
+    ...presets.map((p) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "size-chip";
+      b.dataset.copyVp = p.id;
+      b.setAttribute("aria-pressed", String(selectedIds.includes(p.id)));
+      b.textContent = p.label;
+      b.onclick = () => onToggle(p.id);
+      return b;
+    }),
+  );
+}
+
+export interface WarningGroupView {
+  title: string;
+  items: string[];
+  suggestion?: string;
+}
+
+export function renderWarningsDetails(
+  shadow: ShadowRoot,
+  opts: {
+    capture?: {
+      warnings?: string[];
+      meta?: {
+        textIntegrity?: {
+          domVisibleTextNodes: number;
+          capturedTextLayers: number;
+          skipped: Record<string, number>;
+          skeletonsDetected: number;
+          settledTimedOut: boolean;
+        };
+        truncation?: {
+          truncated: boolean;
+          nodesOmitted: number;
+          maxNodes: number;
+        };
+      };
+    };
+    requestedFonts?: string[];
+    extraWarnings?: string[];
+  },
+) {
+  const summaryEl = shadow.querySelector<HTMLElement>("#warn-summary");
+  const groupsEl = shadow.querySelector<HTMLElement>("#warn-groups");
+  const retryHiddenBtn = shadow.querySelector<HTMLButtonElement>("#warn-retry-hidden");
+  const switchAdvBtn = shadow.querySelector<HTMLButtonElement>("#warn-switch-adv");
+  if (!summaryEl || !groupsEl) return;
+
+  const ti = opts.capture?.meta?.textIntegrity;
+  const trunc = opts.capture?.meta?.truncation;
+  const rawWarnings = [...(opts.capture?.warnings ?? []), ...(opts.extraWarnings ?? [])];
+  const groups: WarningGroupView[] = [];
+
+  // Text group
+  const textItems: string[] = [];
+  if (ti) {
+    textItems.push(
+      `Captured ${ti.capturedTextLayers} text layers out of ${ti.domVisibleTextNodes} visible DOM text nodes.`,
+    );
+    const skippedReasons = Object.entries(ti.skipped).filter(([, n]) => n > 0);
+    for (const [reason, n] of skippedReasons) {
+      const label =
+        reason === "opacity0"
+          ? `${n} hidden by opacity: 0 (animation or reveal state)`
+          : reason === "visibilityHidden"
+            ? `${n} hidden by visibility: hidden`
+            : reason === "displayNone"
+              ? `${n} hidden by display: none`
+              : reason === "transparentFill"
+                ? `${n} skipped (transparent text fill)`
+                : reason === "nodeLimit"
+                  ? `${n} omitted at node limit`
+                  : `${n} skipped (${reason})`;
+      textItems.push(label);
+    }
+    if (ti.settledTimedOut) {
+      textItems.push("Page animations or loading indicators took longer than the wait cap; some late content may be missing.");
+    }
+    if (ti.skeletonsDetected > 0) {
+      textItems.push(`${ti.skeletonsDetected} skeleton/loading placeholder(s) were tagged as skeleton layers.`);
+    }
+  }
+  for (const w of rawWarnings) {
+    if (/text|inline|opacity|gradient text/i.test(w)) textItems.push(w);
+  }
+  if (textItems.length) {
+    groups.push({
+      title: "Text & Readiness",
+      items: [...new Set(textItems)].slice(0, 8),
+      suggestion: ti?.skipped?.opacity0 ? "Click 'Include hidden text' below if animated copy was still faded out." : undefined,
+    });
+  }
+
+  // Fonts group
+  const fontItems: string[] = [];
+  if (opts.requestedFonts?.length) {
+    fontItems.push(
+      `Figma may ask to replace: ${opts.requestedFonts.join(", ")}. Choose a replacement in Figma and press Replace fonts.`,
+    );
+  }
+  if (fontItems.length) {
+    groups.push({
+      title: "Fonts",
+      items: fontItems,
+      suggestion: "Tip: Switch Quick Copy Fonts to 'Use Inter' to paste without replacement prompts.",
+    });
+  }
+
+  // Vectors & Images group
+  const mediaItems = rawWarnings.filter((w) => /svg|vector|image|canvas|background|surface/i.test(w));
+  if (mediaItems.length) {
+    groups.push({
+      title: "Images & Vectors",
+      items: [...new Set(mediaItems)].slice(0, 8),
+      suggestion: "Use Advanced Copy for editable vector layers and full plugin asset handling.",
+    });
+  }
+
+  // Size / Truncation group
+  const sizeItems = rawWarnings.filter((w) => /node|truncat|limit|budget|scroll/i.test(w));
+  if (trunc?.truncated) {
+    sizeItems.unshift(`Truncated at ${trunc.maxNodes} nodes (${trunc.nodesOmitted} elements omitted).`);
+  }
+  if (sizeItems.length) {
+    groups.push({
+      title: "Size & Limits",
+      items: [...new Set(sizeItems)].slice(0, 6),
+      suggestion: "Select a smaller component or switch to Advanced Copy for multi-section/full-page imports.",
+    });
+  }
+
+  // Other warnings
+  const covered = new Set([...textItems, ...mediaItems, ...sizeItems]);
+  const otherItems = rawWarnings.filter((w) => !covered.has(w));
+  if (otherItems.length) {
+    groups.push({
+      title: "Layout & Styles",
+      items: [...new Set(otherItems)].slice(0, 6),
+    });
+  }
+
+  if (retryHiddenBtn) retryHiddenBtn.hidden = !(ti && (ti.skipped.opacity0 ?? 0) > 0);
+  if (switchAdvBtn) switchAdvBtn.hidden = !(trunc?.truncated || mediaItems.length > 0);
+
+  if (!groups.length) {
+    summaryEl.textContent = "All visible content captured with no warnings.";
+    groupsEl.innerHTML = "";
+    return;
+  }
+
+  summaryEl.textContent = `${groups.length} notice group${groups.length === 1 ? "" : "s"}`;
+  groupsEl.replaceChildren(
+    ...groups.map((g) => {
+      const box = document.createElement("div");
+      box.className = "warn-group";
+      const h = document.createElement("h4");
+      h.textContent = g.title;
+      const ul = document.createElement("ul");
+      for (const item of g.items) {
+        const li = document.createElement("li");
+        li.textContent = item;
+        ul.append(li);
+      }
+      box.append(h, ul);
+      if (g.suggestion) {
+        const s = document.createElement("div");
+        s.className = "warn-suggestion";
+        s.textContent = g.suggestion;
+        box.append(s);
+      }
+      return box;
+    }),
+  );
+}

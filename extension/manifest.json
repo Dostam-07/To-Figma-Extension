@@ -10,7 +10,7 @@
     "128": "icons/128.png"
   },
   "action": {
-    "default_title": "Select an element to copy to Figma",
+    "default_title": "To Figma: Open design dock to inspect and copy to Figma",
     "default_icon": {
       "16": "icons/16.png",
       "32": "icons/32.png"

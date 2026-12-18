@@ -15,6 +15,20 @@
   - **Test D (Responsive capture with Quick Copy selected):** Both Chromium and Edge captured 2 viewports, preserved `prefs.copyMode = "quick"`, did not silently switch to a plugin bundle, and offered **Use Advanced Import** and **Save bundle**.
   - **Open Figma Desktop acceptance:** Live `0.3.15` paste/import inside the Figma Desktop application window was not executed in this automated session and remains pending.
 
+## Phase 0 live text reproduction on https://shikshagraha.org/
+
+Measured on the unmodified 0.3.15 capture and Kiwi encoder in headless Chromium before applying Phase 1 behavior changes:
+
+- **Full-page at `1440 × 900` (`at-load`, `after-2.5s`, `after-scroll`):**
+  - `scrollHeight: 11112`, DOM non-empty text nodes: `222`, DOM visible text nodes: `187` (`displayNone: 17`, `visibilityHidden: 18`, `opacity0: 0` settled, `bgClipText: 0`, `skeletonLike: 0`). Note an independent `domcontentloaded` probe at `938 × 900` measured `52` ancestor/decorative elements with `opacity: 0` (`54` at `networkidle`), and `at-load` at `1440 × 900` caught live CSS fade transitions mid-flight (`div opacity: 0.954493` and `0.0455075`).
+  - `Capture` emitted `178` text layers (`captureMultiRunTexts: 8`, `captureTransparentTexts: 0`); `buildFigmaClipboardPayload` emitted `703` Kiwi nodes (`12,962,287` HTML bytes), `178` decoded `TEXT` nodes, `0` empty `fillPaints`.
+- **Full-page at `938 × 900` (`networkidle`):**
+  - `rootBox: 938 × 11121.77`, DOM visible text nodes: `204`, `Capture` + decoded Kiwi `TEXT` nodes: `199–200` (`emptyChars: 0`, `zeroSize: 0`), `backdropFilter: blur(10px)` on `.states` (`475.7 × 42`). The only visible text omitted vs DOM walk was `Slide 2 of 3.` (sr-only zero box); `.gray-box` links (`Explore System Leadership`, etc.) were split into measured line fragments because `<i>` inside `<p class="link-btn">` broke `inlineText()`.
+- **Root causes confirmed across P0-1 Causes 1–8:**
+  - **Cause 6 (Font resolution, HIGH):** Full-page Kiwi payload emitted **11** distinct `{ family, style, postscript: "" }` combinations including unmapped CSS generic `"monospace"` (`Semi Bold Italic` x12, `Extra Bold Italic` x5), `"Source Sans 3"` (`Light`, `Light Italic`, `Medium`, `Semi Bold`, `Bold`), and `"Comfortaa"` (`Light`, `Regular`, `Semi Bold`, `Bold`, `Extra Bold`), without style candidate resolution or any pre-paste font notice / `"Use Inter"` option.
+  - **Cause 5 (Rich text dropped, CONFIRMED):** `8` captured text layers contained multiple `text.runs`, all flattened to a single style in `shared/figma-kiwi.ts`.
+  - **Causes 1–3 & 7 (Silent skips, weak `stable()`, no scroll-through, no accounting, CONFIRMED):** Live mid-flight fades (`opacity: 0.0455–0.9545`) were captured at load; `capture.ts` silently dropped hidden nodes without per-reason skip counters; `wait.ts` `stable()` ignored `document.getAnimations()`, scroll reveals, and `[aria-busy]`/skeleton states; `background-clip: text` / `-webkit-text-fill-color` were unhandled in code (`0` occurrences on `shikshagraha.org` itself).
+
 ## 0.3.14 browser toolkit and Figma Desktop trials
 
 - **Redesigned dock verified on a live site.** The compact single-row dock was captured in Chromium against https://shikshagraha.org/ at 1280 × 760: measured 586.9 × 52 px, dark and light themes reachable through More → Settings → Theme, 80 asset cards found, 3 colour swatches, and working selection, inspector, measurement, responsive and copy popovers. The media are in `docs/media/` (`browser-dock-dark.png`, `browser-dock-light.png`, `hover-selection.png`, `element-selection.png`, `inspector-panel.png`, `measurement-tool.png`, `color-picker.png`, `asset-browser.png`, `responsive-popover.png`, `copy-dropdown.png`).

@@ -1,4 +1,4 @@
-import { bounded } from "./wait";
+import { bounded, settleForCapture, type SettleOutcome } from "./wait";
 import { routeKey } from "../shared/identity";
 import {
   sanitizeSourceUrl,
@@ -13,7 +13,7 @@ import { captureFrameSurface, captureSurface, hasCanvasPixels, isMapFrame, tileP
 import { mapInfoOf, type MapInfo } from "./map-model";
 import { discoverHoverStates } from "./map-states";
 import { combineCaptureVariants } from "../shared/bundle";
-import { alignment as textAlignment, inlineText, localFontHints, measuredLine, textStyle } from "./inline-text";
+import { alignment as textAlignment, inlineText, localFontHints, measuredLine, resolveTextColor, textStyle } from "./inline-text";
 import { applyPrivacyRedaction, type PrivacyFilterOptions } from "./toolkit/privacy";
 
 export function discoverBreakpoints(doc: Document = document): number[] {
@@ -517,21 +517,38 @@ function lines(
   warn: (msg: string) => void,
   clip?: ClipRect,
   fonts?: ReturnType<typeof localFontHints>,
+  onSkip?: (reason: "visibilityHidden" | "textSecurity" | "emptyRect" | "clipped" | "transparentFill") => void,
 ): Layer[] {
-  if (
-    !n.data.trim() ||
-    s.visibility !== "visible" ||
-    s.getPropertyValue("-webkit-text-security") !== "none"
-  ) {
+  if (!n.data.trim()) return [];
+  if (s.visibility !== "visible") {
+    onSkip?.("visibilityHidden");
+    return [];
+  }
+  if (s.getPropertyValue("-webkit-text-security") !== "none") {
+    onSkip?.("textSecurity");
     return [];
   }
   const range = doc.createRange();
   range.selectNodeContents(n);
   const bounds = range.getBoundingClientRect();
-  if (!bounds.width || !bounds.height) return [];
-  if (outsideClip(bounds, clip)) return [];
+  if (!bounds.width || !bounds.height) {
+    onSkip?.("emptyRect");
+    return [];
+  }
+  if (outsideClip(bounds, clip)) {
+    onSkip?.("clipped");
+    return [];
+  }
   const rects = Array.from(range.getClientRects()).filter(r => r.width > 0 && r.height > 0);
-  if (!rects.length) return [];
+  if (!rects.length) {
+    onSkip?.("emptyRect");
+    return [];
+  }
+  const resolvedColor = resolveTextColor(s, warn);
+  if (resolvedColor.a <= 0.001) {
+    onSkip?.("transparentFill");
+    return [];
+  }
   const line = measuredLine(s, rects);
   if (!["none", "uppercase", "lowercase"].includes(s.textTransform)) warn("CSS text case may differ");
   const fragments: { value: string; rect: DOMRect }[] = [];
@@ -568,7 +585,11 @@ function lines(
     value = /^(pre|pre-wrap|break-spaces)$/.test(s.whiteSpace)
       ? value.replace(/[\r\n]+$/, "")
       : value.trim().replace(/[\t\n\f\r ]+/g, " ");
-    if (!value || outsideClip(rect, clip)) return [];
+    if (!value) return [];
+    if (outsideClip(rect, clip)) {
+      onSkip?.("clipped");
+      return [];
+    }
     return [{
       ...blank(),
       kind: "text",
@@ -579,7 +600,7 @@ function lines(
         w: Math.ceil(rect.width * 100) / 100,
         h: line,
       },
-      text: { ...textStyle(s, line, fonts), value, align: textAlignment(s) },
+      text: { ...textStyle(s, line, fonts, warn), color: resolvedColor, value, align: textAlignment(s) },
     }];
   });
 }
@@ -605,6 +626,8 @@ export type CaptureOptions = {
   captureMapStates?: boolean;
   maxMapStates?: number;
   privacy?: Partial<PrivacyFilterOptions>;
+  includeHiddenOpacity0?: boolean;
+  settle?: boolean;
 };
 
 function applyPrivacyFilter(cap: Capture, privacy?: Partial<PrivacyFilterOptions>): Capture {
@@ -696,6 +719,56 @@ export async function captureSelection(
   let inaccessibleFrames = 0;
   let surfaceAttempts = 0;
   let surfaceBytes = 0;
+  let skeletonsDetected = 0;
+  const textSkipped = {
+    opacity0: 0,
+    visibilityHidden: 0,
+    displayNone: 0,
+    contentVisibilityHidden: 0,
+    clipped: 0,
+    privateField: 0,
+    textSecurity: 0,
+    transparentFill: 0,
+    emptyRect: 0,
+    nodeLimit: 0,
+  };
+  let settleOutcome: SettleOutcome = {
+    settled: true,
+    settledTimedOut: false,
+    scrolledThrough: false,
+  };
+  if (options.settle !== false) {
+    settleOutcome = await settleForCapture(ownerWin, targets[0], signal, {
+      fullPage: fullPage && !options.visible,
+      scrollThrough:
+        !options.visible &&
+        (fullPage ||
+          targets[0] === ownerDoc.body ||
+          targets[0] === ownerDoc.documentElement),
+      maxScrollExtent,
+    });
+    if (settleOutcome.settledTimedOut) {
+      warnings.add("Page was still loading; some content may be missing");
+    }
+  }
+  function countTextDescendants(rootNode: Node): number {
+    let total = 0;
+    try {
+      const walker = ownerDoc.createTreeWalker(rootNode, NodeFilter.SHOW_TEXT);
+      let node: Node | null;
+      while ((node = walker.nextNode())) {
+        if (!(node as Text).data.trim()) continue;
+        const p = node.parentElement;
+        if (p && p.closest("script,style,noscript,template,[data-to-figma-overlay]")) {
+          continue;
+        }
+        total++;
+      }
+    } catch {
+      /* ignore disconnected nodes */
+    }
+    return total;
+  }
   const unreadableFrameSurfaces = new WeakSet<Document>();
   const svgLayerByElement = new WeakMap<Element, Layer>();
   const svgTextByElement = new WeakMap<Element, string>();
@@ -1078,6 +1151,7 @@ export async function captureSelection(
   ): Promise<Layer[]> {
     if (count >= maxNodes) {
       nodesOmitted++;
+      textSkipped.nodeLimit += countTextDescendants(el);
       const msg = `Node limit (${maxNodes}) reached; remaining subtree omitted`;
       warnings.add(msg);
       truncationReasons.add(msg);
@@ -1093,17 +1167,32 @@ export async function captureSelection(
       if (
         !el.matches("script,style,noscript,template,[data-to-figma-overlay]")
       ) {
+        textSkipped.privateField += countTextDescendants(el);
         warnings.add("Private or editable field omitted");
       }
       return [];
     }
     const s = parentWin.getComputedStyle(el);
-    if (
-      s.display === "none" ||
-      s.visibility !== "visible" ||
-      +s.opacity === 0 ||
-      s.contentVisibility === "hidden"
-    ) {
+    if (s.display === "none") {
+      textSkipped.displayNone += countTextDescendants(el);
+      return [];
+    }
+    if (s.visibility !== "visible") {
+      textSkipped.visibilityHidden += countTextDescendants(el);
+      return [];
+    }
+    let forcedVisibleOpacity = false;
+    if (+s.opacity === 0) {
+      const hiddenTexts = countTextDescendants(el);
+      if (!options.includeHiddenOpacity0) {
+        textSkipped.opacity0 += hiddenTexts;
+        return [];
+      }
+      forcedVisibleOpacity = true;
+      if (hiddenTexts > 0) warnings.add("Included hidden text (opacity: 0)");
+    }
+    if (s.contentVisibility === "hidden") {
+      textSkipped.contentVisibilityHidden += countTextDescendants(el);
       return [];
     }
     if (
@@ -1187,6 +1276,7 @@ export async function captureSelection(
     }
     if (!isRoot && outsideClip(b, clip)) {
       nodesOmitted++;
+      textSkipped.clipped += countTextDescendants(el);
       return [];
     }
     const name = labelFor(el);
@@ -1203,13 +1293,28 @@ export async function captureSelection(
         return "fixed" as const;
       }
     };
-    const role = el.matches("a,button,[role=button]")
-      ? ("action" as const)
-      : el.matches("h1,h2,h3,h4,h5,h6")
-        ? ("heading" as const)
-        : el.matches("p")
-          ? ("paragraph" as const)
-          : undefined;
+    const clsStr = typeof el.className === "string" ? el.className : "";
+    const isSkeleton =
+      b.width >= 24 &&
+      b.height >= 10 &&
+      (el.getAttribute("aria-busy") === "true" ||
+        el.hasAttribute("data-skeleton") ||
+        el.getAttribute("data-loading") === "true" ||
+        (/\b(?:skeleton|shimmer|placeholder|loading-placeholder)\b/i.test(clsStr) &&
+          !(el as HTMLElement).innerText?.trim()));
+    if (isSkeleton) {
+      skeletonsDetected++;
+      warn("Skeleton/loading placeholder detected");
+    }
+    const role = isSkeleton
+      ? ("skeleton" as const)
+      : el.matches("a,button,[role=button]")
+        ? ("action" as const)
+        : el.matches("h1,h2,h3,h4,h5,h6")
+          ? ("heading" as const)
+          : el.matches("p")
+            ? ("paragraph" as const)
+            : undefined;
     // Detect interactive state
     const interactiveState = (() => {
       if (el.matches(":hover")) return "hover";
@@ -1218,6 +1323,7 @@ export async function captureSelection(
       return "normal";
     })() as "normal" | "hover" | "focus" | "active";
     const appeared = appearance(s, warn);
+    if (forcedVisibleOpacity) appeared.opacity = 1;
     const wrapperScore = (() => {
       let score = 0;
       if (el.localName === "div" || el.localName === "section" || el.localName === "span") score += 2;
@@ -1611,7 +1717,9 @@ export async function captureSelection(
       el.localName === "details" && !el.hasAttribute("open");
 
     const ownedText = !closedDetails && !node.scroll
-      ? inlineText(el, b, s, node.padding, parentWin, excluded, warn, fontHints(parentDoc))
+      ? inlineText(el, b, s, node.padding, parentWin, excluded, warn, fontHints(parentDoc), (reason) => {
+          textSkipped[reason]++;
+        })
       : undefined;
     if (ownedText) {
       ownedText.text.metrics!.owner = el.localName + "[" + sourceIndex + "]";
@@ -1636,7 +1744,19 @@ export async function captureSelection(
       }
       if (child.nodeType === 3) {
         node.children.push(
-          ...lines(child as Text, parentWin.getComputedStyle((child as Text).parentElement ?? el), parentDoc, x, y, warn, nextClip, fontHints(parentDoc)),
+          ...lines(
+            child as Text,
+            parentWin.getComputedStyle((child as Text).parentElement ?? el),
+            parentDoc,
+            x,
+            y,
+            warn,
+            nextClip,
+            fontHints(parentDoc),
+            (reason) => {
+              textSkipped[reason]++;
+            },
+          ),
         );
       } else if (child.nodeType === 1) {
         const childEl = child as Element;
@@ -1783,10 +1903,54 @@ export async function captureSelection(
   const capturedAt = new Date().toISOString();
   const captureId = makeCaptureId();
 
+  const domNonEmptyTextNodes = targets.reduce(
+    (sum, t) => sum + countTextDescendants(t),
+    0,
+  );
+  const domVisibleTextNodes = Math.max(
+    0,
+    domNonEmptyTextNodes -
+      textSkipped.displayNone -
+      textSkipped.visibilityHidden -
+      (options.includeHiddenOpacity0 ? 0 : textSkipped.opacity0) -
+      textSkipped.contentVisibilityHidden,
+  );
+
+  const summarizeTextIntegrity = (rootLayer: Layer) => {
+    let capturedTextLayers = 0;
+    const fonts = new Set<string>();
+    (function walk(layerNode: Layer) {
+      if (layerNode.kind === "text") {
+        capturedTextLayers++;
+        const f = layerNode.text.family.split(",")[0].replace(/['"]/g, "").trim();
+        if (f) fonts.add(f);
+        for (const run of layerNode.text.runs ?? []) {
+          const rf = run.family.split(",")[0].replace(/['"]/g, "").trim();
+          if (rf) fonts.add(rf);
+        }
+      }
+      for (const c of layerNode.children) walk(c);
+    })(rootLayer);
+    if (textSkipped.opacity0 > 0) {
+      warnings.add(`${textSkipped.opacity0} text element(s) skipped (hidden at opacity: 0)`);
+    }
+    return {
+      domNonEmptyTextNodes,
+      domVisibleTextNodes,
+      capturedTextLayers,
+      skipped: { ...textSkipped },
+      settled: settleOutcome.settled,
+      settledTimedOut: settleOutcome.settledTimedOut,
+      requestedFonts: [...fonts].slice(0, 64),
+      skeletonsDetected,
+    };
+  };
+
   const buildMeta = (
     scope: "selection" | "multi" | "full" | "visible",
     mode: "quick" | "multi" | "full",
     selectionCount: number,
+    finalRoot?: Layer,
   ): CaptureMeta => {
     const truncated =
       nodesOmitted > 0 ||
@@ -1816,6 +1980,7 @@ export async function captureSelection(
       },
       theme,
       status: truncated ? "truncated" : "complete",
+      ...(finalRoot ? { textIntegrity: summarizeTextIntegrity(finalRoot) } : {}),
       ...(truncated
         ? {
             truncation: {
@@ -1881,24 +2046,27 @@ export async function captureSelection(
         clip: true,
         children: [content],
       };
+      const visibleMeta = buildMeta("visible", "full", 1, visibleRoot);
       return applyPrivacyFilter({
         version: 1,
         root: visibleRoot,
         assets,
         warnings: [...warnings, "Visible viewport only"],
-        meta: buildMeta("visible", "full", 1),
+        meta: visibleMeta,
       }, options.privacy);
     }
+    const baseMeta = buildMeta(
+      isFull ? "full" : "selection",
+      isFull ? "full" : "quick",
+      1,
+      layer,
+    );
     const baseCapture: Capture = applyPrivacyFilter({
       version: 1,
       root: layer,
       assets,
       warnings: [...warnings],
-      meta: buildMeta(
-        isFull ? "full" : "selection",
-        isFull ? "full" : "quick",
-        1,
-      ),
+      meta: baseMeta,
     }, options.privacy);
     if (!options.captureMapStates) return baseCapture;
     const states = await discoverHoverStates(
@@ -2014,23 +2182,25 @@ export async function captureSelection(
       "Visible viewport only. Content outside the current viewport is clipped",
     );
   }
+  const multiRoot: Layer = {
+    ...blank(),
+    kind: "frame",
+    name: `Selection (${items.length})`,
+    box: {
+      x: 0,
+      y: 0,
+      w: Math.max(1, maxX - minX),
+      h: visible,
+    },
+    ...(options.visible ? { clip: true } : {}),
+    children: items,
+  };
+  const multiMeta = buildMeta("multi", "multi", targets.length, multiRoot);
   return applyPrivacyFilter({
     version: 1,
-    root: {
-      ...blank(),
-      kind: "frame",
-      name: `Selection (${items.length})`,
-      box: {
-        x: 0,
-        y: 0,
-        w: Math.max(1, maxX - minX),
-        h: visible,
-      },
-      ...(options.visible ? { clip: true } : {}),
-      children: items,
-    },
+    root: multiRoot,
     assets,
     warnings: [...warnings],
-    meta: buildMeta("multi", "multi", targets.length),
+    meta: multiMeta,
   }, options.privacy);
 }
