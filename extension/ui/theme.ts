@@ -158,7 +158,8 @@ export const DOCK_STYLES = `<style>
 #dock-grip{width:24px;height:38px;display:inline-flex;align-items:center;justify-content:center;border-radius:7px;color:var(--ui-muted);cursor:grab;user-select:none;flex:none}
 #dock-grip:hover{background:var(--ui-hover);color:var(--ui-ink)}
 #dock-grip:active{cursor:grabbing}
-#dock-brand{width:26px;height:38px;display:inline-flex;align-items:center;justify-content:center;user-select:none;flex:none;pointer-events:none}
+#dock-brand{width:30px;height:38px;padding:0;border:0;border-radius:8px;background:transparent;display:inline-flex;align-items:center;justify-content:center;user-select:none;flex:none;cursor:pointer;transition:background var(--dur)}
+#dock-brand:hover,#dock-brand[aria-expanded="true"]{background:var(--ui-hover)}
 .dock-sep{width:1px;height:22px;background:var(--ui-border);margin:0 3px;flex:none}
 .dock-btn{width:auto;min-width:36px;height:38px;padding:0 9px;border:0;border-radius:8px;background:transparent;color:var(--ui-muted);display:inline-flex;align-items:center;justify-content:center;gap:5px;font-size:12.5px;font-weight:500;white-space:nowrap;cursor:pointer;flex:none;transition:background var(--dur),color var(--dur)}
 .dock-btn.icon-only{width:36px;padding:0}
@@ -203,6 +204,26 @@ button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px so
 .pop-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
 .pop-title{font-size:14px;font-weight:600;color:var(--ui-ink);margin:0}
 .pop-sub{font-size:12.5px;color:var(--ui-muted)}
+
+/* Capture menu: page/component choice + device selector */
+.capture-popover{width:min(94vw,368px);min-width:320px}
+.capture-choice-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.capture-choice{display:flex;align-items:center;gap:9px;padding:10px 11px;border:1px solid var(--ui-border);border-radius:10px;background:var(--ui-elevated);color:var(--ui-ink);text-align:left;cursor:pointer;transition:background var(--dur),border-color var(--dur)}
+.capture-choice:hover{background:var(--ui-hover)}
+.capture-choice[aria-pressed="true"]{border-color:var(--ui-accent);background:var(--ui-accent-soft)}
+.capture-choice-icon{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;background:var(--ui-bg);color:var(--ui-accent);flex:none}
+.capture-choice-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+.capture-choice-text strong{font-size:12.5px;font-weight:600;line-height:1.25}
+.capture-choice-text small{font-size:11px;line-height:1.3;color:var(--ui-muted)}
+.device-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:8px}
+.device-choice{display:flex;flex-direction:column;align-items:center;gap:3px;padding:9px 6px;border:1px solid var(--ui-border);border-radius:10px;background:var(--ui-elevated);color:var(--ui-muted);cursor:pointer;transition:background var(--dur),border-color var(--dur),color var(--dur)}
+.device-choice:hover{background:var(--ui-hover);color:var(--ui-ink)}
+.device-choice[aria-checked="true"]{border-color:var(--ui-accent);background:var(--ui-accent-soft);color:var(--ui-ink)}
+.device-choice strong{font-size:12px;font-weight:600}
+.device-choice small{font-size:10.5px;color:var(--ui-muted);font-variant-numeric:tabular-nums}
+.capture-device-row{justify-content:space-between;gap:8px;margin-bottom:12px}
+#device-current[aria-pressed="true"]{border-color:var(--ui-accent);color:var(--ui-accent)}
+.capture-menu-foot{display:flex;gap:8px;align-items:center;padding-top:10px;border-top:1px solid var(--ui-border)}
 
 /* Dedicated Inspector Side Panel */
 #panel-inspector{position:fixed;top:16px;right:16px;bottom:88px;left:auto;transform:none;width:336px;max-width:calc(100vw - 32px);max-height:none;z-index:11}

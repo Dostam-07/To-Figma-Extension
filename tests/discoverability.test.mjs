@@ -83,19 +83,28 @@ test("first-run dock exposes labelled tools, focus tooltips, coach marks, and se
     const beforePopovers = Array.from(root.querySelectorAll(".popover.open")).length;
     brand.click();
     const afterBrandClick = Array.from(root.querySelectorAll(".popover.open")).length;
+    const captureMenuOpen = root.querySelector("#popover-capture").classList.contains("open");
+    const brandExpanded = brand.getAttribute("aria-expanded");
+    root.querySelector("#capture-menu-close").click();
+    const afterMenuClose = Array.from(root.querySelectorAll(".popover.open")).length;
     return {
       toolTexts: buttons.map((b) => (b.textContent || "").replace(/\\s+/g, " ").trim()).filter(Boolean),
       ariaLabels: buttons.map((b) => b.getAttribute("aria-label")).filter(Boolean),
       brandTag: brand.tagName,
       brandAriaHidden: brand.getAttribute("aria-hidden"),
       brandRole: brand.getAttribute("role"),
+      brandLabel: brand.getAttribute("aria-label"),
+      brandHaspopup: brand.getAttribute("aria-haspopup"),
+      captureMenuOpen,
+      brandExpanded,
+      afterMenuClose,
       gripRole: root.querySelector("#dock-grip").getAttribute("role"),
       gripLabel: root.querySelector("#dock-grip").getAttribute("aria-label"),
       gripTabIndex: root.querySelector("#dock-grip").tabIndex,
       gripTip: root.querySelector("#dock-grip").dataset.tip,
       tipShown,
       tipHiddenAfterBlur,
-      initialTipHidden: beforePopovers === afterBrandClick,
+      initialTipHidden: beforePopovers === 0,
       onboardVisible: !root.querySelector("#onboard-bar").hidden,
       coachText: root.querySelector("#onboard-bar .coach-steps").textContent.replace(/\\s+/g, " ").trim(),
       legacyBars: [!!root.querySelector("#capture-bar"), !!root.querySelector("#capture-device")],
@@ -111,9 +120,15 @@ test("first-run dock exposes labelled tools, focus tooltips, coach marks, and se
   assert.ok(initial.toolTexts.some((t) => /Quick Copy · Component/.test(t)));
   assert.ok(initial.ariaLabels.includes("Inspect styles"));
   assert.ok(initial.ariaLabels.includes("Select element"));
-  assert.equal(initial.brandTag, "SPAN");
-  assert.equal(initial.brandAriaHidden, "true");
-  assert.equal(initial.brandRole, null, "the brand logo is not an interactive button");
+  assert.ok(initial.ariaLabels.includes("Capture page or component"));
+  assert.equal(initial.brandTag, "BUTTON");
+  assert.equal(initial.brandAriaHidden, null);
+  assert.equal(initial.brandRole, null);
+  assert.equal(initial.brandLabel, "Capture page or component");
+  assert.equal(initial.brandHaspopup, "dialog");
+  assert.equal(initial.captureMenuOpen, true, "the Figma logo opens the capture menu");
+  assert.equal(initial.brandExpanded, "true");
+  assert.equal(initial.afterMenuClose, 0, "the capture menu closes cleanly");
   assert.equal(initial.gripRole, "button");
   assert.equal(initial.gripLabel, "Drag toolbar");
   assert.equal(initial.gripTabIndex, 0);
@@ -122,7 +137,7 @@ test("first-run dock exposes labelled tools, focus tooltips, coach marks, and se
   assert.equal(initial.tipHiddenAfterBlur, true);
   assert.equal(initial.initialTipHidden, true);
   assert.equal(initial.onboardVisible, true);
-  assert.match(initial.coachText, /1.*Pick what to copy.*2.*Choose Quick Copy or Copy to Figma.*3.*Paste in Figma/);
+  assert.match(initial.coachText, /1.*Pick page or component.*2.*Choose Quick Copy or Copy to Figma.*3.*Paste in Figma/);
   assert.deepEqual(initial.legacyBars, [false, false], "legacy capture bars stay removed");
   assert.match(initial.statusText, /Quick Copy, then Ctrl\/Cmd\+V in Figma/);
   assert.equal(initial.copyLabel, "Quick Copy · Component");

@@ -53,6 +53,7 @@ import {
   DEFAULT_CAPTURE_VIEWPORTS,
   VIEWPORT_PRESETS,
   viewportRequest,
+  viewportSummary,
   type ViewportRequest,
 } from "../shared/viewports";
 import { resolveTarget, targetRef } from "./element-target";
@@ -199,7 +200,8 @@ type Prefs = {
   custom: { on: boolean; width: number; height: number };
   scope: ScopeMode;
   copyMode: CopyMode;
-  fontMode: "original" | "inter";
+  fontMode: "original" | "arial";
+  fontModeExplicit: boolean;
   includeHiddenOpacity0: boolean;
   includeScrollable: boolean;
   includeHorizontalScrollables: boolean;
@@ -227,7 +229,8 @@ const prefs: Prefs = {
   custom: { on: false, width: 1024, height: 1366 },
   scope: "element",
   copyMode: "quick",
-  fontMode: "original",
+  fontMode: "arial",
+  fontModeExplicit: false,
   includeHiddenOpacity0: false,
   includeScrollable: true,
   includeHorizontalScrollables: true,
@@ -274,6 +277,7 @@ function savePrefs() {
 
 // Single-popover coordinator
 const POPOVER_BUTTONS: Record<string, string | null> = {
+  "#popover-capture": "dock-brand",
   "#popover-copy": "copy-chevron",
   "#popover-responsive": "tool-responsive",
   "#popover-warnings": null,
@@ -342,7 +346,14 @@ attachDockChrome(shadow, () => closeAllPopovers(), lifetime.signal, positionFloa
 
 function syncCopyModeMenu() {
   btn("quick-font-orig").setAttribute("aria-pressed", String(prefs.fontMode === "original"));
-  btn("quick-font-inter").setAttribute("aria-pressed", String(prefs.fontMode === "inter"));
+  btn("quick-font-arial").setAttribute("aria-pressed", String(prefs.fontMode === "arial"));
+  const note = shadow.querySelector<HTMLElement>("#quick-font-note");
+  if (note) {
+    note.textContent =
+      prefs.fontMode === "arial"
+        ? "Arial is installed on Windows and macOS, so editable text pastes visibly in Figma."
+        : "Keep original keeps site fonts; Figma may hide those text layers until you replace missing fonts.";
+  }
 }
 
 function selectedViewports(): ViewportRequest[] {
@@ -407,6 +418,16 @@ function captureRootsForScope(): Element[] {
     return [document.body || document.documentElement];
   }
   return [target, ...extras].filter((el): el is Element => !!el && el.isConnected);
+}
+
+/** A real component selection, not the body placeholder used for page scopes. */
+function componentTarget(): Element | undefined {
+  return target &&
+    target.isConnected &&
+    target !== document.body &&
+    target !== document.documentElement
+    ? target
+    : undefined;
 }
 
 function captureOptionsForScope(extra: Partial<CaptureOptions> = {}): CaptureOptions {
@@ -514,7 +535,7 @@ function deriveCopySessionState(): CopySessionState {
     return "idle";
   }
   if (lastTransferSucceeded && freshSession()) return "done";
-  if (prefs.scope === "element" && (!target || !target.isConnected)) return "disabled";
+  if (prefs.scope === "element" && !componentTarget()) return "disabled";
   return "idle";
 }
 
@@ -552,7 +573,8 @@ function toggleCopyChip(id: string) {
 
 function updateCopyControls() {
   const vps = selectedViewports();
-  const hasSelection = !!target && target.isConnected;
+  const currentTarget = componentTarget();
+  const hasSelection = !!currentTarget;
   const state = deriveCopySessionState();
   const failedLabels = (captureState?.viewports ?? [])
     .filter((v) => v.state === "failed" || v.state === "cancelled")
@@ -586,9 +608,9 @@ function updateCopyControls() {
   btn("scope-element").disabled = !hasSelection;
   const scopeHint = get("#copy-scope-hint");
   if (prefs.scope === "element") {
-    if (hasSelection) {
-      const r = target!.getBoundingClientRect();
-      scopeHint.textContent = `Component: ${readableElementLabel(target!)} (${Math.round(r.width)}×${Math.round(r.height)})`;
+    if (currentTarget) {
+      const r = currentTarget.getBoundingClientRect();
+      scopeHint.textContent = `Component: ${readableElementLabel(currentTarget)} (${Math.round(r.width)}×${Math.round(r.height)})`;
     } else {
       scopeHint.textContent = "Click an element on the page to enable Component copy.";
     }
@@ -648,6 +670,137 @@ function updateCopyControls() {
   get("#copy-panel-status").textContent = cta.panelStatus;
   updateRecordUi();
   updateDockStatus(cta.effectiveRoute);
+  renderCaptureMenu();
+}
+
+type DeviceChoice = "desktop" | "tablet" | "mobile" | "current";
+
+function currentDeviceChoice(): DeviceChoice | null {
+  if (prefs.selected.length !== 1) return null;
+  const id = prefs.selected[0];
+  if (id === "current") return "current";
+  if (id === "desktop") return "desktop";
+  if (id === "tablet-portrait") return "tablet";
+  if (id === "mobile") return "mobile";
+  return null;
+}
+
+function renderCaptureMenu() {
+  const pageChoice = btn("capture-page");
+  const componentChoice = btn("capture-component");
+  const currentTarget = componentTarget();
+  const hasSelection = !!currentTarget;
+  pageChoice.setAttribute("aria-pressed", String(prefs.scope === "full"));
+  componentChoice.setAttribute("aria-pressed", String(prefs.scope === "element" && hasSelection));
+  get("#capture-component-sub").textContent =
+    prefs.scope === "element" && currentTarget
+      ? `Selected: ${readableElementLabel(currentTarget).slice(0, 28)}`
+      : "Pick an element on the page";
+
+  const activeDevice = currentDeviceChoice();
+  for (const [choice, id] of [
+    ["desktop", "device-desktop"],
+    ["tablet", "device-tablet"],
+    ["mobile", "device-mobile"],
+  ] as const) {
+    btn(id).setAttribute("aria-checked", String(activeDevice === choice));
+  }
+  btn("device-current").setAttribute("aria-pressed", String(activeDevice === "current"));
+
+  const vps = selectedViewports();
+  const scopeText =
+    prefs.scope === "full"
+      ? "Full page"
+      : prefs.scope === "visible"
+        ? "Visible area"
+        : hasSelection
+          ? "Component"
+          : "Nothing selected";
+  const deviceText =
+    vps.length === 1
+      ? vps[0].id === "current"
+        ? "Current viewport"
+        : viewportSummary(vps[0])
+      : vps.length > 1
+        ? `${vps.length} screen sizes`
+        : "No screen size";
+  get("#capture-menu-summary").textContent = `${scopeText} · ${deviceText}`;
+  get("#capture-device-summary").textContent =
+    vps.length === 1
+      ? vps[0].id === "current"
+        ? `Current viewport · ${window.innerWidth}×${window.innerHeight}`
+        : `${vps[0].label} · ${vps[0].width}×${vps[0].height}`
+      : vps.length > 1
+        ? `${vps.length} screen sizes selected`
+        : "No screen size selected";
+
+  const go = btn("capture-menu-go") as HTMLButtonElement;
+  const needsElement = prefs.scope === "element" && !hasSelection;
+  const label = copyPrimary.querySelector("span")?.textContent || "Copy";
+  go.textContent = needsElement ? "Select an element first" : label;
+  go.disabled = needsElement || copyPrimary.disabled;
+}
+
+function setDeviceChoice(device: DeviceChoice) {
+  if (running) return;
+  clearRecordedStates(true);
+  const id =
+    device === "desktop"
+      ? "desktop"
+      : device === "tablet"
+        ? "tablet-portrait"
+        : device === "mobile"
+          ? "mobile"
+          : "current";
+  prefs.selected.splice(0, prefs.selected.length, id);
+  prefs.custom.on = false;
+  lastTransferSucceeded = false;
+  savePrefs();
+  renderViewportPopover();
+  renderCaptureMenu();
+  requestAnimationFrame(positionFloatingPanels);
+}
+
+function chooseCaptureScope(choice: "page" | "component") {
+  if (running) return;
+  if (choice === "page") {
+    clearRecordedStates();
+    prefs.scope = "full";
+    extras.length = 0;
+    history.length = 0;
+    lastTransferSucceeded = false;
+    updateCopyControls();
+    void select(document.body || document.documentElement, false, true);
+    renderCaptureMenu();
+    requestAnimationFrame(positionFloatingPanels);
+    return;
+  }
+  clearRecordedStates();
+  prefs.scope = "element";
+  extras.length = 0;
+  history.length = 0;
+  lastTransferSucceeded = false;
+  // The full-page and visible scopes stage body as their target; switching to
+  // component capture must not treat either the body or the document as one.
+  if (target && !componentTarget()) {
+    target = undefined;
+    lastData = undefined;
+    lastKiwiResult = undefined;
+    payload = "";
+    captureState = undefined;
+    quickKey = "";
+    draw();
+  }
+  selectMode = true;
+  btn("tool-select").setAttribute("aria-pressed", "true");
+  renderStates();
+  updateCopyControls();
+  closeAllPopovers();
+  toast.show(
+    componentTarget()
+      ? "Capture component active — click another element or copy the selected one."
+      : "Select mode active — click an element to capture it as a component.",
+  );
 }
 
 function renderViewportPopover() {
@@ -752,8 +905,16 @@ function loadPrefs() {
         };
       if (saved.copyMode === "plugin" || saved.copyMode === "quick")
         prefs.copyMode = saved.copyMode;
-      if (saved.fontMode === "original" || saved.fontMode === "inter")
-        prefs.fontMode = saved.fontMode;
+      // Older builds defaulted to the site's original fonts (or tried Inter,
+      // which Figma Desktop does not resolve from a paste without a local
+      // install). Migrate both to Arial; an explicit Keep original survives.
+      if (saved.fontMode === "arial" || (saved.fontMode as string | undefined) === "inter") {
+        prefs.fontMode = "arial";
+        prefs.fontModeExplicit = saved.fontModeExplicit === true;
+      } else if (saved.fontMode === "original") {
+        prefs.fontMode = saved.fontModeExplicit === true ? "original" : "arial";
+        prefs.fontModeExplicit = saved.fontModeExplicit === true;
+      }
       if (typeof saved.includeHiddenOpacity0 === "boolean")
         prefs.includeHiddenOpacity0 = saved.includeHiddenOpacity0;
       if (typeof saved.includeScrollable === "boolean") prefs.includeScrollable = saved.includeScrollable;
@@ -2651,6 +2812,29 @@ copyChevron.onclick = () => {
   updateCopyControls();
   togglePopover("#popover-copy", "copy-chevron");
 };
+btn("dock-brand").onclick = () => {
+  if (running) return;
+  updateCopyControls();
+  togglePopover("#popover-capture", "dock-brand");
+};
+btn("capture-menu-close").onclick = () => closeAllPopovers();
+btn("capture-menu-more").onclick = () => {
+  closeAllPopovers();
+  syncCopyModeMenu();
+  updateCopyControls();
+  togglePopover("#popover-copy", "copy-chevron");
+};
+btn("capture-menu-go").onclick = (e) => {
+  if (!e.isTrusted || running || (e.currentTarget as HTMLButtonElement).disabled) return;
+  closeAllPopovers();
+  triggerPrimaryCopy();
+};
+btn("capture-page").onclick = () => chooseCaptureScope("page");
+btn("capture-component").onclick = () => chooseCaptureScope("component");
+btn("device-desktop").onclick = () => setDeviceChoice("desktop");
+btn("device-tablet").onclick = () => setDeviceChoice("tablet");
+btn("device-mobile").onclick = () => setDeviceChoice("mobile");
+btn("device-current").onclick = () => setDeviceChoice("current");
 btn("copy-pop-close").onclick = () => closeAllPopovers();
 btn("warn-pop-close").onclick = () => closeAllPopovers();
 btn("warn-retry-hidden").onclick = () => {
@@ -2710,11 +2894,13 @@ btn("mode-quick").onclick = () => {
 };
 btn("quick-font-orig").onclick = () => {
   prefs.fontMode = "original";
+  prefs.fontModeExplicit = true;
   savePrefs();
   syncCopyModeMenu();
 };
-btn("quick-font-inter").onclick = () => {
-  prefs.fontMode = "inter";
+btn("quick-font-arial").onclick = () => {
+  prefs.fontMode = "arial";
+  prefs.fontModeExplicit = true;
   savePrefs();
   syncCopyModeMenu();
 };

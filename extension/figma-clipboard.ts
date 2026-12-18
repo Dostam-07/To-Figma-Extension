@@ -6,7 +6,7 @@ import { SAFE_CLIPBOARD_BYTES } from "../shared/transfer";
 export interface DirectPasteOptions {
   budget?: number;
   rasterizeSmallSvgs?: boolean;
-  fontMode?: "original" | "inter";
+  fontMode?: "original" | "arial";
 }
 
 export interface DirectPasteOutcome {

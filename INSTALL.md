@@ -38,8 +38,10 @@ compiled files live in `dist/extension` (or the extracted release folder).
 3. Pin **To Figma** to the toolbar. On updates, click **Reload** in the extensions page and reopen
    the picker; the compact dock replaces the older full-width toolbar.
 4. Open any page and click the To Figma icon. A compact single-row dock appears at the bottom center
-   with three first-run coach steps (Pick what to copy, Choose Quick Copy or Copy to Figma,
-   Paste in Figma). Dismiss them with **Got it**; reopen from More → **How it works**.
+   with three first-run coach steps (Pick page or component, Choose Quick Copy or Copy to Figma,
+   Paste in Figma). Dismiss them with **Got it**; reopen from More → **How it works**. Click the
+   Figma logo for the Capture menu (Capture page / Capture component, Desktop / Tablet / Mobile /
+   Use current viewport).
 
 The dock supports dark and light themes through **More → Settings → Theme**. It needs only
 `activeTab`, `scripting`, `storage` and `alarms`; no host permissions are granted. `storage` holds
@@ -68,19 +70,26 @@ Use Quick Copy (Beta) for one selected element, card or small subtree, or for an
 Full page with its size estimate (single screen size only). Component paste was re-verified in Figma
 Desktop 126.13.5 for 0.3.15; full-page and multi-size Desktop paste verification is still pending.
 
-1. Open a public page or localhost app and click the To Figma toolbar icon. Click the element you
-   want (the status line confirms **Selected: ...**); selecting never starts a copy.
+1. Open a public page or localhost app and click the To Figma toolbar icon. Click the **Figma logo**
+   for the Capture menu, choose **Capture page** or **Capture component**, and pick Desktop, Tablet,
+   Mobile or the current viewport; or click the element you want directly. The status line confirms
+   **Selected: ...**; selecting never starts a copy.
 2. Open the Copy panel with the chevron beside the coral button. Under **What to copy** choose
    **Component** (shows the selected element name and size), **Full page**, or **Visible area**.
 3. Under **How to copy** choose **Quick Copy** (Beta). For Full page, review the upfront layer and
-   size estimate; if it exceeds the node or clipboard limit, switch to Copy to Figma. Choose
-   **Fonts: Keep original** or **Use Inter**.
+   size estimate; if it exceeds the node or clipboard limit, switch to Copy to Figma. Leave
+   **Fonts: Use Arial** (the default) so text pastes visibly without a missing-font dialog, or
+   choose **Keep original** to preserve the site's typefaces.
 4. Press the primary button labelled `Quick Copy · Component` (or the chosen scope). Wait for the
-   confirmation toast. It names the next step and lists fonts Figma may ask to replace; **View details** opens grouped warnings and **Include hidden text** retries opacity:0 text.
-5. In Figma Desktop, close the plugin panel and press **Ctrl+V** on a blank canvas.
-6. If Figma says fonts are missing (for example Comfortaa or Source Sans 3), choose an installed
-   fallback such as **Inter** and click **Replace fonts**. Font style candidates now follow each
-   family's naming (`Semi Bold` vs `SemiBold`), so fewer fallbacks are needed.
+   confirmation toast. With **Use Arial** the toast does not list missing fonts; with **Keep
+   original** it lists fonts Figma may ask to replace. **View details** opens grouped warnings and
+   **Include hidden text** retries opacity:0 text.
+5. In Figma Desktop, close the plugin panel and press **Ctrl+V** on a blank canvas. Editable text
+   pastes immediately with **Use Arial**.
+6. If you chose **Keep original** and Figma says fonts are missing (for example Comfortaa or Source
+   Sans 3), choose an installed fallback such as **Arial** and click **Replace fonts**; closing the
+   dialog without replacing hides those text layers. Font style candidates follow each family's
+   naming (`Semi Bold` vs `SemiBold`).
 7. Inspect the native frame, text layers and Auto Layout controls. Quick Copy creates editable
    frames, text (including rich runs), rectangles and image fills, not a screenshot.
 
@@ -155,7 +164,7 @@ service.
 | --- | --- |
 | Extension loads the old toolbar | Reload the unpacked extension in `chrome://extensions` and reopen the picker |
 | Plugin header shows an old version | Restart Figma or re-import the current `plugin/manifest.json`; development plugins cache files |
-| Missing fonts after Quick Copy paste | The toast lists fonts Figma may ask to replace. Choose **Inter** or another installed face, or switch the Copy panel to **Fonts: Use Inter** before copying; wrapping may change |
+| Missing fonts or invisible text after Quick Copy paste | Quick Copy defaults to **Use Arial** (legacy implicit-original and `inter` preferences migrate). If you chose **Keep original**, switch to **Fonts: Use Arial** and recopy, or replace fonts in Figma's dialog; closing it without replacing hides the affected text layers. Wrapping may change with Arial |
 | Quick Copy is disabled in the Copy panel | More than one screen size is selected. Use Copy to Figma or select one size |
 | `This window cannot be sized to …` | The display or browser zoom cannot fit that viewport. Try one size, a custom size, or enable **Reload page in a separate frame** only if safe |
 | `Import failed / in get_y: node with id … does not exist` | 0.3.15 fixed this **Extract components** crash in source and regression tests; desktop re-verification is pending. Keep Extract components off on large multi-viewport bundles |

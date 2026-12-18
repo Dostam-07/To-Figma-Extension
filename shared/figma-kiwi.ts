@@ -43,16 +43,16 @@ function posKey(index: number): string {
   return "!" + String(index).padStart(6, "0");
 }
 
-function mapFontFamily(raw: string, fontMode: "original" | "inter" = "original"): string {
-  if (fontMode === "inter") return "Inter";
+function mapFontFamily(raw: string, fontMode: "original" | "arial" = "original"): string {
+  if (fontMode === "arial") return "Arial";
   const parts = raw
     .split(",")
     .map((p) => p.replace(/['"]/g, "").trim())
     .filter(Boolean);
-  let generic = "Inter";
+  let generic = "Arial";
   for (const clean of parts) {
     if (/^(sans-serif|ui-sans-serif|system-ui|-apple-system|BlinkMacSystemFont)$/i.test(clean)) {
-      generic = "Inter";
+      generic = "Arial";
       continue;
     }
     if (/^(monospace|ui-monospace)$/i.test(clean)) {
@@ -69,8 +69,31 @@ function mapFontFamily(raw: string, fontMode: "original" | "inter" = "original")
   return generic;
 }
 
-function mapFontStyle(weight: number, italic?: boolean, family = ""): string {
-  return preferredFontStyle(weight, italic, family);
+function arialFace(weight: number, italic?: boolean): { style: string; postscript: string } {
+  const bold = (Number.isFinite(weight) ? weight : 400) >= 600;
+  if (bold) {
+    return italic
+      ? { style: "Bold Italic", postscript: "Arial-BoldItalicMT" }
+      : { style: "Bold", postscript: "Arial-BoldMT" };
+  }
+  return italic
+    ? { style: "Italic", postscript: "Arial-ItalicMT" }
+    : { style: "Regular", postscript: "ArialMT" };
+}
+
+/**
+ * Figma Desktop resolves clipboard fonts through locally installed faces, so
+ * non-local names (including Inter) paste blank without a warning. Arial ships
+ * with Windows and macOS and must carry its PostScript name for Figma to find
+ * the exact face.
+ */
+function resolveFontFace(
+  weight: number,
+  italic: boolean | undefined,
+  family: string,
+): { style: string; postscript: string } {
+  if (family === "Arial") return arialFace(weight, italic);
+  return { style: preferredFontStyle(weight, italic, family), postscript: "" };
 }
 
 function colorSignature(c: Color | undefined): string {
@@ -178,7 +201,7 @@ export function buildFigmaClipboardPayload(
     svgRasterAssets?: Map<string, string>;
     fileKey?: string;
     pasteID?: number;
-    fontMode?: "original" | "inter";
+    fontMode?: "original" | "arial";
   },
 ): FigmaClipboardResult {
   const fontMode = options?.fontMode ?? "original";
@@ -378,12 +401,13 @@ export function buildFigmaClipboardPayload(
       const effectiveBaseColor = baseFill ? t.color : firstOpaqueRunColor;
       const fill = baseFill ?? solidPaint(firstOpaqueRunColor);
       const baseFamily = mapFontFamily(t.family, fontMode);
-      const baseStyle = mapFontStyle(t.weight || 400, t.italic, t.family);
+      const baseFace = resolveFontFace(t.weight || 400, t.italic, baseFamily);
+      const baseStyle = baseFace.style;
       const baseSize = Math.max(1, Math.min(2000, t.size || 14));
       const baseDecoration = t.decoration ?? "NONE";
       const baseCase = t.textCase ?? "ORIGINAL";
       const baseHref = t.href ?? "";
-      if (baseFamily !== "Inter") requestedFontSet.add(baseFamily);
+      if (baseFamily !== "Inter" && baseFamily !== "Arial") requestedFontSet.add(baseFamily);
 
       const chars = t.value ?? "";
       const textData: Record<string, unknown> = {
@@ -398,7 +422,8 @@ export function buildFigmaClipboardPayload(
 
         for (const run of t.runs) {
           const runFamily = mapFontFamily(run.family, fontMode);
-          const runStyle = mapFontStyle(run.weight || 400, run.italic, run.family);
+          const runFace = resolveFontFace(run.weight || 400, run.italic, runFamily);
+          const runStyle = runFace.style;
           const runSize = Math.max(1, Math.min(2000, run.size || baseSize));
           const runColorSig = colorSignature(run.color);
           const runFill = solidPaint(run.color);
@@ -408,8 +433,8 @@ export function buildFigmaClipboardPayload(
 
           const ov: Record<string, unknown> = {};
           if (runFamily !== baseFamily || runStyle !== baseStyle) {
-            if (runFamily !== "Inter") requestedFontSet.add(runFamily);
-            ov.fontName = { family: runFamily, style: runStyle, postscript: "" };
+            if (runFamily !== "Inter" && runFamily !== "Arial") requestedFontSet.add(runFamily);
+            ov.fontName = { family: runFamily, style: runStyle, postscript: runFace.postscript };
           }
           if (Math.abs(runSize - baseSize) > 0.1) {
             ov.fontSize = runSize;
@@ -454,7 +479,7 @@ export function buildFigmaClipboardPayload(
         fontName: {
           family: baseFamily,
           style: baseStyle,
-          postscript: "",
+          postscript: baseFace.postscript,
         },
         textData,
         textAlignHorizontal: (

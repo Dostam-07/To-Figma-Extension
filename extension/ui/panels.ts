@@ -556,7 +556,7 @@ export function renderWarningsDetails(
     groups.push({
       title: "Fonts",
       items: fontItems,
-      suggestion: "Tip: Switch Quick Copy Fonts to 'Use Inter' to paste without replacement prompts.",
+      suggestion: "Tip: Switch Quick Copy Fonts to 'Use Arial' to paste without replacement prompts.",
     });
   }
 

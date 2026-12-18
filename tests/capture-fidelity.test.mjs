@@ -140,8 +140,8 @@ test("Phase 1 capture fidelity settles opacity transitions, reveal-on-scroll, sk
       { full: false, scroll: false, includeHiddenOpacity0: true },
     );
     const kiwiOrig = window.ToFigmaFidelityTest.buildFigmaClipboardPayload(defaultCap);
-    const kiwiInter = window.ToFigmaFidelityTest.buildFigmaClipboardPayload(defaultCap, {
-      fontMode: "inter",
+    const kiwiArial = window.ToFigmaFidelityTest.buildFigmaClipboardPayload(defaultCap, {
+      fontMode: "arial",
     });
     return {
       initialScrollY,
@@ -151,8 +151,8 @@ test("Phase 1 capture fidelity settles opacity transitions, reveal-on-scroll, sk
       kiwiOrigHtml: kiwiOrig.html,
       kiwiOrigFonts: kiwiOrig.requestedFonts,
       kiwiOrigStats: kiwiOrig.stats,
-      kiwiInterFonts: kiwiInter.requestedFonts,
-      kiwiInterHtml: kiwiInter.html,
+      kiwiArialFonts: kiwiArial.requestedFonts,
+      kiwiArialHtml: kiwiArial.html,
     };
   });
 
@@ -197,7 +197,7 @@ test("Phase 1 capture fidelity settles opacity transitions, reveal-on-scroll, sk
     "settle timeout is a warning, not a node-truncation reason",
   );
 
-  // Decode Quick Copy Kiwi output (R5 runs + hyperlink, R6 monospace -> Roboto Mono, 400 -> Regular, fontMode inter)
+  // Decode Quick Copy Kiwi output (R5 runs + hyperlink, R6 monospace -> Roboto Mono, 400 -> Regular)
   const parsedOrig = parseClipboardHtml(res.kiwiOrigHtml);
   const decodedOrig = decodeFigmaData(parsedOrig.fig);
   const richNode = decodedOrig.message.nodeChanges.find(
@@ -233,11 +233,49 @@ test("Phase 1 capture fidelity settles opacity transitions, reveal-on-scroll, sk
   assert.equal(semiBoldPlainNode.fontName.style, "SemiBold", "family-specific compact SemiBold style");
   assert.ok(res.kiwiOrigFonts.includes("Source Sans 3"), "requestedFonts reports Source Sans 3");
 
-  const parsedInter = parseClipboardHtml(res.kiwiInterHtml);
-  const decodedInter = decodeFigmaData(parsedInter.fig);
-  const interRichNode = decodedInter.message.nodeChanges.find(
+  const parsedArial = parseClipboardHtml(res.kiwiArialHtml);
+  const decodedArial = decodeFigmaData(parsedArial.fig);
+  const arialRichNode = decodedArial.message.nodeChanges.find(
     (nc) => nc.type === "TEXT" && nc.textData?.characters?.includes("Docs Link"),
   );
-  assert.equal(interRichNode.fontName.family, "Inter");
-  assert.deepEqual(res.kiwiInterFonts, [], "fontMode=inter leaves no non-Inter requestedFonts");
+  assert.equal(arialRichNode.fontName.family, "Arial");
+  assert.equal(arialRichNode.fontName.style, "Regular");
+  assert.equal(arialRichNode.fontName.postscript, "ArialMT");
+  const arialSemiPlain = decodedArial.message.nodeChanges.find(
+    (nc) => nc.type === "TEXT" && nc.textData?.characters?.includes("Semi Bold Plain Run"),
+  );
+  assert.equal(arialSemiPlain?.fontName?.family, "Arial");
+  assert.equal(arialSemiPlain?.fontName?.style, "Bold", "fontMode=arial maps 600 to Arial Bold");
+  assert.equal(arialSemiPlain?.fontName?.postscript, "Arial-BoldMT");
+  const arialSemiItalic = decodedArial.message.nodeChanges.find(
+    (nc) => nc.type === "TEXT" && nc.textData?.characters?.includes("Semi Bold Source Run"),
+  );
+  assert.equal(arialSemiItalic?.fontName?.family, "Arial");
+  assert.equal(arialSemiItalic?.fontName?.style, "Bold Italic");
+  assert.equal(arialSemiItalic?.fontName?.postscript, "Arial-BoldItalicMT");
+  const arialPostscripts = {
+    Regular: "ArialMT",
+    Bold: "Arial-BoldMT",
+    Italic: "Arial-ItalicMT",
+    "Bold Italic": "Arial-BoldItalicMT",
+  };
+  for (const nc of decodedArial.message.nodeChanges) {
+    if (nc.type !== "TEXT") continue;
+    assert.equal(nc.fontName?.family, "Arial");
+    assert.ok(
+      Object.hasOwn(arialPostscripts, nc.fontName?.style ?? ""),
+      `Arial face must be one of its four installed styles, got ${nc.fontName?.style}`,
+    );
+    assert.equal(
+      nc.fontName?.postscript,
+      arialPostscripts[nc.fontName?.style],
+      "Figma resolves Arial from its PostScript name",
+    );
+    for (const override of nc.textData?.styleOverrideTable ?? []) {
+      if (!override.fontName) continue;
+      assert.equal(override.fontName.family, "Arial");
+      assert.equal(override.fontName.postscript, arialPostscripts[override.fontName.style]);
+    }
+  }
+  assert.deepEqual(res.kiwiArialFonts, [], "fontMode=arial leaves no requested replacement fonts");
 });

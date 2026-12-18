@@ -17,8 +17,8 @@ export function renderDockTemplate(): string {
   <button id="sel-up" disabled title="Select parent">${icon20("up", 15)}<span>Parent</span></button>
   <button id="sel-down" disabled title="Select child">${icon20("down", 15)}<span>Child</span></button>
   <button id="sel-multi" hidden title="Shift+Click to select multiple elements"><span id="sel-multi-count">+0</span></button>
-  <button id="sel-full" title="Capture entire page">${icon20("full", 15)}<span>Full</span></button>
-  <button id="sel-visible" title="Capture visible area">${icon20("visible", 15)}<span>Visible</span></button>
+  <button id="sel-full" title="Capture entire page">${icon20("full", 15)}<span>Full page</span></button>
+  <button id="sel-visible" title="Capture visible area">${icon20("visible", 15)}<span>Visible area</span></button>
   <button id="sel-inspect" title="Open Inspector">${icon20("inspect", 15)}</button>
 </div>
 
@@ -31,11 +31,46 @@ export function renderDockTemplate(): string {
 
 <div id="onboard-bar" role="region" aria-label="How To Figma works" hidden>
   <div class="coach-steps">
-    <span class="coach-step"><span class="coach-num">1</span>Pick what to copy</span>
+    <span class="coach-step"><span class="coach-num">1</span>Pick page or component</span>
     <span class="coach-step"><span class="coach-num">2</span>Choose Quick Copy or Copy to Figma</span>
     <span class="coach-step"><span class="coach-num">3</span>Paste in Figma</span>
   </div>
   <button id="onboard-dismiss" class="pop-btn" style="height:28px;font-size:12px;flex:none">Got it</button>
+</div>
+
+<div id="popover-capture" class="popover capture-popover" role="dialog" aria-label="Capture page or component">
+  <div class="pop-head">
+    <div>
+      <h3 class="pop-title">Capture</h3>
+      <span id="capture-menu-summary" class="pop-sub">Full page � Desktop</span>
+    </div>
+    <button id="capture-menu-close" class="dock-btn icon-only" style="width:28px;height:28px" aria-label="Close capture menu">${icon20("close", 16)}</button>
+  </div>
+  <div class="copy-step-label">1. What to capture</div>
+  <div class="capture-choice-grid" role="group" aria-label="What to capture">
+    <button id="capture-page" class="capture-choice" aria-pressed="false">
+      <span class="capture-choice-icon">${icon20("full", 18)}</span>
+      <span class="capture-choice-text"><strong>Capture page</strong><small>Whole page, all sections</small></span>
+    </button>
+    <button id="capture-component" class="capture-choice" aria-pressed="false">
+      <span class="capture-choice-icon">${icon20("cursor", 18)}</span>
+      <span class="capture-choice-text"><strong>Capture component</strong><small id="capture-component-sub">Pick an element on the page</small></span>
+    </button>
+  </div>
+  <div class="copy-step-label">2. Device</div>
+  <div class="device-grid" role="radiogroup" aria-label="Device">
+    <button id="device-desktop" class="device-choice" role="radio" aria-checked="false" data-device="desktop">${icon20("desktop", 17)}<strong>Desktop</strong><small>1440�900</small></button>
+    <button id="device-tablet" class="device-choice" role="radio" aria-checked="false" data-device="tablet">${icon20("tablet", 17)}<strong>Tablet</strong><small>768�1024</small></button>
+    <button id="device-mobile" class="device-choice" role="radio" aria-checked="false" data-device="mobile">${icon20("mobile", 17)}<strong>Mobile</strong><small>390�844</small></button>
+  </div>
+  <div class="row-wrap capture-device-row">
+    <button id="device-current" class="pop-btn" style="height:26px;font-size:11.5px" aria-pressed="false">Use current viewport</button>
+    <span id="capture-device-summary" class="pop-sub" style="font-size:11.5px">Current window</span>
+  </div>
+  <div class="capture-menu-foot">
+    <button id="capture-menu-more" class="pop-btn" style="height:32px;font-size:12px">More options</button>
+    <button id="capture-menu-go" class="pop-btn primary" style="flex:1;height:32px;font-size:12.5px">Quick Copy � Full page</button>
+  </div>
 </div>
 
 <div id="popover-copy" class="popover" role="dialog" aria-label="Copy to Figma">
@@ -66,10 +101,11 @@ export function renderDockTemplate(): string {
         <div class="row-wrap" style="justify-content:space-between">
           <span class="pop-sub" style="font-size:12px">Fonts</span>
           <div class="seg-tabs" role="group" aria-label="Quick Copy font mode">
-            <button id="quick-font-orig" aria-pressed="true" style="padding:3px 8px;font-size:11.5px">Keep original</button>
-            <button id="quick-font-inter" aria-pressed="false" style="padding:3px 8px;font-size:11.5px">Use Inter</button>
+            <button id="quick-font-arial" aria-pressed="true" style="padding:3px 8px;font-size:11.5px">Use Arial</button>
+            <button id="quick-font-orig" aria-pressed="false" style="padding:3px 8px;font-size:11.5px">Keep original</button>
           </div>
         </div>
+        <div id="quick-font-note" class="pop-sub" style="font-size:11px">Arial is installed on Windows and macOS, so editable text pastes visibly in Figma.</div>
         <div id="quick-budget-note" class="budget-banner" hidden>
           <span id="quick-budget-text"></span>
           <div><button id="quick-switch-adv" class="pop-btn" style="height:26px;font-size:11.5px" hidden>Switch to Copy to Figma</button></div>
@@ -333,7 +369,7 @@ export function renderDockTemplate(): string {
 
 <aside id="to-figma-dock" aria-label="To Figma design dock">
   <span id="dock-grip" tabindex="0" role="button" data-tip="Drag toolbar" aria-label="Drag toolbar">${icon20("grip", 16)}</span>
-  <span id="dock-brand" aria-hidden="true">${LOGO_20}</span>
+  <button id="dock-brand" type="button" aria-label="Capture page or component" aria-haspopup="dialog" aria-expanded="false" data-tip="Capture page or component">${LOGO_20}</button>
   <button id="tool-select" class="dock-btn" aria-pressed="true" data-tip="Select element (V)" aria-label="Select element">${icon20("cursor", 17)}<span>Select</span></button>
   <button id="inspect" class="dock-btn" aria-pressed="false" data-tip="Inspect styles (I)" aria-label="Inspect styles">${icon20("inspect", 17)}<span>Inspect</span></button>
   <button id="tool-measure" class="dock-btn" aria-pressed="false" data-tip="Measure distances (M)" aria-label="Measure distances">${icon20("measure", 17)}<span>Measure</span></button>
