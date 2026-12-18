@@ -20,6 +20,11 @@ export type TransferReporter =
   | ((message: string) => void)
   | { onResult: (result: TransferResult) => void };
 
+export interface CopyWindowContext {
+  title?: string;
+  route?: "quick" | "plugin";
+}
+
 function emitResult(reporter: TransferReporter, result: TransferResult): TransferResult {
   if (typeof reporter === "function") {
     reporter(result.message);
@@ -33,7 +38,7 @@ export async function copyQuickToFigma(
   capture: Capture,
   signal: AbortSignal,
   reporter: TransferReporter,
-  options?: DirectPasteOptions,
+  options?: DirectPasteOptions & { context?: CopyWindowContext },
 ): Promise<TransferResult> {
   if (signal.aborted) {
     return { status: "aborted", message: "Copy cancelled." };
@@ -58,7 +63,7 @@ export async function copyQuickToFigma(
     return emitResult(reporter, { status: "over-budget", message: outcome.message, direct: outcome });
   }
   if (outcome.result) {
-    return await copyInPopup(outcome.result.html, signal, reporter, "html");
+    return await copyInPopup(outcome.result.html, signal, reporter, "html", options?.context);
   }
   return emitResult(reporter, { status: "failed", message: outcome.message, direct: outcome });
 }
@@ -68,6 +73,7 @@ export async function copyCapture(
   signal: AbortSignal,
   reporter: TransferReporter,
   budget?: number,
+  context?: CopyWindowContext,
 ): Promise<TransferResult> {
   if (signal.aborted) {
     return { status: "aborted", message: "Copy cancelled." };
@@ -76,10 +82,10 @@ export async function copyCapture(
   if (route.route === "file") {
     return emitResult(reporter, {
       status: "over-budget",
-      message: route.reason + " Use Save bundle or the local bridge.",
+      message: route.reason + " Use Save as file or the local bridge.",
     });
   }
-  const success = "Copied. Paste into the To Figma · Local plugin in Figma.";
+  const success = "Copied. Open To Figma · Local in Figma and paste into the Clipboard tab.";
   if (window.isSecureContext && navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(payload);
@@ -88,7 +94,7 @@ export async function copyCapture(
       /* use the extension's own secure context */
     }
   }
-  return await copyInPopup(payload, signal, reporter, "bundle");
+  return await copyInPopup(payload, signal, reporter, "bundle", context);
 }
 
 export async function copyInPopup(
@@ -96,12 +102,13 @@ export async function copyInPopup(
   signal: AbortSignal,
   reporter: TransferReporter,
   format: "bundle" | "html",
+  context?: CopyWindowContext,
 ): Promise<TransferResult> {
   const header = { ...payloadHeader(payload), format };
   const success =
     format === "html"
-      ? "Copied native Figma HTML (Ctrl/Cmd+V). Paste on the Figma canvas to check compatibility."
-      : "Copied. Paste into the To Figma · Local plugin in Figma.";
+      ? "Copied native Figma HTML. Click the Figma canvas and press Ctrl/Cmd+V."
+      : "Copied. Open To Figma · Local in Figma and paste into the Clipboard tab.";
   if (signal.aborted) {
     return { status: "aborted", message: "Copy cancelled." };
   }
@@ -132,7 +139,7 @@ export async function copyInPopup(
         settled = true;
         emitResult(reporter, {
           status: "failed",
-          message: "Copy window closed before copying. Click Retry copy or Save bundle.",
+          message: "Copy window closed before copying. Click Retry copy or Save as file.",
         });
       }
     });
@@ -180,8 +187,8 @@ export async function copyInPopup(
     status: "pending-popup",
     message:
       format === "html"
-        ? "Finish Quick Copy in the extension window."
-        : "Finish copying in the extension window.",
+        ? "One more click: confirm Quick Copy in the extension window."
+        : "One more click: confirm Advanced Copy in the extension window.",
   };
   emitResult(reporter, pending);
 
@@ -189,6 +196,7 @@ export async function copyInPopup(
     const opened = await chrome.runtime.sendMessage({
       type: "open-copy",
       nonce,
+      context: context ?? {},
     });
     if (!opened) throw Error();
     return pending;

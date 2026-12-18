@@ -10,6 +10,7 @@ import {
   visualSignatureWithPosition,
 } from "./design-system";
 import { semanticLayerName } from "../shared/naming";
+import { fontStyleCandidates, preferredFontStyle } from "../shared/fonts";
 
 const rgb = ({ r, g, b }: Color) => ({ r, g, b });
 const paint = (c: Color): SolidPaint[] =>
@@ -66,22 +67,6 @@ function gradientPaint(g: Gradient): GradientPaint {
   };
 }
 
-const style = (weight: number) =>
-  weight >= 850
-    ? "Black"
-    : weight >= 750
-      ? "Extra Bold"
-      : weight >= 650
-        ? "Bold"
-        : weight >= 550
-          ? "Semi Bold"
-          : weight >= 450
-            ? "Medium"
-            : weight >= 350
-              ? "Regular"
-              : weight >= 250
-                ? "Light"
-                : "Thin";
 const MAX_DIM = 32768;
 const MIN_DIM = 0.01;
 const MAX_COORD = 65536;
@@ -260,29 +245,42 @@ export async function render(
 
   async function font(t: CapturedTextStyle & { line?: number }) {
     if (options.cancel?.()) throw Error("Import cancelled.");
-    const weight = style(t.weight);
     const overridden = options.fontSubstitutions?.[t.family]?.trim();
     const mapped = overridden || t.family;
     const family = /^(ui-sans-serif|system-ui|-apple-system)$/i.test(mapped)
       ? "Segoe UI"
       : mapped;
-    const face = t.italic
-      ? weight === "Regular"
-        ? "Italic"
-        : weight + " Italic"
-      : weight;
+    const faces = fontStyleCandidates(t.weight, t.italic, t.family);
+    const face = faces[0] || preferredFontStyle(t.weight, t.italic, family);
     const requested = t.family + " " + face;
     const userFallback = options.fallbackFont?.trim() || "Inter";
     const key = JSON.stringify([requested, t.localFonts, overridden, userFallback]);
     if (!fonts.has(key)) {
-      for (const candidate of [
-        { family, style: face },
-        ...(face === "Semi Bold" ? [{ family, style: "Semibold" }] : []),
-        ...(t.localFonts ?? []).filter(name => name !== family).map(name => ({ family: name, style: face })),
-        ...(userFallback !== "Inter" ? [{ family: userFallback, style: face }, { family: userFallback, style: "Regular" }] : []),
-        { family: "Inter", style: face },
-        { family: "Inter", style: "Regular" },
-      ]) {
+      const localAliases = (t.localFonts ?? []).filter(name => name !== family);
+      const candidates: Array<{ family: string; style: string }> = [];
+      const seen = new Set<string>();
+      const add = (familyName: string, styleName: string) => {
+        const id = familyName + "\u0000" + styleName;
+        if (!seen.has(id)) {
+          seen.add(id);
+          candidates.push({ family: familyName, style: styleName });
+        }
+      };
+      for (const styleName of faces) add(family, styleName);
+      for (const alias of localAliases) {
+        for (const styleName of faces) add(alias, styleName);
+      }
+      if (userFallback !== "Inter") {
+        for (const styleName of fontStyleCandidates(t.weight, t.italic, userFallback)) {
+          add(userFallback, styleName);
+        }
+        add(userFallback, "Regular");
+      }
+      const fallbackStyles = fontStyleCandidates(t.weight, t.italic, "Inter");
+      for (const styleName of fallbackStyles) add("Inter", styleName);
+      add("Inter", "Regular");
+
+      for (const candidate of candidates) {
         if (options.cancel?.()) throw Error("Import cancelled.");
         try {
           await figma.loadFontAsync(candidate);
@@ -600,27 +598,28 @@ export async function render(
         if (frameRoots.length > 0) {
           const byNode = new Map<SceneNode, Mapping>([...survivingMappings.values()].map(mapping => [mapping.node, mapping]));
           function replaceMapping(before: SceneNode, after: SceneNode) {
-            if (before.type !== after.type && !(before.type === "FRAME" &&
-                (after.type === "COMPONENT" || after.type === "INSTANCE"))) return;
-            if (after.type === "FRAME" || after.type === "RECTANGLE" || after.type === "TEXT" ||
-                after.type === "COMPONENT" || after.type === "INSTANCE") {
-              const mapping = byNode.get(before);
-              if (mapping) {
-                mapping.node = after;
-                byNode.set(after, mapping);
-                survivingMappings.set(mapping.source, mapping);
-              }
+            const mapping = byNode.get(before);
+            if (mapping) {
+              mapping.node = after as Mapping["node"];
+              byNode.set(after, mapping);
+              survivingMappings.set(mapping.source, mapping);
             }
             if ("children" in before && "children" in after)
               before.children.forEach((child, index) => {
                 if (after.children[index]) replaceMapping(child, after.children[index]);
               });
           }
-          const comp = await extractComponentsAcrossRoots(frameRoots, warnings, {
-            tx,
-            cancel: options.cancel,
-            onReplace: replaceMapping,
-          });
+          let comp = { componentsCreated: 0, instancesCreated: 0, variantsCreated: 0 };
+          try {
+            comp = await extractComponentsAcrossRoots(frameRoots, warnings, {
+              tx,
+              cancel: options.cancel,
+              onReplace: replaceMapping,
+            });
+          } catch (error) {
+            if (options.cancel?.()) throw error;
+            warnings.add("Component extraction stopped early: " + String(error).slice(0, 160));
+          }
           componentsCreated += comp.componentsCreated;
           instancesCreated += comp.instancesCreated;
         }
@@ -812,28 +811,29 @@ export async function render(
         // Build byNode from survivingMappings and keep it in sync with onReplace
         const byNode = new Map<SceneNode, Mapping>([...survivingMappings.values()].map(mapping => [mapping.node, mapping]));
         function replaceMapping(before: SceneNode, after: SceneNode) {
-          if (before.type !== after.type && !(before.type === "FRAME" &&
-              (after.type === "COMPONENT" || after.type === "INSTANCE"))) return;
-          if (after.type === "FRAME" || after.type === "RECTANGLE" || after.type === "TEXT" ||
-              after.type === "COMPONENT" || after.type === "INSTANCE") {
-            const mapping = byNode.get(before);
-            if (mapping) {
-              mapping.node = after;
-              byNode.set(after, mapping);
-              // Also update survivingMappings to keep it in sync for subsequent uses
-              survivingMappings.set(mapping.source, mapping);
-            }
+          const mapping = byNode.get(before);
+          if (mapping) {
+            mapping.node = after as Mapping["node"];
+            byNode.set(after, mapping);
+            // Also update survivingMappings to keep it in sync for subsequent uses
+            survivingMappings.set(mapping.source, mapping);
           }
           if ("children" in before && "children" in after)
             before.children.forEach((child, index) => {
               if (after.children[index]) replaceMapping(child, after.children[index]);
             });
         }
-        const comp = await extractComponentsAcrossRoots(frameRoots, warnings, {
-          tx,
-          cancel: options.cancel,
-          onReplace: replaceMapping,
-        });
+        let comp = { componentsCreated: 0, instancesCreated: 0, variantsCreated: 0 };
+        try {
+          comp = await extractComponentsAcrossRoots(frameRoots, warnings, {
+            tx,
+            cancel: options.cancel,
+            onReplace: replaceMapping,
+          });
+        } catch (error) {
+          if (options.cancel?.()) throw error;
+          warnings.add("Component extraction stopped early: " + String(error).slice(0, 160));
+        }
         componentsCreated += comp.componentsCreated;
         instancesCreated += comp.instancesCreated;
         // variantsCreated available but not yet reported in summary
@@ -842,7 +842,11 @@ export async function render(
 
     if (smart && (options.designSystem || options.components)) {
       // Use survivingMappings (updated by onReplace) instead of stale viewportMappings
-      for (const repaired of repairReflow(survivingMappings)) repairedLayouts.add(repaired);
+      try {
+        for (const repaired of repairReflow(survivingMappings)) repairedLayouts.add(repaired);
+      } catch (error) {
+        warnings.add("Post-extraction layout pass stopped: " + String(error).slice(0, 160));
+      }
     }
     const maps = entries.flatMap((entry) => collectMaps(entry.layer));
     for (const { node, source } of survivingMappings.values()) {
@@ -978,10 +982,28 @@ export async function render(
       warnings.add(
         `Prototype · ${reactionReport.created} map state reaction${reactionReport.created === 1 ? "" : "s"} created (click the map region to open the captured state; click the state frame to return)`,
       );
-    const integrity = auditLayout(viewportMappings, warnings, smart);
+    let integrity;
+    try {
+      integrity = auditLayout(viewportMappings, warnings, smart);
+    } catch (error) {
+      warnings.add("Layout audit skipped after component extraction: " + String(error).slice(0, 160));
+      integrity = {
+        sourceTextSegments: 0, duplicateOwners: 0, overlaps: 0, overflow: 0,
+        unexpectedClipping: 0, outOfOrder: 0, absolute: 0, measuredBlocks: 0,
+        invalidSizing: 0, missingLayouts: 0, incomplete: true,
+        textOverlappingImage: 0, textOverlappingText: 0, ancestorOverflow: 0,
+        parentChildMismatch: 0, circularSizing: 0, destroyedNodes: 0,
+      };
+    }
     for (const { node, source } of survivingMappings.values()) {
-      if (node.removed) continue;
-      const delta = drift(node, source);
+      let delta = 0;
+      try {
+        if (node.removed) continue;
+        delta = drift(node, source);
+      } catch {
+        warnings.add(source.name + " · Native node was replaced during import; drift not measured");
+        continue;
+      }
       maxError = Math.max(maxError, delta);
       if (delta > 1) {
         warnings.add(

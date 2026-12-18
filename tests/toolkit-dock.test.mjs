@@ -166,6 +166,58 @@ test("floating design dock: toolkit panels, localhost-only bridge, dual transfer
   assert.match(toolkitCheck.tailwindCode, /flex-col/);
   assert.equal(toolkitCheck.copyEnabled, true);
 
+  // Inline SVGs copied from the page need a standalone xmlns to preview in an <img>.
+  await sw.evaluate(async (tabId) => {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => {
+        const root = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"));
+        root.querySelector("#tool-assets").click();
+      },
+    });
+  }, localTabId);
+  let assetPreviews = { cards: 0, loaded: 0, failed: 0, visible: 0 };
+  for (let i = 0; i < 25; i++) {
+    await page.waitForTimeout(80);
+    assetPreviews = await sw.evaluate(async (tabId) => {
+      const [out] = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: () => {
+          const root = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"));
+          const cards = Array.from(root.querySelectorAll("#asset-grid .asset-card"));
+          const thumbs = cards.map((card) => {
+            const img = card.querySelector(".asset-thumb img");
+            return {
+              complete: Boolean(img?.complete),
+              loaded: Boolean(img && img.naturalWidth > 0),
+              errorText: card.querySelector(".asset-thumb span")?.textContent || "",
+            };
+          });
+          return {
+            cards: thumbs.length,
+            loaded: thumbs.filter((t) => t.loaded).length,
+            failed: thumbs.filter((t) => t.errorText.includes("Preview failed")).length,
+            visible: thumbs.filter((t) => t.complete && t.loaded).length,
+          };
+        },
+      });
+      return out.result;
+    }, localTabId);
+    if (assetPreviews.cards >= 2 && assetPreviews.visible === assetPreviews.cards) break;
+  }
+  assert.ok(assetPreviews.cards >= 2, "expected IMG + inline SVG asset cards");
+  assert.equal(assetPreviews.failed, 0, `inline SVG assets must preview: ${JSON.stringify(assetPreviews)}`);
+  assert.equal(assetPreviews.loaded, assetPreviews.cards, `all asset previews loaded: ${JSON.stringify(assetPreviews)}`);
+  await sw.evaluate(async (tabId) => {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => {
+        const root = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"));
+        root.querySelector("#asset-close").click();
+      },
+    });
+  }, localTabId);
+
   // Move mouse to #card-b and assert Measure SVG renders segments + guides
   await page.mouse.move(boxB.x + 20, boxB.y + 20);
   let measureSvgCount = { lines: 0, texts: [] };
@@ -217,6 +269,86 @@ test("floating design dock: toolkit panels, localhost-only bridge, dual transfer
   const parsedQuick = parseClipboardHtml(quickClipHtml);
   const decodedQuick = decodeFigmaData(parsedQuick.fig);
   assert.ok(decodedQuick.message.nodeChanges.some((n) => n.stackMode === "VERTICAL"), "Quick Copy preserves Auto Layout");
+
+  // Expanded Screen Sizes rows must not truncate preset names while custom inputs are visible.
+  const sizesCheck = await sw.evaluate(async (tabId) => {
+    const [out] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => {
+        const root = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"));
+        root.querySelector("#copy-pop-close").click();
+        root.querySelector("#tool-responsive").click();
+        root.querySelector("#vp-more").click();
+        const rows = Array.from(root.querySelectorAll("#vp-grid .vp-row")).map((row) => {
+          const name = row.querySelector(".name");
+          const inputs = Array.from(row.querySelectorAll(".vp-dims-inputs input"), (input) => ({
+            value: input.value,
+            width: input.getBoundingClientRect().width,
+          }));
+          return { name: name.textContent, clientWidth: name.clientWidth, scrollWidth: name.scrollWidth, inputs };
+        });
+        const panel = root.querySelector("#popover-responsive").getBoundingClientRect();
+        root.querySelector("#vp-pop-close").click();
+        return { rows, panel: { left: panel.left, right: panel.right, top: panel.top, bottom: panel.bottom } };
+      },
+    });
+    return out.result;
+  }, localTabId);
+  assert.ok(sizesCheck.rows.length >= 8, "expected all presets plus Current viewport");
+  assert.ok(
+    sizesCheck.rows.every((row) => row.scrollWidth <= row.clientWidth + 1),
+    `expanded preset names must be readable: ${JSON.stringify(sizesCheck.rows.filter((row) => row.scrollWidth > row.clientWidth + 1))}`,
+  );
+  assert.ok(sizesCheck.panel.left >= 0 && sizesCheck.panel.right <= 1280, "sizes panel stays inside viewport");
+  const sizeInputs = sizesCheck.rows.flatMap((row) => row.inputs);
+  assert.ok(sizeInputs.length >= 14, "expanded preset rows expose editable width/height inputs");
+  assert.ok(
+    sizeInputs.every((input) => input.width >= 64),
+    `preset number inputs need room for four digits: ${JSON.stringify(sizeInputs.filter((input) => input.width < 64))}`,
+  );
+
+  // A dragged dock must keep open popovers anchored above/below it instead of overlapping.
+  const gripRect = await sw.evaluate(async (tabId) => {
+    const [out] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => {
+        const root = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"));
+        const r = root.querySelector("#dock-grip").getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      },
+    });
+    return out.result;
+  }, localTabId);
+  await page.mouse.move(gripRect.x, gripRect.y);
+  await page.mouse.down();
+  await page.mouse.move(gripRect.x, gripRect.y - 90, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(80);
+  const anchored = await sw.evaluate(async (tabId) => {
+    const [out] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => {
+        const root = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"));
+        root.querySelector("#tool-colors").click();
+        const dock = root.querySelector("#to-figma-dock").getBoundingClientRect();
+        const pop = root.querySelector("#popover-colors").getBoundingClientRect();
+        root.querySelector("#color-close").click();
+        return {
+          dock: { left: dock.left, top: dock.top, right: dock.right, bottom: dock.bottom },
+          pop: { left: pop.left, top: pop.top, right: pop.right, bottom: pop.bottom },
+        };
+      },
+    });
+    return out.result;
+  }, localTabId);
+  assert.ok(
+    anchored.pop.bottom <= anchored.dock.top || anchored.pop.top >= anchored.dock.bottom,
+    `popover must not cover dragged dock: ${JSON.stringify(anchored)}`,
+  );
+  assert.ok(
+    anchored.pop.left >= 0 && anchored.pop.right <= 1280 && anchored.pop.top >= 0 && anchored.pop.bottom <= 800,
+    `anchored popover inside viewport: ${JSON.stringify(anchored)}`,
+  );
 
   // Toggle Select OFF (#tool-select) and verify page button receives genuine clicks!
   await sw.evaluate(async (tabId) => {

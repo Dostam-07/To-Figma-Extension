@@ -191,7 +191,7 @@ button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px so
 /* Transient Toast / Progress pill */
 #toast{position:fixed;top:16px;left:50%;transform:translateX(-50%);display:none;align-items:center;gap:10px;padding:8px 14px;border-radius:10px;background:var(--ui-bg);color:var(--ui-ink);border:1px solid var(--ui-border);box-shadow:var(--ui-pop-shadow);font-size:13px;font-weight:500;pointer-events:none;z-index:15;max-width:min(90vw,480px)}
 #toast.open{display:flex}
-#toast-msg{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#toast-msg{min-width:0;line-height:1.35;overflow-wrap:anywhere}
 #toast-action{padding:4px 10px;border:0;border-radius:7px;background:var(--ui-accent);color:var(--ui-accent-ink);font-size:12.5px;font-weight:600;cursor:pointer;pointer-events:auto;flex:none}
 #toast-action-2{padding:4px 10px;border:1px solid var(--ui-border);border-radius:7px;background:var(--ui-elevated);color:var(--ui-ink);font-size:12.5px;font-weight:500;cursor:pointer;pointer-events:auto;flex:none}
 #toast-close{width:26px;height:26px;border:0;border-radius:6px;background:transparent;color:var(--ui-muted);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;pointer-events:auto}
@@ -257,6 +257,7 @@ button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px so
 
 /* Responsive Device Cards */
 .vp-cards{display:grid;grid-template-columns:repeat(2,minmax(216px,1fr));gap:8px;margin-bottom:10px}
+#popover-responsive.expanded .vp-cards{grid-template-columns:1fr}
 .vp-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-radius:10px;background:var(--ui-elevated);border:1px solid var(--ui-border);cursor:pointer;transition:background var(--dur),border-color var(--dur)}
 .vp-row:hover{background:var(--ui-hover)}
 .vp-row.selected{border-color:var(--ui-accent);background:var(--ui-accent-soft)}
@@ -264,10 +265,12 @@ button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px so
 .vp-row input[type="checkbox"]{accent-color:var(--ui-accent);width:15px;height:15px;margin:0;cursor:pointer;flex:none}
 .vp-row .name{font-size:13px;font-weight:500;color:var(--ui-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vp-row .dims{font-size:11px;color:var(--ui-muted);font-family:var(--ui-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
-.vp-dims-inputs{display:none;align-items:center;gap:4px}
+.vp-dims-inputs{display:none;align-items:center;gap:4px;flex:none}
 #popover-responsive.expanded .vp-dims-inputs{display:inline-flex}
+#popover-responsive.expanded .vp-row label{flex:1 1 auto}
+#popover-responsive.expanded .vp-row .name{overflow:visible;text-overflow:clip}
 #popover-responsive.expanded .vp-row .dims{display:none}
-.vp-dims-inputs input{width:54px;padding:3px 5px;border-radius:6px;border:1px solid var(--ui-border);background:var(--ui-bg);color:var(--ui-ink);font-size:11px;text-align:right}
+.vp-dims-inputs input{width:68px;padding:3px 6px;border-radius:6px;border:1px solid var(--ui-border);background:var(--ui-bg);color:var(--ui-ink);font-size:11px;text-align:right}
 #vp-states{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:12.5px}
 #vp-states li{display:flex;align-items:center;gap:8px}
 #vp-states b{font-size:12px;text-transform:capitalize}
@@ -305,6 +308,11 @@ input[type="checkbox"]{accent-color:var(--ui-accent);cursor:pointer}
 .more-overflow{display:none;gap:6px;margin-bottom:8px}
 @media(max-width:920px){
   .dock-btn{padding:0 6px;gap:4px;font-size:12px}
+}
+@media(max-width:840px){
+  .dock-btn{padding:0 8px;gap:4px}
+  .dock-btn span{display:none}
+  #to-figma-dock{gap:2px}
 }
 @media(max-width:580px){
   #tool-measure,#tool-colors,#tool-assets{display:none}

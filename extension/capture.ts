@@ -1907,16 +1907,18 @@ export async function captureSelection(
     (sum, t) => sum + countTextDescendants(t),
     0,
   );
-  const domVisibleTextNodes = Math.max(
-    0,
-    domNonEmptyTextNodes -
-      textSkipped.displayNone -
-      textSkipped.visibilityHidden -
-      (options.includeHiddenOpacity0 ? 0 : textSkipped.opacity0) -
-      textSkipped.contentVisibilityHidden,
-  );
 
   const summarizeTextIntegrity = (rootLayer: Layer) => {
+    // Skip counters are filled during visit(), so compute the visible count here
+    // rather than before the walk.
+    const domVisibleTextNodes = Math.max(
+      0,
+      domNonEmptyTextNodes -
+        textSkipped.displayNone -
+        textSkipped.visibilityHidden -
+        (options.includeHiddenOpacity0 ? 0 : textSkipped.opacity0) -
+        textSkipped.contentVisibilityHidden,
+    );
     let capturedTextLayers = 0;
     const fonts = new Set<string>();
     (function walk(layerNode: Layer) {

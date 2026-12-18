@@ -1,9 +1,31 @@
 import { verifyPayload, type PayloadHeader } from "../shared/transfer";
 // A page-owned copy event could reveal the design to site scripts on HTTP.
 // Keep fallback writes inside a dedicated extension document instead.
-const [id, nonce] = location.hash.slice(1).split("/");
+const [id, nonce, encodedContext] = location.hash.slice(1).split("/");
+let context: { title?: string; route?: "quick" | "plugin" } = {};
+try {
+  const parsed = encodedContext ? JSON.parse(decodeURIComponent(encodedContext)) : {};
+  if (parsed && typeof parsed === "object") {
+    context = {
+      title: typeof parsed.title === "string" ? parsed.title.slice(0, 120) : undefined,
+      route: parsed.route === "quick" || parsed.route === "plugin" ? parsed.route : undefined,
+    };
+  }
+} catch {
+  context = {};
+}
+const heading = document.querySelector("h1")!;
 const button = document.querySelector("button")!;
 const info = document.querySelector("p")!;
+const label = context.title || (context.route === "quick" ? "Quick Copy" : "Advanced Copy");
+document.title = `${label} · To Figma`;
+heading.textContent = label;
+button.textContent = "Copy now";
+info.textContent =
+  context.route === "quick"
+    ? "One more click: your browser needs you to confirm copying native Figma HTML here."
+    : "One more click: your browser needs you to confirm copying your capture here.";
+
 const port = chrome.tabs.connect(Number(id), { frameId: 0, name: nonce });
 let payload = "";
 let parts: string[] = [];
@@ -23,10 +45,11 @@ port.onMessage.addListener((part) => {
   }
   payload = verified.text;
   button.disabled = false;
+  const actionLabel = context.route === "quick" ? "Quick Copy" : "Advanced Copy";
   info.textContent =
     format === "html"
-      ? "Browser requires a click here to copy native Figma HTML. Close to discard."
-      : "Browser needs a separate copy action. Close to discard.";
+      ? `One more click: your browser needs you to confirm copying native Figma HTML for ${actionLabel}.`
+      : "One more click: your browser needs you to confirm copying your capture here.";
 });
 port.onDisconnect.addListener(() => {
   void chrome.runtime.lastError;

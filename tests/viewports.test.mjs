@@ -92,27 +92,32 @@ test("the extension captures desktop, tablet and mobile in one job", async (t) =
       assert.match(panel.summary, /1 selected/);
       assert.equal(
         panel.copy,
-        "Copy to Figma",
-        "Current viewport stays the default",
+        "Quick Copy · Component",
+        "Quick Copy is the default single-size route and Current viewport stays selected",
+      );
+      assert.equal(
+        panel.copyDisabled,
+        true,
+        "Component copy waits for a selected element",
       );
       assert.equal(
         panel.allowFrame,
         false,
-        "Independent reloads are off by default",
+        "Reload page in a separate frame is off by default",
       );
       const chosen = await ui("select", {
         on: ["desktop", "tablet-portrait", "mobile"],
         off: ["current"],
         allowFrame: true,
       });
-      assert.equal(chosen.copy, "Capture 3 Viewports");
+      assert.match(chosen.copy, /^Advanced Copy · Component · 3 screen sizes/);
       assert.match(chosen.summary, /3 selected/);
       const original = panel.window;
 
       // 2. Three viewports, full page, nested scroll on.
       await ui("select", { scope: "full" });
       const done = await captureViaUi();
-      assert.match(done.status, /Captured 3 viewports/);
+      assert.match(done.status, /Captured 3 screen sizes/);
       assert.deepEqual(
         done.window,
         original,
@@ -227,9 +232,9 @@ test("the extension captures desktop, tablet and mobile in one job", async (t) =
       });
       const mobileOnly = await ui("panel");
       // The previous session used different settings, so it must not be reused.
-      assert.equal(mobileOnly.copy, "Recapture 1 Viewport");
+      assert.match(mobileOnly.copy, /^Advanced Copy · Full page/);
       const single = await captureViaUi();
-      assert.match(single.status, /Captured 1 viewport/);
+      assert.match(single.status, /Captured 1 screen size/);
       const singleBundle = bundleOf(await paste());
       const singleViewport =
         singleBundle.variants?.[0]?.viewport ?? singleBundle.meta.viewport;
@@ -243,7 +248,7 @@ test("the extension captures desktop, tablet and mobile in one job", async (t) =
         custom: [1024, 700],
       });
       const customInfo = await ui("panel");
-      assert.match(customInfo.copy, /Recapture 2 Viewports/);
+      assert.match(customInfo.copy, /^Advanced Copy · Full page · 2 screen sizes/);
       await captureViaUi();
       const customBundle = bundleOf(await paste());
       assert.deepEqual(
@@ -269,13 +274,13 @@ test("the extension captures desktop, tablet and mobile in one job", async (t) =
       const picked = await ui("panel");
       assert.match(
         picked.copy,
-        /^(Capture|Recapture) 2 Viewports/,
+        /^Advanced Copy · Component · 2 screen sizes/,
         picked.copy,
       );
       const hiddenRun = await captureViaUi();
       assert.match(hiddenRun.status, /Not captured: Mobile/);
       assert.match(hiddenRun.status, /hidden at this width/);
-      assert.match(hiddenRun.status, /Captured 1 of 2 viewports/);
+      assert.match(hiddenRun.status, /Captured 1 of 2 screen sizes/);
       assert.equal(
         hiddenRun.retryFailed,
         true,
@@ -317,14 +322,14 @@ test("the extension captures desktop, tablet and mobile in one job", async (t) =
       for (let i = 0; i < 400; i++) {
         cancelled = await ui("panel");
         if (
-          cancelled.copy !== "Capturing…" &&
+          !cancelled.progress &&
           /Copied|Nothing was captured|cancelled/i.test(cancelled.status)
         )
           break;
         await page.waitForTimeout(100);
       }
       assert.ok(
-        /Captured 1 of 3 viewports|Captured 1 viewport|Nothing was captured/.test(
+        /Captured 1 of 3 screen sizes|Captured 1 screen size|Nothing was captured/.test(
           cancelled.status,
         ),
         cancelled.status,
@@ -386,7 +391,7 @@ test("the same responsive workflow works in Microsoft Edge", async (t) => {
       allowFrame: true,
     });
     const done = await captureViaUi();
-    assert.match(done.status, /Captured 3 viewports/, done.status);
+    assert.match(done.status, /Captured 3 screen sizes/, done.status);
     assert.deepEqual(
       done.window,
       before.window,

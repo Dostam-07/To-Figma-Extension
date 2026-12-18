@@ -4,6 +4,7 @@ import { inferStack, prepareDocumentFlow, type Stack } from "./layout";
 import { semanticLayerName } from "./naming";
 import type { Capture, Color, Gradient, Layer } from "./schema";
 import { sizing, type Sizing } from "./sizing";
+import { preferredFontStyle } from "./fonts";
 
 export interface FigmaClipboardResult {
   figBytes: Uint8Array;
@@ -48,35 +49,28 @@ function mapFontFamily(raw: string, fontMode: "original" | "inter" = "original")
     .split(",")
     .map((p) => p.replace(/['"]/g, "").trim())
     .filter(Boolean);
+  let generic = "Inter";
   for (const clean of parts) {
     if (/^(sans-serif|ui-sans-serif|system-ui|-apple-system|BlinkMacSystemFont)$/i.test(clean)) {
-      return "Inter";
+      generic = "Inter";
+      continue;
     }
     if (/^(monospace|ui-monospace)$/i.test(clean)) {
-      return "Roboto Mono";
+      generic = "Roboto Mono";
+      continue;
     }
     if (/^(serif|ui-serif)$/i.test(clean)) {
-      return "Georgia";
+      generic = "Georgia";
+      continue;
     }
+    if (/^(cursive|fantasy)$/i.test(clean)) continue;
     return clean;
   }
-  return "Inter";
+  return generic;
 }
 
-function mapFontStyle(weight: number, italic?: boolean): string {
-  const w = Math.round(weight);
-  const base =
-    w >= 900 ? "Black"
-      : w >= 800 ? "Extra Bold"
-      : w >= 700 ? "Bold"
-      : w >= 600 ? "Semi Bold"
-      : w >= 500 ? "Medium"
-      : w >= 400 ? "Regular"
-      : w >= 300 ? "Light"
-      : w >= 200 ? "Extra Light"
-      : "Thin";
-  if (!italic) return base;
-  return base === "Regular" ? "Italic" : `${base} Italic`;
+function mapFontStyle(weight: number, italic?: boolean, family = ""): string {
+  return preferredFontStyle(weight, italic, family);
 }
 
 function colorSignature(c: Color | undefined): string {
@@ -384,7 +378,7 @@ export function buildFigmaClipboardPayload(
       const effectiveBaseColor = baseFill ? t.color : firstOpaqueRunColor;
       const fill = baseFill ?? solidPaint(firstOpaqueRunColor);
       const baseFamily = mapFontFamily(t.family, fontMode);
-      const baseStyle = mapFontStyle(t.weight || 400, t.italic);
+      const baseStyle = mapFontStyle(t.weight || 400, t.italic, t.family);
       const baseSize = Math.max(1, Math.min(2000, t.size || 14));
       const baseDecoration = t.decoration ?? "NONE";
       const baseCase = t.textCase ?? "ORIGINAL";
@@ -404,7 +398,7 @@ export function buildFigmaClipboardPayload(
 
         for (const run of t.runs) {
           const runFamily = mapFontFamily(run.family, fontMode);
-          const runStyle = mapFontStyle(run.weight || 400, run.italic);
+          const runStyle = mapFontStyle(run.weight || 400, run.italic, run.family);
           const runSize = Math.max(1, Math.min(2000, run.size || baseSize));
           const runColorSig = colorSignature(run.color);
           const runFill = solidPaint(run.color);
@@ -514,13 +508,13 @@ export function buildFigmaClipboardPayload(
             },
           ],
         });
-        warnings.add("Inline SVG icon rasterized for direct canvas paste; use Advanced Import for editable vectors.");
+        warnings.add("Inline SVG icon rasterized for direct canvas paste; use Advanced Copy for editable vectors.");
         return;
       }
       stats.complexSvgs += 1;
       stats.frames += 1;
       stats.nodes += 1;
-      warnings.add(`${layer.name || "SVG"} uses vector markup; paste via Companion Plugin for editable vector paths.`);
+      warnings.add(`${layer.name || "SVG"} uses vector markup; use Advanced Copy for editable vector paths.`);
       const nc: Record<string, unknown> = {
         ...base,
         type: "FRAME",

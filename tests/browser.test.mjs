@@ -46,7 +46,18 @@ test("component handoff and conversion", async (t) => {
   await t.test(
     "unpacked picker, trusted click, clipboard, plugin paste event",
     async () => {
-      await activate(ctx,worker,page)
+      const tabId = await activate(ctx,worker,page)
+      await worker.evaluate(async (id) => {
+        await chrome.scripting.executeScript({
+          target: { tabId: id },
+          func: () => {
+            const root = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"));
+            root.querySelector("#copy-chevron").click();
+            root.querySelector("#mode-plugin").click();
+            root.querySelector("#copy-pop-close").click();
+          },
+        });
+      }, tabId);
       await page.locator("h1").click({ force: true });
       await page.keyboard.press("ArrowUp");
       await page.keyboard.press("ArrowUp");

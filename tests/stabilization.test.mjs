@@ -142,7 +142,8 @@ test("popup disconnect before copy confirmation reports failure instead of silen
             addListener(fn) { listeners.add(fn); },
             removeListener(fn) { listeners.delete(fn); },
           },
-          async sendMessage({ nonce }) {
+          async sendMessage(message) {
+            const { nonce } = message;
             for (const fn of [...listeners]) {
               fn({
                 name: nonce,
@@ -161,10 +162,15 @@ test("popup disconnect before copy confirmation reports failure instead of silen
   );
 
   const results = [];
-  const initial = await mod.copyInPopup("TO-FIGMA/1 {}", new AbortController().signal, {
-    onResult: (r) => results.push(r),
-  });
+  const initial = await mod.copyInPopup(
+    "TO-FIGMA/1 {}",
+    new AbortController().signal,
+    { onResult: (r) => results.push(r) },
+    "bundle",
+    { title: "Advanced Copy · Full page", route: "plugin" },
+  );
   assert.equal(initial.status, "pending-popup");
+  assert.match(initial.message, /confirm Advanced Copy/);
   assert.equal(portDisconnectListeners.size, 1);
   for (const cb of portDisconnectListeners) cb();
   assert.equal(results.at(-1).status, "failed");
@@ -228,8 +234,11 @@ test("Quick Copy popup fallback preserves native text/html MIME on non-HTTPS ori
   assert.ok(popup.url().includes("/copy.html#"), "Quick Copy on insecure origin must open extension copy.html");
   await popup.waitForLoadState();
   await popup.bringToFront();
+  assert.equal(await popup.title(), "Quick Copy · Component · To Figma", "fallback window title reflects route and scope");
+  assert.equal((await popup.locator("h1").textContent()).trim(), "Quick Copy · Component");
+  assert.equal((await popup.locator("button").textContent()).trim(), "Copy now");
   const statusInPopup = await popup.locator("p[role=status]").textContent();
-  assert.match(statusInPopup, /native Figma HTML/i);
+  assert.match(statusInPopup, /One more click:.*confirm copying native Figma HTML/i);
   const closed = popup.waitForEvent("close", { timeout: 10000 });
   await popup.locator("button:enabled").click();
   await closed;
@@ -262,7 +271,9 @@ test("multi-viewport Quick Copy routing guard, mode preservation, privacy invali
 
   const { ui, page, worker, tabId, captureViaUi, paste } = host;
 
-  // 1. Switch to Quick Copy mode and select 2 viewports -> must capture without switching mode
+  // 1. Switch to Quick Copy mode, then select 2 screen sizes. The Copy panel must
+  // disable Quick Copy with a reason, switch the effective route to Advanced Copy,
+  // and keep the stored Quick Copy preference once a single size is selected again.
   await worker.evaluate(async (id) => {
     await chrome.scripting.executeScript({
       target: { tabId: id },
@@ -275,57 +286,55 @@ test("multi-viewport Quick Copy routing guard, mode preservation, privacy invali
   }, tabId);
 
   await ui("select", { on: ["desktop", "mobile"], off: ["current"], scope: "full", allowFrame: true });
-  const point = (await ui("panel")).point;
-  await page.bringToFront();
-  await page.mouse.click(point.x, point.y);
-
-  let state;
-  for (let i = 0; i < 200; i++) {
-    state = await worker.evaluate(async (id) => {
-      const [out] = await chrome.scripting.executeScript({
-        target: { tabId: id },
-        func: () => {
-          const root = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"));
-          return {
-            disabled: root.querySelector("#copy-primary").disabled,
-            msg: root.querySelector("#toast-msg")?.title || root.querySelector("#toast-msg")?.textContent || "",
-            action: root.querySelector("#toast-action")?.hidden ? "" : root.querySelector("#toast-action")?.textContent,
-            action2: root.querySelector("#toast-action-2")?.hidden ? "" : root.querySelector("#toast-action-2")?.textContent,
-            quickChecked: root.querySelector("#mode-quick").getAttribute("aria-checked"),
-          };
-        },
-      });
-      return out.result;
-    }, tabId);
-    if (!state.disabled && /Quick Copy supports single-viewport/.test(state.msg)) break;
-    await page.waitForTimeout(150);
-  }
-  assert.match(state.msg, /Quick Copy supports single-viewport captures only/);
-  assert.equal(state.action, "Use Advanced Import");
-  assert.equal(state.action2, "Save bundle");
-  assert.equal(state.quickChecked, "true", "copyMode must stay Quick Copy after responsive capture");
-
-  // Clicking "Use Advanced Import" performs a one-off bundle transfer without changing prefs.copyMode
-  await worker.evaluate(async (id) => {
-    await chrome.scripting.executeScript({
+  const multiState = await worker.evaluate(async (id) => {
+    const [out] = await chrome.scripting.executeScript({
       target: { tabId: id },
       func: () => {
         const root = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"));
-        root.querySelector("#toast-action").click();
+        return {
+          label: root.querySelector("#copy-primary").textContent,
+          quickDisabled: root.querySelector("#mode-quick").disabled,
+          quickChecked: root.querySelector("#mode-quick").getAttribute("aria-checked"),
+          reason: root.querySelector("#quick-disabled-reason").hidden ? "" : root.querySelector("#quick-disabled-reason").textContent,
+          quickSubHidden: root.querySelector("#quick-sub").hidden,
+          advSubHidden: root.querySelector("#adv-sub").hidden,
+          saveVisible: !root.querySelector("#download").hidden,
+        };
       },
-    });
-  }, tabId);
-  await page.waitForTimeout(250);
-  const pasted = await paste();
-  assert.ok(pasted.startsWith("TO-FIGMA/1 "), "explicit Use Advanced Import action transfers plugin bundle");
-  const modeAfter = await worker.evaluate(async (id) => {
-    const [out] = await chrome.scripting.executeScript({
-      target: { tabId: id },
-      func: () => chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]")).querySelector("#mode-quick").getAttribute("aria-checked"),
     });
     return out.result;
   }, tabId);
-  assert.equal(modeAfter, "true", "one-off Advanced Import must preserve Quick Copy preference");
+  assert.match(multiState.label, /^Advanced Copy · Full page · 2 screen sizes/);
+  assert.equal(multiState.quickDisabled, true);
+  assert.equal(multiState.quickChecked, "false", "multi-viewport selection uses Advanced Copy even when Quick Copy is preferred");
+  assert.match(multiState.reason, /Quick Copy supports one screen size\. Use Advanced Copy or select 1 size\./);
+  assert.equal(multiState.quickSubHidden, true);
+  assert.equal(multiState.advSubHidden, false);
+  assert.equal(multiState.saveVisible, true, "Advanced Copy exposes Save as file");
+
+  const firstRun = await captureViaUi({ route: "keep" });
+  assert.match(firstRun.status, /Copied|Captured \d|Ready to save|Saved/);
+  const pasted = await paste();
+  assert.ok(pasted.startsWith("TO-FIGMA/1 "), "multi-viewport capture transfers an Advanced Copy bundle without a mode-switch toast");
+
+  await ui("select", { on: ["current"], off: ["desktop", "mobile"], scope: "visible" });
+  const singleState = await worker.evaluate(async (id) => {
+    const [out] = await chrome.scripting.executeScript({
+      target: { tabId: id },
+      func: () => {
+        const root = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"));
+        return {
+          label: root.querySelector("#copy-primary").textContent,
+          quickChecked: root.querySelector("#mode-quick").getAttribute("aria-checked"),
+          quickDisabled: root.querySelector("#mode-quick").disabled,
+        };
+      },
+    });
+    return out.result;
+  }, tabId);
+  assert.match(singleState.label, /^Quick Copy · Visible area/);
+  assert.equal(singleState.quickChecked, "true", "one-screen selection restores the stored Quick Copy preference");
+  assert.equal(singleState.quickDisabled, false);
 
   // 2. Stale payload prevention when privacy toggle changes on single viewport
   await ui("select", { on: ["current"], off: ["desktop", "mobile"], scope: "element" });
@@ -347,7 +356,7 @@ test("multi-viewport Quick Copy routing guard, mode preservation, privacy invali
     });
   }, tabId);
   await page.waitForTimeout(300);
-  const copiedClean = await captureViaUi();
+  const copiedClean = await captureViaUi({ route: "keep" });
   assert.match(copiedClean.status, /Copied|Selection captured/);
 });
 

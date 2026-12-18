@@ -527,94 +527,129 @@ const identityKeys = new Set([
   "effectStyleId", "textStyleId",
 ]);
 
+/** True when a node and every ancestor are still attached to a live document tree.
+ * Figma can leave cached child references whose backing node was removed with an
+ * ancestor; reading geometry from those throws "The node with id ... does not exist". */
+export function nodeAlive(node: SceneNode): boolean {
+  try {
+    if (node.removed) return false;
+    let current: BaseNode | null = node;
+    let depth = 0;
+    while (current && depth++ < 512) {
+      if (current.removed) return false;
+      if (current.type === "PAGE" || current.type === "DOCUMENT") return true;
+      current = current.parent;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Viewport-independent visual signature for cross-viewport component matching.
  * Excludes x, y, and any viewport-dependent layout positioning. */
 export function visualSignature(node: SceneNode, nested = false): string | null {
-  if (node.removed || !["FRAME", "TEXT", "RECTANGLE", "INSTANCE", "COMPONENT"].includes(node.type)) return null;
-  const attrs: Record<string, unknown> = {};
-  // Do NOT include x, y positions - they differ across viewports
-  // if (nested) { attrs.x = node.x; attrs.y = node.y; }
-  for (const key of appearanceKeys) {
-    if (!(key in node)) continue;
-    const value = (node as unknown as Record<string, unknown>)[key];
-    if (typeof value === "symbol") return null;
-    attrs[key] = value;
-  }
-  const children: string[] = [];
-  if ("children" in node) {
-    for (const c of node.children) {
-      const s = visualSignature(c, true);
-      if (!s) return null;
-      children.push(s);
+  try {
+    if (!nodeAlive(node) || !["FRAME", "TEXT", "RECTANGLE", "INSTANCE", "COMPONENT"].includes(node.type)) return null;
+    const attrs: Record<string, unknown> = {};
+    // Do NOT include x, y positions - they differ across viewports
+    // if (nested) { attrs.x = node.x; attrs.y = node.y; }
+    for (const key of appearanceKeys) {
+      if (!(key in node)) continue;
+      const value = (node as unknown as Record<string, unknown>)[key];
+      if (typeof value === "symbol") return null;
+      attrs[key] = value;
     }
+    const children: string[] = [];
+    if ("children" in node) {
+      for (const c of node.children) {
+        const s = visualSignature(c, true);
+        if (!s) return null;
+        children.push(s);
+      }
+    }
+    return JSON.stringify([node.type === "TEXT" || node.type === "RECTANGLE" ? node.type : "FRAME", node.name, attrs, children]);
+  } catch {
+    return null;
   }
-  return JSON.stringify([node.type === "TEXT" || node.type === "RECTANGLE" ? node.type : "FRAME", node.name, attrs, children]);
 }
 
 /** Viewport-dependent signature for within-viewport drift detection (includes positions). */
 export function visualSignatureWithPosition(node: SceneNode, nested = false): string | null {
-  if (node.removed || !["FRAME", "TEXT", "RECTANGLE", "INSTANCE", "COMPONENT"].includes(node.type)) return null;
-  const attrs: Record<string, unknown> = {};
-  if (nested) { attrs.x = node.x; attrs.y = node.y; }
-  for (const key of appearanceKeys) {
-    if (!(key in node)) continue;
-    const value = (node as unknown as Record<string, unknown>)[key];
-    if (typeof value === "symbol") return null;
-    attrs[key] = value;
-  }
-  const children: string[] = [];
-  if ("children" in node) {
-    for (const c of node.children) {
-      const s = visualSignatureWithPosition(c, true);
-      if (!s) return null;
-      children.push(s);
+  try {
+    if (!nodeAlive(node) || !["FRAME", "TEXT", "RECTANGLE", "INSTANCE", "COMPONENT"].includes(node.type)) return null;
+    const attrs: Record<string, unknown> = {};
+    if (nested) { attrs.x = node.x; attrs.y = node.y; }
+    for (const key of appearanceKeys) {
+      if (!(key in node)) continue;
+      const value = (node as unknown as Record<string, unknown>)[key];
+      if (typeof value === "symbol") return null;
+      attrs[key] = value;
     }
+    const children: string[] = [];
+    if ("children" in node) {
+      for (const c of node.children) {
+        const s = visualSignatureWithPosition(c, true);
+        if (!s) return null;
+        children.push(s);
+      }
+    }
+    return JSON.stringify([node.type === "TEXT" || node.type === "RECTANGLE" ? node.type : "FRAME", node.name, attrs, children]);
+  } catch {
+    return null;
   }
-  return JSON.stringify([node.type === "TEXT" || node.type === "RECTANGLE" ? node.type : "FRAME", node.name, attrs, children]);
 }
 
 /** Compute variant signature: captures only variant-defining properties for grouping. */
 function variantSignature(node: SceneNode, nested = false): string | null {
-  if (node.removed || !["FRAME", "TEXT", "RECTANGLE", "INSTANCE", "COMPONENT"].includes(node.type)) return null;
-  const attrs: Record<string, unknown> = {};
-  for (const key of appearanceKeys) {
-    if (!(key in node)) continue;
-    if (!variantKeys.has(key)) continue;
-    const value = (node as unknown as Record<string, unknown>)[key];
-    if (typeof value === "symbol") return null;
-    attrs[key] = value;
-  }
-  const children: string[] = [];
-  if ("children" in node) {
-    for (const c of node.children) {
-      const s = variantSignature(c, true);
-      if (!s) return null;
-      children.push(s);
+  try {
+    if (!nodeAlive(node) || !["FRAME", "TEXT", "RECTANGLE", "INSTANCE", "COMPONENT"].includes(node.type)) return null;
+    const attrs: Record<string, unknown> = {};
+    for (const key of appearanceKeys) {
+      if (!(key in node)) continue;
+      if (!variantKeys.has(key)) continue;
+      const value = (node as unknown as Record<string, unknown>)[key];
+      if (typeof value === "symbol") return null;
+      attrs[key] = value;
     }
+    const children: string[] = [];
+    if ("children" in node) {
+      for (const c of node.children) {
+        const s = variantSignature(c, true);
+        if (!s) return null;
+        children.push(s);
+      }
+    }
+    return JSON.stringify([node.type === "TEXT" || node.type === "RECTANGLE" ? node.type : "FRAME", node.name, attrs, children]);
+  } catch {
+    return null;
   }
-  return JSON.stringify([node.type === "TEXT" || node.type === "RECTANGLE" ? node.type : "FRAME", node.name, attrs, children]);
 }
 
 /** Compute identity signature: only identity-defining properties. */
 function identitySignature(node: SceneNode, nested = false): string | null {
-  if (node.removed || !["FRAME", "TEXT", "RECTANGLE", "INSTANCE", "COMPONENT"].includes(node.type)) return null;
-  const attrs: Record<string, unknown> = {};
-  for (const key of appearanceKeys) {
-    if (!(key in node)) continue;
-    if (!identityKeys.has(key)) continue;
-    const value = (node as unknown as Record<string, unknown>)[key];
-    if (typeof value === "symbol") return null;
-    attrs[key] = value;
-  }
-  const children: string[] = [];
-  if ("children" in node) {
-    for (const c of node.children) {
-      const s = identitySignature(c, true);
-      if (!s) return null;
-      children.push(s);
+  try {
+    if (!nodeAlive(node) || !["FRAME", "TEXT", "RECTANGLE", "INSTANCE", "COMPONENT"].includes(node.type)) return null;
+    const attrs: Record<string, unknown> = {};
+    for (const key of appearanceKeys) {
+      if (!(key in node)) continue;
+      if (!identityKeys.has(key)) continue;
+      const value = (node as unknown as Record<string, unknown>)[key];
+      if (typeof value === "symbol") return null;
+      attrs[key] = value;
     }
+    const children: string[] = [];
+    if ("children" in node) {
+      for (const c of node.children) {
+        const s = identitySignature(c, true);
+        if (!s) return null;
+        children.push(s);
+      }
+    }
+    return JSON.stringify([node.type === "TEXT" || node.type === "RECTANGLE" ? node.type : "FRAME", node.name, attrs, children]);
+  } catch {
+    return null;
   }
-  return JSON.stringify([node.type === "TEXT" || node.type === "RECTANGLE" ? node.type : "FRAME", node.name, attrs, children]);
 }
 
 /** Extract components across multiple roots (viewports), consolidating duplicates
@@ -639,11 +674,25 @@ export async function extractComponentsAcrossRoots(
   const groups = new Map<string, FrameNode[]>();
 
   function collect(frame: FrameNode) {
-    for (const child of frame.children) {
-      if (child.type !== "FRAME" || child.removed) continue;
-      collect(child);
+    if (!nodeAlive(frame)) return;
+    let children: readonly SceneNode[];
+    try {
+      children = frame.children;
+    } catch {
+      return;
+    }
+    for (const child of [...children]) {
+      if (child.type !== "FRAME" || !nodeAlive(child)) continue;
+      collect(child as FrameNode);
+      if (!nodeAlive(child)) continue;
+      let childCount = 0;
+      try {
+        childCount = (child as FrameNode).children.length;
+      } catch {
+        continue;
+      }
       if (
-        child.children.length >= 1 &&
+        childCount >= 1 &&
         !child.name.endsWith("· Scroll content") &&
         !["div", "section", "main"].includes(child.name.toLowerCase())
       ) {
@@ -665,7 +714,7 @@ export async function extractComponentsAcrossRoots(
       await new Promise((r) => setTimeout(r, 0));
       if (opts.cancel?.()) throw Error("Import cancelled.");
     }
-    const active = list.filter((n) => !n.removed && n.parent);
+    const active = list.filter((n) => nodeAlive(n) && n.parent);
     if (active.length < 2) continue;
 
     // Group by identity signature (structural similarity)
@@ -679,7 +728,8 @@ export async function extractComponentsAcrossRoots(
     }
 
     // For each identity group, check for variants
-    for (const [idSig, identityGroup] of identityGroups) {
+    for (const [idSig, identityGroupRaw] of identityGroups) {
+      const identityGroup = identityGroupRaw.filter((n) => nodeAlive(n));
       if (identityGroup.length < 2) continue;
 
       // Sub-group by variant signature
@@ -696,9 +746,14 @@ export async function extractComponentsAcrossRoots(
       if (variantGroups.size === 1) {
         const [master, ...duplicates] = identityGroup;
         const expected = visualSignature(master);
-        if (!expected || duplicates.some(n => visualSignature(n) !== expected)) continue;
-        const parent = master.parent!;
-        if (parent.children.indexOf(master) < 0) continue;
+        if (!expected || duplicates.some(n => !nodeAlive(n) || visualSignature(n) !== expected)) continue;
+        const parent = nodeAlive(master) ? master.parent : null;
+        if (!parent) continue;
+        try {
+          if (parent.children.indexOf(master) < 0) continue;
+        } catch {
+          continue;
+        }
         const created: SceneNode[] = [];
         try {
           const sample = master.clone();
@@ -717,8 +772,11 @@ export async function extractComponentsAcrossRoots(
             staged.push([dup, inst]);
           }
           for (const [src, dst] of staged) {
+            if (!nodeAlive(src)) throw Error("Source node was replaced");
             const p = src.parent!;
-            p.insertChild(p.children.indexOf(src), dst);
+            const index = p.children.indexOf(src);
+            if (index < 0) throw Error("Source node was detached");
+            p.insertChild(index, dst);
             dst.layoutPositioning = src.layoutPositioning;
             dst.layoutSizingHorizontal = src.layoutSizingHorizontal;
             dst.layoutSizingVertical = src.layoutSizingVertical;
@@ -730,7 +788,7 @@ export async function extractComponentsAcrossRoots(
           }
           for (const [src, dst] of staged) {
             opts.onReplace?.(src, dst);
-            src.remove();
+            if (nodeAlive(src)) src.remove();
           }
           instancesCreated += duplicates.length;
           componentsCreated++;
@@ -752,9 +810,14 @@ export async function extractComponentsAcrossRoots(
       const [firstVarSig, firstVariantGroup] = variantEntries[0];
       const master = firstVariantGroup[0];
       const expected = visualSignature(master);
-      if (!expected) continue;
-      const parent = master.parent!;
-      if (parent.children.indexOf(master) < 0) continue;
+      if (!expected || !nodeAlive(master)) continue;
+      const parent = master.parent;
+      if (!parent) continue;
+      try {
+        if (parent.children.indexOf(master) < 0) continue;
+      } catch {
+        continue;
+      }
 
       const created: SceneNode[] = [];
       try {
@@ -818,8 +881,11 @@ export async function extractComponentsAcrossRoots(
 
         // Replace all duplicates with instances
         for (const [src, dst] of staged) {
+          if (!nodeAlive(src)) throw Error("Source node was replaced");
           const p = src.parent!;
-          p.insertChild(p.children.indexOf(src), dst);
+          const index = p.children.indexOf(src);
+          if (index < 0) throw Error("Source node was detached");
+          p.insertChild(index, dst);
           dst.layoutPositioning = src.layoutPositioning;
           dst.layoutSizingHorizontal = src.layoutSizingHorizontal;
           dst.layoutSizingVertical = src.layoutSizingVertical;
@@ -831,7 +897,7 @@ export async function extractComponentsAcrossRoots(
         }
         for (const [src, dst] of staged) {
           opts.onReplace?.(src, dst);
-          src.remove();
+          if (nodeAlive(src)) src.remove();
         }
         instancesCreated += identityGroup.length;
         componentsCreated++;

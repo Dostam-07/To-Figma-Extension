@@ -121,6 +121,13 @@ test("Clipboard tab immediately exposes Viewports, Extraction, Font fallback, Ac
     assert.equal(await page.locator(selector).isVisible(), true, `${selector} should be visible on Clipboard tab`);
   }
 
+  assert.equal(await page.locator("#clip-quick-note").isVisible(), true, "Quick Copy paste-on-canvas note is visible on the Clipboard tab");
+  assert.match(await page.locator("#clip-quick-note").innerText(), /Using Quick Copy\?\s+Paste directly on the Figma canvas, not here\./);
+  assert.match(await page.locator("#paste-box").getAttribute("placeholder"), /Paste your capture here/);
+  assert.equal(await page.locator("#recon-lang").evaluate((el) => el.closest("[hidden]") !== null), true, "reserved OCR language field stays hidden");
+  assert.ok(!/Advanced Import|Waiting for Advanced Import|Design System Only Import/.test(ui), "old terminology is removed from plugin UI");
+  assert.match(await page.locator("#opt-frame").locator("xpath=..").innerText(), /Reload page in a separate frame \(may reset unsaved state\)/);
+
   assert.equal(await page.locator("#clip-state-pill").textContent(), "Awaiting clipboard capture");
   assert.equal(await page.locator("#clip-import").isDisabled(), true);
   assert.equal(await page.locator("#clip-cancel").isDisabled(), true);
@@ -331,7 +338,7 @@ test("Clipboard reconstruction settings produce corresponding Figma node, Auto L
 
   // Configuration 1: Smart Auto Layout ON, Design System ON, Components ON, fallbackFont = Roboto, both viewports
   const { runInNewContext } = await import("node:vm");
-  function makeCloneableFigma(availableFonts) {
+  function makeCloneableFigma(availableFonts, { staleRemoval = false } = {}) {
     const base = plugin({ availableFonts });
     // Reuse contract harness but supply a full-property SceneNode.clone & createInstance for real component extraction.
     const cloneDeep = (src, asInstance = false) => {
@@ -357,9 +364,42 @@ test("Clipboard reconstruction settings produce corresponding Figma node, Auto L
     const origCreateFrame = base.figma.createFrame;
     const origCreateText = base.figma.createText;
     const origCreateRect = base.figma.createRectangle;
+    const ancestorRemoved = (n) => {
+      let cur = n.parent;
+      while (cur) {
+        if (cur.removed) return true;
+        cur = cur.parent;
+      }
+      return false;
+    };
     const attach = (n) => {
       n.clone = () => cloneDeep(n, false);
       n.createInstance = () => cloneDeep(n, true);
+      if (staleRemoval) {
+        n.remove = () => {
+          n.removed = true;
+          const siblings = n.parent ? n.parent.children : base.figma.currentPage.children;
+          const i = siblings.indexOf(n);
+          if (i >= 0) siblings.splice(i, 1);
+          // Deliberately leave descendants with removed=false, mirroring Figma's stale child handles.
+        };
+        for (const key of ["layoutSizingHorizontal", "layoutSizingVertical"]) {
+          const desc = Object.getOwnPropertyDescriptor(n, key);
+          const read = desc?.get ?? function () { return this["_" + key] ?? "FIXED"; };
+          const write = desc?.set ?? function (v) { this["_" + key] = v; };
+          Object.defineProperty(n, key, {
+            configurable: true,
+            enumerable: true,
+            get() {
+              if (!this.removed && ancestorRemoved(this)) {
+                throw new Error('in get_y: The node with id "' + this.id + '" does not exist');
+              }
+              return read.call(this);
+            },
+            set: write,
+          });
+        }
+      }
       return n;
     };
     base.figma.createFrame = () => attach(origCreateFrame());
@@ -421,4 +461,26 @@ test("Clipboard reconstruction settings produce corresponding Figma node, Auto L
   assert.equal(resFixed.report.componentsCreated, 0);
   const fixedText = pFixed.nodes.find((n) => n.type === "TEXT");
   assert.equal(fixedText.fontName.family, "Inter");
+
+  // Configuration 3: component extraction when removed ancestors leave stale child handles
+  // that throw Figma's "node does not exist" error on geometry reads. Import must still complete.
+  const pStale = await makeCloneableFigma(["Inter", "Roboto"], { staleRemoval: true });
+  await pStale.send({
+    type: "import",
+    requestId: "req-stale",
+    raw,
+    mode: "smart",
+    designSystem: true,
+    components: true,
+    fallbackFont: "Roboto",
+    selectedViewportIndices: [0, 1],
+  });
+  const resStale = pStale.messages.at(-1);
+  assert.equal(resStale.done, true, resStale.status);
+  assert.equal(resStale.jobState, "completed", resStale.status);
+  assert.equal(resStale.report.componentsCreated, resSmart.report.componentsCreated);
+  assert.ok(
+    !resStale.report.warnings.some((w) => /Component extraction stopped early|Layout audit skipped/.test(w)),
+    `Stale child handles should be skipped per group, not abort extraction: ${JSON.stringify(resStale.report.warnings)}`,
+  );
 });

@@ -16,6 +16,12 @@ function cleanFileName(raw: string, fallback: string): string {
   return leaf.replace(/[^\w.-]+/g, "_").slice(0, 64) || fallback;
 }
 
+function ensureSvgNamespace(markup: string): string {
+  return /<svg\b[^>]*\bxmlns\s*=/i.test(markup)
+    ? markup
+    : markup.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+}
+
 function guessFormatFromUrl(url: string): string {
   if (url.startsWith("data:image/svg")) return "SVG";
   if (url.startsWith("data:image/png")) return "PNG";
@@ -68,7 +74,7 @@ export function discoverPageAssets(limit = 80): PageAsset[] {
     if (!markup || markup.length > 260000) continue;
     const key = `svg:${markup.replace(/\s+/g, " ").trim()}`;
     const label = svg.getAttribute("aria-label") || svg.id || `vector-${assets.length + 1}`;
-    const blobUrl = "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(markup)));
+    const blobUrl = "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(ensureSvgNamespace(markup))));
     pushUnique(key, {
       id: `asset-${assets.length + 1}`,
       kind: "svg",
@@ -153,7 +159,7 @@ export function triggerAssetDownload(asset: PageAsset): void {
   const link = document.createElement("a");
   link.download = asset.downloadName;
   if (asset.svgMarkup) {
-    const blob = new Blob([asset.svgMarkup], { type: "image/svg+xml;charset=utf-8" });
+    const blob = new Blob([ensureSvgNamespace(asset.svgMarkup)], { type: "image/svg+xml;charset=utf-8" });
     link.href = URL.createObjectURL(blob);
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 5000);

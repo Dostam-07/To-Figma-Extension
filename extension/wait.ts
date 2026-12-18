@@ -59,6 +59,23 @@ export async function stable(win: Window, signal: AbortSignal) {
 const SKELETON_SELECTOR =
   '[aria-busy="true"], [class*="skeleton" i], [class*="shimmer" i], [class*="placeholder" i], [data-skeleton], [data-loading="true"]';
 
+function hasAnimatedGradientPlaceholder(doc: Document, win: Window): boolean {
+  if (typeof doc.getAnimations !== "function") return false;
+  for (const anim of doc.getAnimations()) {
+    if (anim.playState !== "running") continue;
+    const effect = anim.effect as KeyframeEffect | null;
+    const el = effect?.target;
+    if (!(el instanceof Element)) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 32 || r.height < 12) continue;
+    const s = win.getComputedStyle(el);
+    if (s.display !== "none" && s.visibility === "visible" && /gradient/i.test(s.backgroundImage)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function hasBusyOrSkeletonState(doc: Document, win: Window): boolean {
   const candidates = doc.querySelectorAll(SKELETON_SELECTOR);
   for (const el of Array.from(candidates)) {
@@ -68,7 +85,7 @@ function hasBusyOrSkeletonState(doc: Document, win: Window): boolean {
       if (s.display !== "none" && s.visibility === "visible") return true;
     }
   }
-  return false;
+  return hasAnimatedGradientPlaceholder(doc, win);
 }
 
 export type SettleOptions = {
@@ -167,14 +184,23 @@ export async function settleForCapture(
   const maxExtent = options.maxScrollExtent ?? 12000;
   if (shouldScroll && doc.scrollingElement) {
     const targetRect = target.getBoundingClientRect();
-    const targetBottom = Math.min(maxExtent, win.scrollY + Math.max(targetRect.bottom, doc.scrollingElement.scrollHeight));
+    const savedX = win.scrollX;
+    const savedY = win.scrollY;
+    const rootScroll =
+      options.fullPage === true || target === doc.body || target === doc.documentElement;
+    const startY = rootScroll
+      ? 0
+      : Math.max(0, Math.floor(savedY + targetRect.top));
+    const targetBottom = Math.min(
+      maxExtent,
+      rootScroll
+        ? doc.scrollingElement.scrollHeight
+        : Math.max(startY, Math.ceil(savedY + targetRect.bottom)),
+    );
     const step = Math.max(360, Math.round((win.innerHeight || 800) * 0.85));
-    if (targetBottom > (win.innerHeight || 800) + 40) {
-      const savedX = win.scrollX;
-      const savedY = win.scrollY;
+    if (targetBottom > (win.innerHeight || 800) + 40 || startY > 0) {
       scrolledThrough = true;
       try {
-        const startY = Math.max(0, Math.floor(win.scrollY + targetRect.top));
         let steps = 0;
         for (let y = startY; y <= targetBottom && steps < 18; y += step) {
           signal.throwIfAborted();

@@ -516,11 +516,11 @@
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
     URL to Figma
   </button>
-  <button id="tab-img" role="tab" aria-selected="false" title="Pipeline B: raster image reference">
+  <button id="tab-img" role="tab" aria-selected="false" title="Convert a screenshot or image reference into editable Figma layers">
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
     Image Reference
   </button>
-  <button id="tab-ds" role="tab" aria-selected="false" title="Design System Only: import tokens, styles and components without layout">
+  <button id="tab-ds" role="tab" aria-selected="false" title="Extract tokens, styles and components without page layout">
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="2"/></svg>
     Design System
   </button>
@@ -528,8 +528,12 @@
 
 <section id="panel-clip" class="panel card active">
   <div class="clip-head">
-    <span class="group-label" style="margin: 0">Clipboard input</span>
+    <span class="group-label" style="margin: 0">Paste your capture</span>
     <span id="clip-state-pill" class="badge">Awaiting clipboard capture</span>
+  </div>
+  <div id="clip-quick-note" class="guide" style="margin: 0 0 8px; font-size: 11px;">
+    Paste your capture here (Ctrl/Cmd+V) or open a saved bundle below.<br />
+    <strong>Using Quick Copy?</strong> Paste directly on the Figma canvas, not here.
   </div>
   <div id="clip-paste-slot">
     <div id="paste-wrap">
@@ -537,8 +541,8 @@
         id="paste-box"
         autofocus
         readonly
-        aria-label="Paste capture"
-        placeholder="Click here and press Ctrl/Cmd+V to paste capture"
+        aria-label="Paste your capture"
+        placeholder="Paste your capture here (Ctrl/Cmd+V)"
       ></textarea>
     </div>
   </div>
@@ -551,7 +555,7 @@
   </div>
   <div id="clip-error" class="guide err" hidden></div>
   <div id="clip-summary" class="summary-grid" aria-live="polite">
-    <div class="summary-span"><strong>Source:</strong> Waiting for Advanced Import paste (Ctrl/Cmd+V) or saved bundle file</div>
+    <div class="summary-span"><strong>Source:</strong> Waiting for an Advanced Copy capture (Ctrl/Cmd+V) or saved bundle file</div>
   </div>
   <div id="clip-viewports" hidden>
     <span class="group-label">Captured viewports</span>
@@ -605,7 +609,7 @@
 
   <span class="group-label">Extraction</span>
   <div class="checks" aria-label="Extraction options" style="margin-top: 4px; margin-bottom: 12px">
-    <label class="chk" title="If your browser cannot fit a size, load the URL in an independent live frame during browser capture."><input type="checkbox" id="opt-frame" /> Allow live frame reloads</label>
+    <label class="chk" title="Reload the page in a separate frame when the browser window cannot fit a requested size; may reset unsaved page state."><input type="checkbox" id="opt-frame" /> Reload page in a separate frame (may reset unsaved state)</label>
     <label class="chk"><input type="checkbox" id="opt-full" checked /> Full page</label>
     <label class="chk"><input type="checkbox" id="opt-scroll" checked /> Nested scrollables</label>
     <label class="chk"><input type="checkbox" id="opt-al" checked /> Intelligent Auto Layout</label>
@@ -644,7 +648,7 @@
   <div class="checks" style="margin-top: 8px" aria-label="Reconstruction mode">
     <label class="chk"><input type="radio" name="recon-mode" value="smart-auto-layout" checked /> Smart Auto Layout: Reconstruct editable UI with nested Auto Layout (default)</label>
     <label class="chk"><input type="radio" name="recon-mode" value="visual-fidelity" /> Visual Fidelity: Preserve exact positions, editable where possible</label>
-    <label class="chk"><input type="radio" name="recon-mode" value="design-system-only" /> Design System Only: Extract tokens & components without screen layout</label>
+    <label class="chk"><input type="radio" name="recon-mode" value="design-system-only" /> Design system only: extract tokens and components without screen layout</label>
     <label class="chk"><input type="radio" name="recon-mode" value="image-only" /> Image Only: Place original image as reference (fallback)</label>
   </div>
   <div class="checks" style="margin-top: 8px" aria-label="Reconstruction options">
@@ -654,8 +658,8 @@
   <div class="custom-dims" style="margin-top: 8px">
     <label>Max dimension <input type="number" id="recon-max-dim" min="1024" max="8192" value="4096" step="256" style="width: 80px" /> px (larger = more detail, slower)</label>
   </div>
-  <div class="custom-dims" style="margin-top: 4px">
-    <label title="Reserved for the OCR worker. The current local pipeline emits editable geometric text blocks.">OCR language (reserved; current build uses geometric text blocks) <input type="text" id="recon-lang" value="eng" style="width: 60px" placeholder="eng" /></label>
+  <div class="custom-dims" style="margin-top: 4px" hidden>
+    <label>OCR language <input type="text" id="recon-lang" value="eng" style="width: 60px" placeholder="eng" /></label>
   </div>
   <div class="actions">
     <button id="reconstruct-btn" class="primary" type="button" style="flex: 1" disabled>Reconstruct to Figma</button>
@@ -674,7 +678,7 @@
 
 <section id="panel-ds" class="panel card">
   <div style="text-align: center; padding: 14px;">
-    <strong>Design System Only Import</strong>
+    <strong>Design system import</strong>
     <p style="margin: 8px 0; color: var(--ink-muted); font-size: 12px;">
       Import a multi-viewport capture bundle to extract a unified design system:
       tokens, styles, and reusable components without layout frames.
@@ -685,7 +689,7 @@
     <label class="chk"><input type="checkbox" id="ds-comps" /> Reusable components</label>
   </div>
   <div class="actions">
-    <button id="import-ds" class="primary" type="button" style="flex: 1" disabled>Import Design System</button>
+    <button id="import-ds" class="primary" type="button" style="flex: 1" disabled>Import design system</button>
   </div>
   <div id="ds-guide" class="guide" hidden></div>
 </section>
@@ -699,7 +703,7 @@
   </div>
 </div>
 
-<p role="status">Paste a To Figma capture (Ctrl/Cmd+V), open a saved bundle, or switch to URL to Figma.</p>
+<p role="status">Paste your capture here (Ctrl/Cmd+V), open a saved bundle, or switch to URL to Figma.</p>
 
 <div class="row">
   <button id="export" hidden>Export comparison PNG</button>
@@ -1590,7 +1594,7 @@
     strong.textContent = "Source: ";
     row.append(
       strong,
-      "Waiting for Advanced Import paste (Ctrl/Cmd+V) or saved bundle file",
+      "Waiting for an Advanced Copy capture (Ctrl/Cmd+V) or saved bundle file",
     );
     clipSummary.append(row);
   }
@@ -1709,7 +1713,7 @@
     }
     if (optFrame.checked && missingViewports.length > 0) {
       optionDiffs.push(
-        "Allow live frame reloads applies during Chrome/Edge capture when resizing constrained tabs.",
+        "Reload page in a separate frame applies during Chrome/Edge capture when resizing constrained tabs.",
       );
     }
 
@@ -1728,7 +1732,7 @@
           .map((v) => `${v.label} (${v.width}×${v.height})`)
           .join(", ");
         parts.push(
-          `Requested ${missingList} is not in this bundle. To Figma never resizes a desktop capture to fake another viewport. Open the page in Chrome or Edge, select those viewports in the extension (no localhost bridge needed for published websites), recapture with Advanced Import, and paste or open the updated bundle.`,
+          `Requested ${missingList} is not in this bundle. To Figma never resizes a desktop capture to fake another viewport. Open the page in Chrome or Edge, select those viewports in the extension (no localhost bridge needed for published websites), recapture with Advanced Copy, and paste or open the updated bundle.`,
         );
       }
       if (optionDiffs.length > 0) {
@@ -1835,7 +1839,7 @@
     if (busy || !queue) return;
     if (typeof raw !== "string" || !raw.startsWith("TO-FIGMA/1 ")) {
       setStatusBadge("Import failed", "err");
-      info.textContent = "Paste a To Figma v1 capture.";
+      info.textContent = "Paste your To Figma capture here.";
       return;
     }
     if (queue.automated && !extra.fromBridge) return;
@@ -2353,18 +2357,18 @@
         clearStagedCapture("Invalid capture format", "warn");
         showClipError(
           "Quick Copy payload detected",
-          "Quick Copy puts native Figma HTML directly on your clipboard. Press Ctrl/Cmd+V directly onto the Figma canvas (not inside this plugin), or use Advanced Import in Chrome/Edge to configure Auto Layout, Design System, and Components here.",
+          "Quick Copy puts native Figma HTML directly on your clipboard. Press Ctrl/Cmd+V directly onto the Figma canvas (not inside this plugin), or use Advanced Copy in Chrome/Edge to configure Auto Layout, Design System, and Components here.",
         );
       }
       setStatusBadge("Invalid capture format", "warn");
       info.textContent =
-        "Quick Copy native payload detected: paste directly onto the Figma canvas with Ctrl/Cmd+V, or use Advanced Import in the browser extension.";
+        "Quick Copy native payload detected: paste directly onto the Figma canvas with Ctrl/Cmd+V, or use Advanced Copy in the browser extension.";
       return;
     }
 
     if (!text) {
       const msg =
-        "Clipboard has no To Figma text capture. Copy from Chrome/Edge using Advanced Import or open a saved bundle file.";
+        "Clipboard has no To Figma text capture. Copy from Chrome/Edge using Advanced Copy or open a saved bundle file.";
       if (!queue && activeTab !== "ds") {
         if (activeTab !== "clip") switchTab("clip");
         clearStagedCapture("Invalid capture format", "err");
@@ -2377,7 +2381,7 @@
 
     if (!text.startsWith("TO-FIGMA/1 ")) {
       const msg =
-        "Unsupported clipboard format. Paste a valid TO-FIGMA/1 bundle copied via Advanced Import, or open a saved bundle file.";
+        "Unsupported clipboard format. Paste a valid TO-FIGMA/1 bundle copied via Advanced Copy, or open a saved bundle file.";
       if (!queue && activeTab !== "ds") {
         if (activeTab !== "clip") switchTab("clip");
         clearStagedCapture("Invalid capture format", "err");

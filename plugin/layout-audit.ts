@@ -67,21 +67,32 @@ function auditViewport(root: Layer, mappings: Map<Layer, Mapping>, warnings: Set
   const origin = { x: 0, y: 0, w: 0, h: 0 };
   const transforms = new Map<SceneNode, Box>();
   function nativeBox(node: SceneNode): Box {
-    const transform = node.absoluteTransform;
-    if (transform) return { x: transform[0][2], y: transform[1][2], w: node.width, h: node.height };
-    const parent = node.parent;
-    const parentBox = parent && "x" in parent ? transforms.get(parent) ?? nativeBox(parent) : origin;
-    return translated(parentBox, { x: node.x, y: node.y, w: node.width, h: node.height });
+    try {
+      const transform = node.absoluteTransform;
+      if (transform) return { x: transform[0][2], y: transform[1][2], w: node.width, h: node.height };
+      const parent = node.parent;
+      const parentBox = parent && "x" in parent ? transforms.get(parent) ?? nativeBox(parent) : origin;
+      return translated(parentBox, { x: node.x, y: node.y, w: node.width, h: node.height });
+    } catch {
+      return origin;
+    }
   }
 
   function visit(source: Layer, parent: Box, intentional: boolean) {
     const mapping = mappings.get(source);
-    if (!mapping || mapping.node.removed) {
+    let mappingAlive = false;
+    try {
+      mappingAlive = !!mapping && !mapping.node.removed;
+    } catch {
+      mappingAlive = false;
+    }
+    if (!mapping || !mappingAlive) {
       result.incomplete = true;
       warnings.add(label(source) + " · Native source mapping missing after reconstruction");
       return;
     }
     const { node, stack, grid } = mapping;
+    try {
     const expected = translated(parent, source.box);
     const actual = nativeBox(node);
     transforms.set(node, actual);
@@ -173,7 +184,9 @@ function auditViewport(root: Layer, mappings: Map<Layer, Mapping>, warnings: Set
       let previous: Box | undefined;
       for (const child of order) {
         const native = mappings.get(child)?.node;
-        if (!native || native.removed) continue;
+        let nativeAlive = false;
+        try { nativeAlive = !!native && !native.removed; } catch { nativeAlive = false; }
+        if (!native || !nativeAlive) continue;
         const current = nativeBox(native);
         const wrong = previous && (stack.axis === "column"
           ? current.y < previous.y - tolerance
@@ -196,6 +209,11 @@ function auditViewport(root: Layer, mappings: Map<Layer, Mapping>, warnings: Set
     ancestors.push(entry);
     for (const child of source.children) visit(child, expected, overlay);
     ancestors.pop();
+    } catch {
+      result.destroyedNodes++;
+      result.incomplete = true;
+      warnings.add(label(source) + " · Native node was removed during component conversion");
+    }
   }
   visit(root, origin, false);
 

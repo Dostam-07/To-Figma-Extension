@@ -50,6 +50,17 @@ test("Phase 1 capture fidelity settles opacity transitions, reveal-on-scroll, sk
       height: 80px;
       background: linear-gradient(90deg, #eee 25%, #ddd 50%, #eee 75%);
     }
+    @keyframes shimmer-slide {
+      from { background-position: 0 0; }
+      to { background-position: 48px 0; }
+    }
+    .shimmer-anon {
+      width: 200px;
+      height: 28px;
+      background: linear-gradient(90deg, #ececec 0%, #f7f7f7 50%, #ececec 100%);
+      background-size: 48px 28px;
+      animation: shimmer-slide 1s linear infinite;
+    }
   </style>
 </head>
 <body>
@@ -60,7 +71,10 @@ test("Phase 1 capture fidelity settles opacity transitions, reveal-on-scroll, sk
     <p id="hidden-zero" class="hidden-zero">Hidden Zero Opacity Text</p>
     <div id="busy-box" aria-busy="true" class="skeleton-box">Loading...</div>
     <div id="empty-skeleton" class="skeleton" style="width:180px;height:20px;background:#eee;"></div>
+    <p id="shimmer-anon" class="shimmer-anon"></p>
     <p id="rich-p" style="font-size:16px;color:#111111;">Hello <strong>Bold</strong> <a href="https://example.org/docs" style="color:#0055ff;text-decoration:underline;">Docs Link</a> <code>mono_id</code></p>
+    <p id="source-sans" style="font-family:'Source Sans 3',sans-serif;font-weight:600;font-style:italic;font-size:16px;color:#111111;">Semi Bold Source Run</p>
+    <p id="source-sans-plain" style="font-family:'Source Sans 3',sans-serif;font-weight:600;font-size:16px;color:#111111;">Semi Bold Plain Run</p>
     <div id="reveal" class="below-fold-reveal">Revealed On Scroll Copy</div>
   </main>
   <script>
@@ -163,10 +177,25 @@ test("Phase 1 capture fidelity settles opacity transitions, reveal-on-scroll, sk
   assert.ok(integrity, "textIntegrity telemetry attached");
   assert.ok(integrity.skipped.opacity0 >= 1, "opacity0 skip counted");
   assert.ok(integrity.skipped.transparentFill >= 1, "transparentFill skip counted");
+  assert.equal(
+    integrity.domVisibleTextNodes,
+    integrity.domNonEmptyTextNodes -
+      integrity.skipped.displayNone -
+      integrity.skipped.visibilityHidden -
+      integrity.skipped.opacity0 -
+      integrity.skipped.contentVisibilityHidden,
+    "visible DOM text count subtracts hidden-by-CSS nodes after the capture walk",
+  );
+  assert.ok(integrity.domVisibleTextNodes < integrity.domNonEmptyTextNodes);
   assert.ok(integrity.skeletonsDetected >= 1, "skeleton detected");
-  assert.equal(integrity.settledTimedOut, true, "persistent aria-busy times out cleanly with warning");
+  assert.equal(integrity.settledTimedOut, true, "persistent aria-busy and infinite gradient shimmer time out cleanly with warning");
   assert.ok(res.defaultCap.warnings.some((w) => /Gradient text approximated/i.test(w)), "gradient text warning emitted");
   assert.ok(res.defaultCap.warnings.some((w) => /hidden at opacity:\s*0/i.test(w)), "opacity0 warning emitted");
+  assert.ok(res.defaultCap.warnings.some((w) => /still loading/i.test(w)), "settle timeout warning emitted");
+  assert.ok(
+    (res.defaultCap.meta.truncation?.reasons ?? []).every((r) => !/still loading/i.test(r)),
+    "settle timeout is a warning, not a node-truncation reason",
+  );
 
   // Decode Quick Copy Kiwi output (R5 runs + hyperlink, R6 monospace -> Roboto Mono, 400 -> Regular, fontMode inter)
   const parsedOrig = parseClipboardHtml(res.kiwiOrigHtml);
@@ -190,6 +219,19 @@ test("Phase 1 capture fidelity settles opacity transitions, reveal-on-scroll, sk
     "CSS generic monospace mapped to Roboto Mono",
   );
   assert.ok(res.kiwiOrigFonts.includes("Roboto Mono"), "requestedFonts reports non-Inter font");
+
+  const semiBoldItalicNode = decodedOrig.message.nodeChanges.find(
+    (nc) => nc.type === "TEXT" && nc.textData?.characters?.includes("Semi Bold Source Run"),
+  );
+  assert.ok(semiBoldItalicNode, "600 italic text node emitted");
+  assert.equal(semiBoldItalicNode.fontName.family, "Source Sans 3");
+  assert.equal(semiBoldItalicNode.fontName.style, "SemiBold Italic", "family-specific compact SemiBold + Italic style");
+  const semiBoldPlainNode = decodedOrig.message.nodeChanges.find(
+    (nc) => nc.type === "TEXT" && nc.textData?.characters?.includes("Semi Bold Plain Run"),
+  );
+  assert.ok(semiBoldPlainNode, "600 plain text node emitted");
+  assert.equal(semiBoldPlainNode.fontName.style, "SemiBold", "family-specific compact SemiBold style");
+  assert.ok(res.kiwiOrigFonts.includes("Source Sans 3"), "requestedFonts reports Source Sans 3");
 
   const parsedInter = parseClipboardHtml(res.kiwiInterHtml);
   const decodedInter = decodeFigmaData(parsedInter.fig);

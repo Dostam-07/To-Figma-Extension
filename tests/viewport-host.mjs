@@ -50,6 +50,11 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
               }
               return true;
             }
+            if (action === "open-copy") {
+              const pop = pick("popover-copy");
+              if (pop && !pop.classList.contains("open")) pick("copy-chevron").click();
+              return !!pop?.classList.contains("open");
+            }
             if (action === "open-responsive") {
               const pop = pick("popover-responsive");
               if (pop && !pop.classList.contains("open")) pick("tool-responsive").click();
@@ -102,6 +107,18 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
                 savePoint: center(pick("download")),
                 discardPoint: center(pick("discard")),
                 window: [window.innerWidth, window.innerHeight],
+              };
+            }
+            if (action === "set-route") {
+              const route = payload.route === "quick" ? "quick" : "plugin";
+              const pop = pick("popover-copy");
+              if (!pop.classList.contains("open")) pick("copy-chevron").click();
+              const mode = pick(route === "quick" ? "mode-quick" : "mode-plugin");
+              if (!mode.disabled) mode.click();
+              if (pop.classList.contains("open")) pick("copy-pop-close").click();
+              return {
+                label: pick("copy-primary").textContent,
+                checked: pick(route === "quick" ? "mode-quick" : "mode-plugin").getAttribute("aria-checked"),
               };
             }
             if (action === "select") {
@@ -191,8 +208,14 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
     return raw;
   }
 
+  /** Set the Copy panel route through its real controls. */
+  async function setRoute(route) {
+    return await ui("set-route", { route });
+  }
+
   /** Click the picker's copy control and wait until the bundle reaches the clipboard. */
-  async function captureViaUi() {
+  async function captureViaUi(options = {}) {
+    if (options.route !== "keep") await setRoute(options.route ?? "advanced");
     await ui("clear-status");
     const before = await ui("panel");
     const fallback = !(await page.evaluate(() => window.isSecureContext))
@@ -229,7 +252,8 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
   }
 
   /** Copy the bundle that is already in hand, without starting a new capture. */
-  async function copyExisting() {
+  async function copyExisting(options = {}) {
+    if (options.route !== "keep") await setRoute(options.route ?? "advanced");
     await ui("clear-status");
     const before = await ui("panel");
     await page.bringToFront();
@@ -252,6 +276,7 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
     uiOn,
     openTab,
     paste,
+    setRoute,
     captureViaUi,
     copyExisting,
   };

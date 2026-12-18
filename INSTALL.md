@@ -12,8 +12,9 @@ cloud conversion service is involved.
 - The built or extracted `extension/` and `plugin/` folders. Keep them in a stable place; both
   browsers and Figma remember the folder you select.
 
-The current build is **0.3.15**. Package it with `npm ci && npm run package` to create archives in
-`dist/`, or use the archives attached to the [latest release](https://github.com/Dostam-07/To-Figma-Extension/releases/latest).
+The current source build is **0.3.15**. Package it with `npm ci && npm run package` to create archives in
+`dist/`, or download the latest published release archive from the
+[releases page](https://github.com/Dostam-07/To-Figma-Extension/releases/latest).
 Each archive contains its own folder: `extension/`, `plugin/` or `bridge/`. The matching
 `SHA256SUMS.txt` covers all four archives.
 
@@ -36,11 +37,15 @@ compiled files live in `dist/extension` (or the extracted release folder).
    unpacked**, and select the `extension/` folder.
 3. Pin **To Figma** to the toolbar. On updates, click **Reload** in the extensions page and reopen
    the picker; the compact dock replaces the older full-width toolbar.
-4. Open any page and click the To Figma icon. A compact single-row dock appears in the bottom-right
-   corner. On first run, dismiss the short onboarding tip.
+4. Open any page and click the To Figma icon. A compact single-row dock appears at the bottom center
+   with three first-run coach steps (Pick what to copy, Choose Quick Copy or Advanced Copy,
+   Paste in Figma). Dismiss them with **Got it**; reopen from More → **How it works**.
 
 The dock supports dark and light themes through **More → Settings → Theme**. It needs only
-`activeTab`, `scripting`, `storage` and `alarms`; no host permissions are granted.
+`activeTab`, `scripting`, `storage` and `alarms`; no host permissions are granted. `storage` holds
+local preferences, dock position, history, onboarding/shortcuts and worker capture/pairing records;
+`alarms` only keeps the optional localhost bridge pairing heartbeat alive in the MV3 service worker
+(see [docs/decisions.md](docs/decisions.md)).
 
 ## Install the Figma plugin
 
@@ -52,47 +57,62 @@ The dock supports dark and light themes through **More → Settings → Theme**.
 5. After updating plugin files, close the plugin, restart Figma if the old version remains cached,
    and run the plugin again.
 
-The plugin has four tabs: **Clipboard**, **URL to Figma**, **Bridge & Setup** and **Image
-Reference**. Quick Copy does not need the plugin open at all.
+The plugin has four tabs: **Clipboard**, **URL to Figma**, **Image Reference** and **Design System**
+(the Design System tab includes the **Design system only** option). Quick Copy does not need the
+plugin open at all. The Clipboard tab says **Paste your capture here** and notes **Using Quick Copy?
+Paste directly on the Figma canvas, not here**.
 
-## Quick Copy: paste directly onto the canvas (experimental, no plugin needed)
+## Quick Copy: paste directly onto the canvas (Beta, no plugin needed)
 
-Use Quick Copy for one selected element, card or small subtree (single-viewport only; awaiting 0.3.15 Figma Desktop re-verification).
+Use Quick Copy (Beta) for one selected element, card or small subtree, or for an explicitly reviewed
+Full page with its size estimate (single screen size only). Component paste was re-verified in Figma
+Desktop 126.13.5 for 0.3.15; full-page and multi-size Desktop paste verification is still pending.
 
-1. Open a public page or localhost app and click the To Figma toolbar icon.
-2. Hover and click the element you want, or use the selection controls. Wait for page entrance
-   animations to settle so opacity and transforms reach their final values.
-3. Open the copy menu and choose **Quick Copy**. Wait for the copied confirmation.
-4. In Figma Desktop, close the plugin panel and press **Ctrl+V** on a blank canvas.
-5. If Figma says fonts are missing (for example Comfortaa or Source Sans 3), choose an installed
-   fallback such as **Inter** and click **Replace fonts**.
-6. Inspect the native frame, text layers and Auto Layout controls. Quick Copy creates editable
-   frames, text, rectangles and image fills, not a screenshot.
+1. Open a public page or localhost app and click the To Figma toolbar icon. Click the element you
+   want (the status line confirms **Selected: ...**); selecting never starts a copy.
+2. Open the Copy panel with the chevron beside the coral button. Under **What to copy** choose
+   **Component** (shows the selected element name and size), **Full page**, or **Visible area**.
+3. Under **How to copy** choose **Quick Copy** (Beta). For Full page, review the upfront layer and
+   size estimate; if it exceeds the node or clipboard limit, switch to Advanced Copy. Choose
+   **Fonts: Keep original** or **Use Inter**.
+4. Press the primary button labelled `Quick Copy · Component` (or the chosen scope). Wait for the
+   confirmation toast. It names the next step and lists fonts Figma may ask to replace; **View details** opens grouped warnings and **Include hidden text** retries opacity:0 text.
+5. In Figma Desktop, close the plugin panel and press **Ctrl+V** on a blank canvas.
+6. If Figma says fonts are missing (for example Comfortaa or Source Sans 3), choose an installed
+   fallback such as **Inter** and click **Replace fonts**. Font style candidates now follow each
+   family's naming (`Semi Bold` vs `SemiBold`), so fewer fallbacks are needed.
+7. Inspect the native frame, text layers and Auto Layout controls. Quick Copy creates editable
+   frames, text (including rich runs), rectangles and image fills, not a screenshot.
 
 Quick Copy handles small inline SVG icons by rasterising them individually with a warning. For
-complex vector sites, multiple viewports, design tokens or map states, use Advanced Import.
+complex vector sites, multiple screen sizes, design tokens or map states, use Advanced Copy.
 
-## Advanced Import: bundle, viewports and design system
+## Advanced Copy: bundle, viewports and design system
 
 1. Open the page and click the To Figma toolbar icon.
-2. Open **Responsive** and select the viewports you want: **Desktop / Web 1440 × 900**, **Tablet
-   portrait 768 × 1024**, **Mobile 390 × 844** or **Current viewport**. Extra presets and custom
-   sizes are available behind **More sizes**; up to 12 viewports can run in one job.
-3. Choose the scope: **Element**, **Full page** or **Visible**. Leave nested scroll enabled if you
-   need scrollable content captured.
-4. Click the primary **Copy to Figma** action. The dock reports progress per viewport. It resizes
+2. Open the Copy panel with the chevron. Under **What to copy** choose **Component**, **Full page** or
+   **Visible area**. Leave nested scroll enabled in More → Settings if you need scrollable content
+   captured.
+3. Under **How to copy** choose **Advanced Copy**. Size chips and **Save as file** appear only for
+   Advanced Copy. Open **Edit sizes…** (or **Sizes** in the dock) and select screen sizes: **Desktop /
+   Web 1440 × 900**, **Tablet portrait 768 × 1024**, **Mobile 390 × 844**, **Current viewport**,
+   extra presets or custom sizes (the session layer accepts up to 12 viewports per job). Selecting more than one size disables Quick Copy with a
+   one-line reason and switches the CTA to `Advanced Copy · ... · N screen sizes`.
+4. Press the primary action. The panel reports progress per size (`Capturing size 2 of 3…`), resizes
    the real browser window for each size, captures that render, then restores window bounds, zoom
-   and scroll offsets.
-5. If a size cannot be captured, the dock names that viewport instead of substituting another size.
-   Use one viewport, a smaller custom size, or enable **Allow live frame reloads** only when it is
-   safe to rerun the page's scripts.
-6. If the bundle exceeds the default 24 MiB clipboard budget, click **Save bundle** instead. The
+   and scroll offsets. A partial run names the failed size and offers **Retry failed**; only the route
+   preference is remembered, while scope resets to Component when you pick an element.
+5. If a size cannot be captured, the panel names it instead of substituting another size. Use one
+   size, a smaller custom size, or enable **Reload page in a separate frame (may reset unsaved
+   state)** only when it is safe to rerun the page's scripts.
+6. If the bundle exceeds the default 24 MiB clipboard budget, click **Save as file** instead. The
    picker writes a `.json` bundle; in the plugin use **Open bundle file**.
-7. In Figma Desktop run **To Figma · Local**, open **Clipboard** (or **Open bundle file**), select
-   the viewports and import.
-8. Leave **Extract components** off in this build; it is known to fail on large multi-viewport
-   bundles. Turn **Generate design system** on if you want native styles and the
-   `To Figma · Tokens` variable collection.
+7. In Figma Desktop run **To Figma · Local**, open **Clipboard**, paste your capture and choose the
+   viewports, or use **Open bundle file**.
+8. Turn **Generate design system** on if you want native styles and the `To Figma · Tokens` variable
+   collection. 0.3.15 fixed the stale-node-id crash in **Extract components** (`survivingMappings` in
+   `onReplace`) and covers it in regression tests; a fresh desktop re-verification on large
+   multi-viewport bundles is still pending, so keep it off there.
 9. Review the report before editing. It lists layers, text segments, Auto Layout frames, SVG
    vectors, assets, styles, font substitutions, max local box error, overlaps and overflow. A
    non-zero defect count means the import needs repair.
@@ -135,10 +155,11 @@ service.
 | --- | --- |
 | Extension loads the old toolbar | Reload the unpacked extension in `chrome://extensions` and reopen the picker |
 | Plugin header shows an old version | Restart Figma or re-import the current `plugin/manifest.json`; development plugins cache files |
-| Missing fonts after Quick Copy paste | Choose **Inter** or another installed face in Figma's missing-font dialog and click **Replace fonts**; wrapping may change |
-| `This window cannot be sized to …` | The display or browser zoom cannot fit that viewport. Try one viewport, a custom size, or enable **Allow live frame reloads** only if safe |
-| `Import failed / in get_y: node with id … does not exist` | Disable **Extract components** and import again; this is the open component extraction defect |
-| Clipboard size error | Keep the bundle under 24 MiB or choose **Save bundle** and use **Open bundle file** |
+| Missing fonts after Quick Copy paste | The toast lists fonts Figma may ask to replace. Choose **Inter** or another installed face, or switch the Copy panel to **Fonts: Use Inter** before copying; wrapping may change |
+| Quick Copy is disabled in the Copy panel | More than one screen size is selected. Use Advanced Copy or select one size |
+| `This window cannot be sized to …` | The display or browser zoom cannot fit that viewport. Try one size, a custom size, or enable **Reload page in a separate frame** only if safe |
+| `Import failed / in get_y: node with id … does not exist` | 0.3.15 fixed this **Extract components** crash in source and regression tests; desktop re-verification is pending. Keep Extract components off on large multi-viewport bundles |
+| Clipboard size error | Keep the bundle under 24 MiB or choose **Save as file** and use **Open bundle file** |
 | Image Reference produced no layers | Full-viewport screenshots can yield zero regions. Crop to a section with clear cards, columns or buttons; OCR is not implemented |
 | Plugin or picker missing controls | Make sure you loaded the built `extension/` and `plugin/` folders from the current release, not source folders |
 | Bridge will not connect | Check Node.js 24+, port and token, and that the launcher window is still running. Ports 4179 and 4180 are the enabled Figma bridge ports; use Clipboard if local connections are blocked |

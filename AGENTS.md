@@ -8,7 +8,7 @@ Never introduce mock applications, sample product data, fabricated captures, pla
 
 This policy applies to all future features, bug fixes, documentation, testing, demonstrations, and releases. The only synthetic content permitted is clearly-labeled test input inside the automated regression suite (`tests/`, `fixtures/`, `scripts/fixture.mjs`), which must never be shipped in distribution packages or presented as product evidence. Demo media, sample dashboards, and convenience replay pages have been removed and must not be reintroduced.
 
-- Keep the shipping extension on activeTab and scripting. Do not add domain grants, debugger access, remote services, clipboard reads, or automatic page capture as incidental implementation changes.
+- Keep the shipping extension on activeTab and scripting. `storage` is limited to local preferences, dock position, history, onboarding/shortcuts and worker-session locks/pairing; `alarms` only keeps the optional localhost bridge pairing heartbeat alive in MV3. Do not add domain grants, debugger access, remote services, clipboard reads, or automatic page capture as incidental implementation changes.
 - Keep page code in extension, data and layout rules in shared, and Figma API calls in plugin. Update the schema and compatibility tests together. Avoid importing browser globals into the sandbox.
 - Keep controlled samples synthetic. Never commit real clipboard payloads, private exports, cookies, or traces. Generated files go under artifacts or dist. Rebuild from sources.
 - Run `npm test` after changes. Follow [the native protocol](docs/testing.md) before claiming a Figma result. Label recorder output explicitly. Inspect screenshots and investigate differences.

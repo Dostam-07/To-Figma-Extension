@@ -466,17 +466,21 @@ export function renderWarningsDetails(
     capture?: {
       warnings?: string[];
       meta?: {
+        status?: string;
+        options?: { maxNodes?: number };
         textIntegrity?: {
           domVisibleTextNodes: number;
           capturedTextLayers: number;
           skipped: Record<string, number>;
-          skeletonsDetected: number;
-          settledTimedOut: boolean;
+          skeletonsDetected?: number;
+          settledTimedOut?: boolean;
         };
         truncation?: {
-          truncated: boolean;
-          nodesOmitted: number;
-          maxNodes: number;
+          nodesOmitted?: number;
+          scrollClamped?: boolean;
+          imagesDownscaled?: number;
+          inaccessibleFrames?: number;
+          reasons?: string[];
         };
       };
     };
@@ -510,27 +514,33 @@ export function renderWarningsDetails(
             ? `${n} hidden by visibility: hidden`
             : reason === "displayNone"
               ? `${n} hidden by display: none`
-              : reason === "transparentFill"
-                ? `${n} skipped (transparent text fill)`
-                : reason === "nodeLimit"
-                  ? `${n} omitted at node limit`
-                  : `${n} skipped (${reason})`;
+              : reason === "contentVisibilityHidden"
+                ? `${n} hidden by content-visibility: hidden`
+                : reason === "transparentFill"
+                  ? `${n} skipped (transparent text fill)`
+                  : reason === "privateField"
+                    ? `${n} omitted (private or editable field)`
+                    : reason === "textSecurity"
+                      ? `${n} omitted (text-security)`
+                      : reason === "nodeLimit"
+                        ? `${n} omitted at node limit`
+                        : `${n} skipped (${reason})`;
       textItems.push(label);
     }
     if (ti.settledTimedOut) {
       textItems.push("Page animations or loading indicators took longer than the wait cap; some late content may be missing.");
     }
-    if (ti.skeletonsDetected > 0) {
+    if ((ti.skeletonsDetected ?? 0) > 0) {
       textItems.push(`${ti.skeletonsDetected} skeleton/loading placeholder(s) were tagged as skeleton layers.`);
     }
   }
   for (const w of rawWarnings) {
-    if (/text|inline|opacity|gradient text/i.test(w)) textItems.push(w);
+    if (/text|inline|opacity|gradient text|skeleton|loading/i.test(w)) textItems.push(w);
   }
   if (textItems.length) {
     groups.push({
       title: "Text & Readiness",
-      items: [...new Set(textItems)].slice(0, 8),
+      items: [...new Set(textItems)],
       suggestion: ti?.skipped?.opacity0 ? "Click 'Include hidden text' below if animated copy was still faded out." : undefined,
     });
   }
@@ -551,24 +561,34 @@ export function renderWarningsDetails(
   }
 
   // Vectors & Images group
-  const mediaItems = rawWarnings.filter((w) => /svg|vector|image|canvas|background|surface/i.test(w));
+  const mediaItems = rawWarnings.filter((w) => /svg|vector|image|canvas|background|surface|asset/i.test(w));
   if (mediaItems.length) {
     groups.push({
       title: "Images & Vectors",
-      items: [...new Set(mediaItems)].slice(0, 8),
+      items: [...new Set(mediaItems)],
       suggestion: "Use Advanced Copy for editable vector layers and full plugin asset handling.",
     });
   }
 
   // Size / Truncation group
-  const sizeItems = rawWarnings.filter((w) => /node|truncat|limit|budget|scroll/i.test(w));
-  if (trunc?.truncated) {
-    sizeItems.unshift(`Truncated at ${trunc.maxNodes} nodes (${trunc.nodesOmitted} elements omitted).`);
+  const sizeItems = rawWarnings.filter((w) => /node|truncat|limit|budget|scroll|clip/i.test(w));
+  const omitted = trunc?.nodesOmitted ?? 0;
+  if (omitted > 0) {
+    const maxNodes = opts.capture?.meta?.options?.maxNodes;
+    sizeItems.unshift(
+      maxNodes ? `Truncated at ${maxNodes} nodes (${omitted} elements omitted).` : `Truncated (${omitted} elements omitted).`,
+    );
   }
+  if ((trunc?.imagesDownscaled ?? 0) > 0) {
+    sizeItems.push(`${trunc?.imagesDownscaled} oversized image(s) downscaled.`);
+  }
+  if (trunc?.scrollClamped) sizeItems.push("Scroll capture clamped at the configured limit.");
+  if ((trunc?.inaccessibleFrames ?? 0) > 0) sizeItems.push(`${trunc?.inaccessibleFrames} inaccessible frame(s) omitted.`);
+  for (const reason of trunc?.reasons ?? []) sizeItems.push(reason);
   if (sizeItems.length) {
     groups.push({
       title: "Size & Limits",
-      items: [...new Set(sizeItems)].slice(0, 6),
+      items: [...new Set(sizeItems)],
       suggestion: "Select a smaller component or switch to Advanced Copy for multi-section/full-page imports.",
     });
   }
@@ -579,12 +599,12 @@ export function renderWarningsDetails(
   if (otherItems.length) {
     groups.push({
       title: "Layout & Styles",
-      items: [...new Set(otherItems)].slice(0, 6),
+      items: [...new Set(otherItems)],
     });
   }
 
   if (retryHiddenBtn) retryHiddenBtn.hidden = !(ti && (ti.skipped.opacity0 ?? 0) > 0);
-  if (switchAdvBtn) switchAdvBtn.hidden = !(trunc?.truncated || mediaItems.length > 0);
+  if (switchAdvBtn) switchAdvBtn.hidden = !(omitted > 0 || mediaItems.length > 0);
 
   if (!groups.length) {
     summaryEl.textContent = "All visible content captured with no warnings.";

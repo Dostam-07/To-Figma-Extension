@@ -1,6 +1,6 @@
 # Product decision for the first release
 
-Use the [capability matrix](../KNOWN_LIMITATIONS.md) for current release status. The product keeps independent frame reloads opt-in and offers retry, review and file transfer for responsive sessions.
+Use the [capability matrix](../KNOWN_LIMITATIONS.md) for current release status. The product keeps separate-frame reloads opt-in and offers retry, review and file transfer for responsive sessions.
 
 For designers and contributors deciding what to ship, the first useful unit is a component you can change. Import a product card, replace the title, insert a sibling, and resize the frame. If that requires rebuilding the hierarchy, a visually close screenshot has little value.
 
@@ -21,18 +21,19 @@ The main costs are desktop plugin onboarding, clipboard exposure, large images, 
 
 ## Workflow
 
-Open a stable HTTP, HTTPS, `localhost`, `127.0.0.1`, `[::1]`, private-network, authenticated, offline, or permitted `file://` page, activate the extension, inspect elements on hover, click to select (`Shift+Click` for multi-selection), navigate with `↑`, `↓`, or breadcrumbs, and choose **Copy to Figma**. Focus the open plugin and paste once. A successful copy means the browser wrote the payload. Only the plugin reports a completed import. `Esc` cancels selection. The plugin supports Smart Auto Layout (default) and Measured positions (fidelity baseline).
+Open a stable HTTP, HTTPS, `localhost`, `127.0.0.1`, `[::1]`, private-network, authenticated, offline, or permitted `file://` page, activate the extension, inspect elements on hover, click to select (`Shift+Click` for multi-selection), and navigate with `↑`, `↓`, or breadcrumbs. Open the dock's **Copy panel** (chevron) and choose both axes explicitly: **What to copy** = **Component**, **Full page** or **Visible area**; **How to copy** = **Quick Copy** (native Figma `text/html`, no plugin, one screen size) or **Advanced Copy** (`TO-FIGMA/1` bundle, plugin, several screen sizes). The primary button always states the route and scope (`Quick Copy · Component`). Quick Copy pastes straight onto the Figma canvas with Ctrl/Cmd+V; Advanced Copy pastes into the plugin's Clipboard tab. A successful copy means the browser wrote the payload; only Figma reports the native result. `Esc` cancels selection. The plugin supports Smart Auto Layout (default) and Measured positions (fidelity baseline).
 
 ### Import modes
 
-Keep **Quick Copy** fast with zero mandatory setup, and gate advanced workflows behind progressive disclosure:
+Keep **Quick Copy (Beta)** fast with zero mandatory setup, and gate advanced workflows behind the Copy panel and progressive disclosure:
 
-| Mode | Scope | Gate / Readiness |
+| Route / mode | Scope | Gate / Readiness |
 | --- | --- | --- |
-| Quick Copy | Selected component, multi-selection, or region | Shipping default (`activeTab` + `scripting`) |
-| Full Page | Complete accessible document and mounted scrollables | Gated on container-level visual regression; pixel diff used as investigation signal (see [TESTING.md](testing.md)) |
-| Responsive Capture | Independent renders at 1920, 1440, 1280, 1024, 768, 390, 320 px, and custom presets | Requires opt-in viewport emulation (CDP) or user-driven resize; never fake by scaling one frame |
-| Design System Only | CSS custom properties, tokens, typography/color styles, variables, components, asset library | Requires validated token & structural equivalence rules |
+| Quick Copy (Beta) | Component, Full page (with upfront estimate and limits), or Visible area; one screen size | Shipping default route for single-size captures (`activeTab` + `scripting`); no plugin needed |
+| Advanced Copy | Component, Full page, or Visible area; up to 12 screen sizes; vectors, tokens, map states | Needs the To Figma plugin; bundled through clipboard, popup fallback, file or loopback bridge |
+| Full Page | Complete accessible document and mounted scrollables | Quick Copy shows an estimate and switches to Advanced Copy when over node/byte budgets; Advanced Copy is preferred for full-site detail; pixel diff is an investigation signal (see [testing.md](testing.md)) |
+| Responsive Capture | Multiple independent renders at Desktop/Web, Tablet, Mobile, extra presets and custom sizes | Requires opt-in viewport emulation (CDP) or real window resize; never fake by scaling one frame |
+| Design System Only | CSS custom properties, tokens, typography/color styles, variables | Runs as the plugin's **Design system only** tab; alias reuse, provenance and desktop acceptance remain pending |
 | Complete Capture | Responsive layouts + multi-theme modes + states + components + design foundations | Final phase after component, theme, and variable pipelines pass |
 
 ## Capability status
@@ -41,9 +42,9 @@ See [the capability matrix](../KNOWN_LIMITATIONS.md) for the authoritative relea
 
 ### Visual inspection & UX principles
 
-- **Minimal default bar, progressive disclosure**: Show selection label, dimensions, quick navigation (`Parent ↑`, `Child ↓`, breadcrumbs), **Full page**, the **Capture viewports** row, and **Copy to Figma** by default; tuck detailed layout metrics (`padding`, `margin`, `gap`, discovered CSS `@media` breakpoints, node and scroll budgets) into expandable inspector controls. The three product breakpoints stay visible because hiding them behind an advanced menu is what made responsive capture in the extension feel missing.
+- **Compact dock, explicit Copy panel**: The single-row dock shows labelled Select, Inspect, Measure, Colors, Sizes and Assets tools, a separate drag grip, an always-visible status line (`Selected: ... · next step`), first-run three-step coach marks, and one primary button labelled `{Route} · {Scope}`. The Copy panel states What to copy (Component / Full page / Visible area) and How to copy (Quick Copy / Advanced Copy); progress and results stay in the panel and `Save as file` appears only under Advanced. Settings (nested scroll, separate-frame reload, map states, hidden opacity:0 text, privacy, budgets, theme, shortcuts) live in one More → Settings pane; the three product breakpoints stay available under Sizes.
 - **Distinct overlays without layout mutation**: Render hover, selected, parent-container, scrollable-container, and multi-selection indicators inside a closed shadow root (`pointer-events: none`) so page CSS and layout remain untouched.
-- **Post-import quality report**: Every import reports imported bounds/viewports, total layers, editable text count, Auto Layout coverage %, native vector count, asset counts, captured scrollable containers, missing fonts/assets, layout downgrades, and actionable warnings. Never claim complete success when content was omitted or downgraded.
+- **Honest report and warnings detail**: Every capture carries text-integrity counters by skip reason, truncation data and font names; post-copy toasts show the next step, hidden-text retry and **View details**, which opens grouped warnings (Text & Readiness, Fonts, Images & Vectors, Size & Limits, Layout & Styles). Every import reports imported bounds/viewports, total layers, editable text count, Auto Layout coverage %, native vector count, asset counts, captured scrollable containers, missing fonts/assets, layout downgrades and actionable warnings. Never claim complete success when content was omitted or downgraded.
 
 ### Canvas organization (multi-frame & complete imports)
 

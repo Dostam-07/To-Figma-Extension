@@ -10,10 +10,13 @@ import { openPicker } from "../tests/viewport-host.mjs";
  *
  * Run: node scripts/media.mjs [url]
  *
- * Note on responsive shots: this machine's display is smaller than the Desktop
- * preset, so a three-viewport run cannot complete here. The script therefore
- * screenshots the responsive *selection* state and a genuine single-viewport
- * capture that succeeds, and never presents a failed run as a success.
+ * Note on responsive shots: this script's openPicker path resizes a real browser
+ * window and on this machine's smaller display cannot complete a three-viewport
+ * run. A three-viewport live capture does complete when driven with an explicit
+ * 1440x900 Playwright viewport (see docs/progress.md and
+ * artifacts/media-work/capture-0315-3vp.mjs); this script still screenshots the
+ * responsive *selection* state and a genuine single-viewport capture, and never
+ * presents a failed run as a success.
  */
 
 const url = process.argv[2] ?? "https://www.iana.org/help/example-domains";

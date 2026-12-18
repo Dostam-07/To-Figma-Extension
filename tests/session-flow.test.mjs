@@ -87,24 +87,24 @@ test("a retry keeps the viewports that already succeeded", async (t) => {
     await page.mouse.click(nav.x + 6, nav.y + 6);
     await page.waitForTimeout(600);
     const first = await captureViaUi();
-    assert.match(first.status, /Captured 1 of 2 viewports/);
+    assert.match(first.status, /Captured 1 of 2 screen sizes/);
     assert.match(first.status, /Not captured: Mobile/);
     assert.equal(first.retryFailed, true);
 
     // Fix the page, then retry only the failed viewport.
     app.reveal();
     await ui("clear-status");
-    await ui("open-responsive");
+    await ui("open-copy");
     const retryPoint = (await ui("panel")).retryPoint;
     assert.ok(retryPoint.x > 0, "The retry control must be visible");
     await page.mouse.click(retryPoint.x, retryPoint.y);
     let info = await ui("panel");
     for (let i = 0; i < 400; i++) {
       info = await ui("panel");
-      if (!/^Capturing|^Retrying/i.test(info.copy) && /Copied/.test(info.status)) break;
+      if (!info.progress && /Copied/.test(info.status)) break;
       await page.waitForTimeout(100);
     }
-    assert.match(info.status, /Captured 2 viewports/, info.status);
+    assert.match(info.status, /Captured 2 screen sizes/, info.status);
     assert.equal(info.retryFailed, false);
     const bundle = bundleOf(await paste());
     assert.deepEqual(widths(bundle), [390, 1440]);
@@ -128,14 +128,14 @@ test("changing the settings starts a new capture instead of reusing the bundle",
       allowFrame: true,
     });
     const done = await captureViaUi();
-    assert.match(done.status, /Captured 2 viewports/);
+    assert.match(done.status, /Captured 2 screen sizes/);
     const copied = await ui("panel");
-    assert.match(copied.copy, /Copy 2 Viewports/);
+    assert.match(copied.copy, /^Advanced Copy · Full page · 2 screen sizes/);
 
     // Scope change invalidates the cache key even though the sizes are the same.
     await ui("select", { scope: "visible" });
     const stale = await ui("panel");
-    assert.match(stale.copy, /^Recapture 2 Viewports/, stale.copy);
+    assert.match(stale.copy, /^Advanced Copy · Visible area · 2 screen sizes/, stale.copy);
 
     // A different viewport set does too.
     await ui("select", {
@@ -146,7 +146,7 @@ test("changing the settings starts a new capture instead of reusing the bundle",
     const changed = await ui("panel");
     assert.match(
       changed.copy,
-      /^(Recapture|Capture) 2 Viewports/,
+      /^Advanced Copy · Full page · 2 screen sizes/,
       changed.copy,
     );
 

@@ -144,6 +144,17 @@ test("active-tab local regression fixture", async (t) => {
       animations: "disabled",
     });
     const tabId=await activate(ctx,worker,page);
+    await worker.evaluate(async (tabId) => {
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        func: () => {
+          const root = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"));
+          root.querySelector("#copy-chevron").click();
+          root.querySelector("#mode-plugin").click();
+          root.querySelector("#copy-pop-close").click();
+        },
+      });
+    }, tabId);
     if (variant === "studio.test") {
       const presets = await worker.evaluate(async (tabId) => {
         const [measurement] = await chrome.scripting.executeScript({

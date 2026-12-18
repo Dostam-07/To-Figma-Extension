@@ -573,6 +573,14 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   ) {
     return;
   }
+  const rawContext = message.context && typeof message.context === "object" ? message.context : {};
+  const context = {
+    title: typeof rawContext.title === "string" ? rawContext.title.slice(0, 120) : "",
+    route:
+      rawContext.route === "quick" || rawContext.route === "plugin"
+        ? rawContext.route
+        : undefined,
+  };
   chrome.windows
     .create({
       url:
@@ -580,7 +588,9 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
         "#" +
         sender.tab.id +
         "/" +
-        message.nonce,
+        message.nonce +
+        "/" +
+        encodeURIComponent(JSON.stringify(context)),
       type: "popup",
       width: 425,
       height: 292,

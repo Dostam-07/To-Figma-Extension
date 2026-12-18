@@ -32,6 +32,9 @@ yarn-error.log*
 *.temp
 .cache/
 
+# Root scratch bundles (build artifacts belong in artifacts/ or dist/)
+/test*.js
+
 # Test outputs
 coverage/
 .nyc_output/

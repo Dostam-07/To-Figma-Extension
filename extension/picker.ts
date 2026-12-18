@@ -193,7 +193,9 @@ function flushPrefsNow() {
   if (!saveTimer || typeof chrome === "undefined" || !chrome.storage?.local) return;
   clearTimeout(saveTimer);
   saveTimer = undefined;
-  void chrome.storage.local.set({ capturePrefs: prefs }).catch(() => {});
+  const { scope: _nonPersistedScope, ...persisted } = prefs;
+  void _nonPersistedScope;
+  void chrome.storage.local.set({ capturePrefs: persisted }).catch(() => {});
 }
 function savePrefs() {
   if (typeof chrome === "undefined" || !chrome.storage?.local) return;
@@ -228,6 +230,34 @@ function closeAllPopovers(exceptSelector?: string) {
   }
 }
 
+function positionFloatingPanels() {
+  const dock = get("#to-figma-dock").getBoundingClientRect();
+  if (!dock.width || !dock.height) return;
+  const panels = Array.from(shadow.querySelectorAll<HTMLElement>(".popover.open:not(#panel-inspector)"));
+  const onboard = get("#onboard-bar");
+  if (!onboard.hidden) panels.push(onboard);
+  for (const panel of panels) {
+    if (!panel.offsetWidth) continue;
+    const gap = 8;
+    const width = panel.offsetWidth;
+    const left = Math.max(8, Math.min(window.innerWidth - width - 8, dock.left + dock.width / 2 - width / 2));
+    const spaceAbove = Math.max(0, dock.top - 16);
+    const spaceBelow = Math.max(0, window.innerHeight - dock.bottom - 16);
+    const below = spaceAbove < 160 && spaceBelow > spaceAbove;
+    panel.style.left = `${Math.round(left)}px`;
+    panel.style.transform = "none";
+    if (below) {
+      panel.style.top = `${Math.round(dock.bottom + gap)}px`;
+      panel.style.bottom = "auto";
+      panel.style.maxHeight = `${Math.max(100, Math.floor(spaceBelow))}px`;
+    } else {
+      panel.style.top = "auto";
+      panel.style.bottom = `${Math.max(gap, Math.round(window.innerHeight - dock.top + gap))}px`;
+      panel.style.maxHeight = `${Math.max(100, Math.floor(spaceAbove))}px`;
+    }
+  }
+}
+
 function togglePopover(popSel: string, triggerId: string | null): boolean {
   closeAllPopovers(popSel);
   const el = get(popSel);
@@ -237,10 +267,14 @@ function togglePopover(popSel: string, triggerId: string | null): boolean {
     if (trigger.hasAttribute("aria-expanded")) trigger.setAttribute("aria-expanded", String(open));
     else trigger.setAttribute("aria-pressed", String(open));
   }
+  if (open) {
+    positionFloatingPanels();
+    requestAnimationFrame(positionFloatingPanels);
+  }
   return open;
 }
 
-attachDockChrome(shadow, () => closeAllPopovers(), lifetime.signal);
+attachDockChrome(shadow, () => closeAllPopovers(), lifetime.signal, positionFloatingPanels);
 
 function syncCopyModeMenu() {
   btn("quick-font-orig").setAttribute("aria-pressed", String(prefs.fontMode === "original"));
@@ -392,6 +426,7 @@ function updateCopyControls() {
   const labelSpan = copyPrimary.querySelector("span")!;
   labelSpan.textContent = cta.primaryLabel;
   copyPrimary.disabled = cta.primaryDisabled;
+  copyPrimary.dataset.tip = `${cta.primaryLabel} (Q)`;
 
   const panelGo = btn("copy-panel-go");
   panelGo.textContent = cta.primaryLabel;
@@ -891,7 +926,7 @@ function renderHistoryList() {
               cap,
               signal,
               { onResult: (res) => handleTransferResult("quick", res, "", item.bundle) },
-              { budget: prefs.clipboardMB * 1024 * 1024, rasterizeSmallSvgs: true, fontMode: prefs.fontMode },
+              { budget: prefs.clipboardMB * 1024 * 1024, rasterizeSmallSvgs: true, fontMode: prefs.fontMode, context: copyWindowContext("quick") },
             );
           } catch {
             toast.show("Saved entry could not be unpacked.");
@@ -978,24 +1013,26 @@ function beginTransferSignal(): AbortSignal {
 function showQuickUnsupportedPrompt(summaryPrefix: string, bundleText?: string) {
   const prefixText = summaryPrefix ? `${summaryPrefix} ` : "";
   toast.show(
-    `${prefixText}Quick Copy supports single-viewport captures only. Use Advanced Import or Save bundle.`,
+    `${prefixText}Quick Copy supports single-viewport captures only. Use Advanced Copy or Save as file.`,
     {
-      actionLabel: bundleText ? "Use Advanced Import" : undefined,
+      actionLabel: bundleText ? "Use Advanced Copy" : undefined,
       onAction: bundleText
         ? () => {
             void transferAsPluginBundle(bundleText, summaryPrefix);
           }
         : undefined,
-      secondaryLabel: bundleText ? "Save bundle" : undefined,
+      secondaryLabel: bundleText ? "Save as file" : undefined,
       onSecondaryAction: bundleText ? () => downloadBundleText(bundleText) : undefined,
     },
   );
 }
 
 function openWarningsPanel(cap?: Capture, kiwi?: FigmaClipboardResult) {
+  toast.hide();
   renderWarningsDetails(shadow, {
     capture: cap ?? lastData,
     requestedFonts: kiwi?.requestedFonts ?? lastKiwiResult?.requestedFonts,
+    extraWarnings: kiwi?.warnings ?? lastKiwiResult?.warnings,
   });
   togglePopover("#popover-warnings", null);
 }
@@ -1022,14 +1059,17 @@ function handleTransferResult(
     if (summaryPrefix) parts.push(guide);
     if (ti) {
       const skipOp0 = ti.skipped.opacity0 ?? 0;
+      const skippedTotal = Object.values(ti.skipped).reduce((sum, n) => sum + (n || 0), 0);
       parts.push(
-        skipOp0 > 0
-          ? `Captured ${ti.capturedTextLayers} text · ${skipOp0} skipped (opacity: 0).`
-          : `Captured ${ti.capturedTextLayers} text.`,
+        skippedTotal > 0
+          ? `Captured ${ti.capturedTextLayers} text layers · ${skippedTotal} skipped${skipOp0 > 0 ? ` (${skipOp0} hidden by opacity: 0)` : ""}.`
+          : `Captured ${ti.capturedTextLayers} text layers.`,
       );
     }
-    if (trunc?.truncated) {
-      parts.push(`Truncated at ${trunc.maxNodes} nodes.`);
+    const omittedNodes = trunc?.nodesOmitted ?? 0;
+    if (omittedNodes > 0) {
+      const maxNodes = activeCap?.meta?.options?.maxNodes ?? prefs.maxNodes;
+      parts.push(`Truncated at ${maxNodes} nodes (${omittedNodes} elements omitted).`);
     }
     if (mode === "quick" && res.direct?.result?.requestedFonts?.length) {
       parts.push(`Figma may ask to replace ${res.direct.result.requestedFonts.join(", ")}. Choose a replacement and press Replace fonts.`);
@@ -1038,7 +1078,9 @@ function handleTransferResult(
       (activeCap?.warnings?.length ?? 0) > 0 ||
       (ti?.skipped.opacity0 ?? 0) > 0 ||
       (res.direct?.result?.requestedFonts?.length ?? 0) > 0 ||
-      !!trunc?.truncated;
+      (res.direct?.result?.warnings?.length ?? 0) > 0 ||
+      omittedNodes > 0 ||
+      !!trunc?.reasons?.length;
     const canRetryHidden = !prefs.includeHiddenOpacity0 && (ti?.skipped.opacity0 ?? 0) > 0;
     toast.show(parts.join(" "), {
       durationMs: hasDetails || canRetryHidden ? 8000 : 4500,
@@ -1057,10 +1099,9 @@ function handleTransferResult(
   const text = summaryPrefix ? `${summaryPrefix} ${res.message}` : res.message;
   if (res.status === "pending-popup") {
     lastFailedTransfer = null;
+    const label = mode === "quick" ? "Quick Copy" : "Advanced Copy";
     toast.show(
-      mode === "quick"
-        ? "One more click: browser needs confirmation in the copy window to copy native Figma HTML."
-        : "One more click: browser needs confirmation in the copy window to copy the bundle.",
+      `${label} opened one extra confirmation window because this page cannot write this clipboard format directly. Click Copy there to finish.`,
       { durationMs: 0 },
     );
     return;
@@ -1100,10 +1141,19 @@ function handleTransferResult(
   }
 }
 
+function copyWindowContext(route: CopyMode) {
+  const scopeLabel = prefs.scope === "element" ? "Component" : prefs.scope === "full" ? "Full page" : "Visible area";
+  return {
+    title: `${route === "quick" ? "Quick Copy" : "Advanced Copy"} · ${scopeLabel}`,
+    route,
+  };
+}
+
 async function transferAsPluginBundle(
   bundleText: string,
   summaryPrefix = "",
   signal = beginTransferSignal(),
+  context = copyWindowContext("plugin"),
 ) {
   const budget = prefs.clipboardMB * 1024 * 1024;
   const route = transferRoute(bundleText, budget);
@@ -1116,6 +1166,7 @@ async function transferAsPluginBundle(
     signal,
     { onResult: (res) => handleTransferResult("plugin", res, summaryPrefix, bundleText) },
     budget,
+    context,
   );
 }
 
@@ -1134,8 +1185,8 @@ function sessionSummary(): string {
     captured.length === 0
       ? "Nothing was captured."
       : captured.length === state.viewports.length
-        ? `Captured ${captured.length} viewport${captured.length === 1 ? "" : "s"}.`
-        : `Captured ${captured.length} of ${state.viewports.length} viewports.`;
+        ? `Captured ${captured.length} screen size${captured.length === 1 ? "" : "s"}.`
+        : `Captured ${captured.length} of ${state.viewports.length} screen sizes. Retry failed sizes or Save as file.`;
   return notes.length ? `${head}\n${notes.join("\n")}` : head;
 }
 
@@ -1302,7 +1353,8 @@ function startSession(mode: "start" | "retry") {
         finish(`${summary} Ready to save.`);
         return;
       }
-      if (prefs.copyMode === "quick") {
+      const effectiveRoute: CopyMode = state.viewports.length > 1 ? "plugin" : prefs.copyMode;
+      if (effectiveRoute === "quick") {
         if (state.viewports.length > 1) {
           finish();
           showQuickUnsupportedPrompt(summary, state.bundle);
@@ -1504,6 +1556,7 @@ async function executeTransfer(kind: CopyMode, summaryPrefix = "") {
           budget: prefs.clipboardMB * 1024 * 1024,
           rasterizeSmallSvgs: true,
           fontMode: prefs.fontMode,
+          context: copyWindowContext("quick"),
         },
       );
       return;
@@ -1556,6 +1609,7 @@ async function executeTransfer(kind: CopyMode, summaryPrefix = "") {
         budget: prefs.clipboardMB * 1024 * 1024,
         rasterizeSmallSvgs: true,
         fontMode: prefs.fontMode,
+        context: copyWindowContext("quick"),
       },
     );
     return;
@@ -1894,6 +1948,7 @@ btn("more-close").onclick = () => closeAllPopovers();
 btn("how-it-works-btn").onclick = () => {
   closeAllPopovers();
   get("#onboard-bar").hidden = false;
+  positionFloatingPanels();
 };
 for (const [tabId, paneId] of [
   ["more-tab-tools", "more-pane-tools"],
@@ -2377,13 +2432,14 @@ window.addEventListener("keydown", (e) => {
     else if (k === activeShortcuts.inspect) { btn("inspect").click(); e.preventDefault(); }
     else if (k === activeShortcuts.measure) { btn("tool-measure").click(); e.preventDefault(); }
     else if (k === activeShortcuts.colors) { btn("tool-colors").click(); e.preventDefault(); }
-    else if (k === activeShortcuts.quickCopy && !copyPrimary.disabled) { copyPrimary.click(); e.preventDefault(); }
+    else if (k === activeShortcuts.quickCopy && !copyPrimary.disabled) { triggerPrimaryCopy(); e.preventDefault(); }
   }
 }, capOpts);
 
 window.addEventListener("resize", () => {
   const size = shadow.querySelector("#vp-current-size");
   if (size) size.textContent = `${window.innerWidth}×${window.innerHeight}`;
+  positionFloatingPanels();
   scheduleDraw();
 }, { signal: lifetime.signal, passive: true });
 window.addEventListener("scroll", scheduleDraw, capOpts);

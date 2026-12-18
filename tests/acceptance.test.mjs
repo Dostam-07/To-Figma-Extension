@@ -45,6 +45,9 @@ test("localhost acceptance app: desktop, tablet, mobile, dark theme, scrollables
           const root = chrome.dom.openOrClosedShadowRoot(
             document.querySelector("[data-to-figma-overlay]"),
           );
+          root.querySelector("#copy-chevron").click();
+          root.querySelector("#mode-plugin").click();
+          root.querySelector("#copy-pop-close").click();
           root.querySelector("#sel-full").click();
         },
       });

@@ -17,8 +17,8 @@ export function renderDockTemplate(): string {
   <button id="sel-up" disabled title="Select parent">${icon20("up", 15)}<span>Parent</span></button>
   <button id="sel-down" disabled title="Select child">${icon20("down", 15)}<span>Child</span></button>
   <button id="sel-multi" hidden title="Shift+Click to select multiple elements"><span id="sel-multi-count">+0</span></button>
-  <button id="sel-full" title="Copy entire page">${icon20("full", 15)}<span>Full</span></button>
-  <button id="sel-visible" title="Copy visible viewport">${icon20("visible", 15)}<span>Visible</span></button>
+  <button id="sel-full" title="Capture entire page">${icon20("full", 15)}<span>Full</span></button>
+  <button id="sel-visible" title="Capture visible area">${icon20("visible", 15)}<span>Visible</span></button>
   <button id="sel-inspect" title="Open Inspector">${icon20("inspect", 15)}</button>
 </div>
 
@@ -130,7 +130,7 @@ export function renderDockTemplate(): string {
       <button id="vp-none" class="pop-btn" style="height:28px;font-size:12px">Clear</button>
       <button id="vp-preview-btn" class="pop-btn" style="height:28px;font-size:12px">Preview</button>
     </div>
-    <button id="vp-apply-copy" class="pop-btn primary" style="height:28px;font-size:12px">Copy options</button>
+    <button id="vp-apply-copy" class="pop-btn primary" style="height:28px;font-size:12px">Open Copy panel</button>
   </div>
   <div id="vp-preview-stage" class="row-wrap" hidden style="overflow-x:auto;padding:8px;background:var(--ui-elevated);border-radius:10px;border:1px solid var(--ui-border);max-height:200px"></div>
 </div>
@@ -317,7 +317,7 @@ export function renderDockTemplate(): string {
   <span class="dock-sep"></span>
   <div class="copy-split">
     <button id="copy-primary" disabled data-tip="Copy to Figma (Q)">${icon20("copy", 16)}<span>Quick Copy · Component</span></button>
-    <button id="copy-chevron" aria-expanded="false" data-tip="Choose what &amp; how to copy" aria-label="Copy options">${icon20("chevronDown", 16)}</button>
+    <button id="copy-chevron" aria-expanded="false" data-tip="Open Copy panel" aria-label="Open Copy panel">${icon20("chevronDown", 16)}</button>
   </div>
   <span class="dock-sep"></span>
   <button id="more-btn" class="dock-btn icon-only" aria-pressed="false" data-tip="More tools and settings" aria-label="More tools">${icon20("more", 17)}</button>
@@ -330,6 +330,7 @@ export function attachDockChrome(
   shadow: ShadowRoot,
   onClickOutside: () => void,
   signal: AbortSignal,
+  onDockMove?: () => void,
 ) {
   const get = <T extends HTMLElement = HTMLElement>(s: string) => shadow.querySelector<T>(s)!;
   const dock = get("#to-figma-dock");
@@ -347,6 +348,7 @@ export function attachDockChrome(
         dock.style.transform = "none";
         dock.style.left = `${pos.left}px`;
         dock.style.top = `${pos.top}px`;
+        onDockMove?.();
       }
     }).catch(() => {});
   }
@@ -379,6 +381,7 @@ export function attachDockChrome(
     const ny = Math.max(8, Math.min(window.innerHeight - rect.height - 8, baseTop + (e.clientY - startY)));
     dock.style.left = `${nx}px`;
     dock.style.top = `${ny}px`;
+    onDockMove?.();
   }, { signal });
   const endDrag = () => {
     if (!dragging) return;
