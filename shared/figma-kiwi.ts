@@ -190,6 +190,44 @@ function cloneLayerForFlow(node: Layer): Layer {
 }
 
 /**
+ * A text layer must live inside a native Auto Layout frame. Layered or
+ * transformed containers (for example a rotated carousel slide) cannot be a
+ * stack themselves, so give any leftover direct text its own tight Auto Layout
+ * wrapper at the same measured box. Geometry is unchanged and the parent keeps
+ * its source-driven overlay layout.
+ */
+function wrapLooseText(node: Layer): Layer {
+  if (node.kind !== "frame") return node;
+  const children = node.children.map(wrapLooseText);
+  const planned: Layer = { ...node, children };
+  if (inferStack(planned)) return planned;
+  const wrapped = children.map((child): Layer => {
+    if (child.kind !== "text") return child;
+    return {
+      kind: "frame",
+      name: child.name ? child.name + " · Auto layout" : "Text · Auto layout",
+      box: { ...child.box },
+      opacity: child.opacity,
+      paint: { r: 0, g: 0, b: 0, a: 0 },
+      radii: [0, 0, 0, 0],
+      stroke: { width: 0, color: { r: 0, g: 0, b: 0, a: 0 } },
+      shadows: [],
+      clip: false,
+      floating: child.floating,
+      grow: child.grow,
+      ...(child.widthPolicy ? { widthPolicy: child.widthPolicy } : {}),
+      ...(child.heightPolicy ? { heightPolicy: child.heightPolicy } : {}),
+      ...(child.positioning ? { positioning: child.positioning } : {}),
+      flow: "column",
+      documentFlow: true,
+      padding: [0, 0, 0, 0],
+      children: [{ ...child, box: { ...child.box, x: 0, y: 0 }, floating: false }],
+    };
+  });
+  return { ...node, children: wrapped };
+}
+
+/**
  * Convert a To Figma `Capture` into a native Figma Kiwi clipboard HTML payload.
  * Preserves Frames, Auto Layout (`HORIZONTAL`/`VERTICAL`), padding/spacing,
  * editable Text nodes, Rectangles, and embedded Image blobs without requiring
@@ -644,7 +682,7 @@ export function buildFigmaClipboardPayload(
     });
   };
 
-  const flowRoot = prepareDocumentFlow(cloneLayerForFlow(capture.root));
+  const flowRoot = wrapLooseText(prepareDocumentFlow(cloneLayerForFlow(capture.root)));
   emitNode(flowRoot, canvasGuid, 0);
 
   const pasteID =

@@ -406,7 +406,7 @@ export async function captureViewports(
         const frame = !withinTolerance(wanted, metrics);
         if (frame && !request.options.allowFrame) {
           failures[viewport.id] =
-            `This window cannot be sized to ${wanted.width} × ${wanted.height} (browser zoom or display limit) and independent page reloads are off.`;
+            `This window cannot be sized to ${wanted.width} × ${wanted.height} (browser zoom or display limit) and independent page reloads are off. Turn on Reload page in a separate frame and retry.`;
           hooks.failed(viewport.id, failures[viewport.id]);
           hooks.state(viewport.id, "failed", { reason: failures[viewport.id] });
           continue;

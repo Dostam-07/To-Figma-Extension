@@ -196,9 +196,9 @@ export function inlineText(
           child.shadowRoot || cs.position !== "static" || cs.cssFloat !== "none" ||
           cs.transform !== "none" || +cs.opacity !== 1 ||
           color(cs.backgroundColor).a > 0 || cs.backgroundImage !== "none" ||
-          [cs.paddingLeft, cs.paddingRight, cs.borderLeftWidth, cs.borderRightWidth, cs.marginLeft, cs.marginRight].some(v => px(v) !== 0) ||
+          [cs.borderLeftWidth, cs.borderRightWidth, cs.marginLeft, cs.marginRight].some(v => px(v) !== 0) ||
           cs.whiteSpace !== style.whiteSpace) return false;
-      if (cs.verticalAlign !== "baseline" || !["none", "uppercase", "lowercase"].includes(cs.textTransform) || px(cs.wordSpacing))
+      if (cs.verticalAlign !== "baseline" || !["none", "uppercase", "lowercase"].includes(cs.textTransform) || px(cs.wordSpacing) || px(cs.paddingLeft) || px(cs.paddingRight))
         unsupported = true;
       if (!walk(child, cs, child.matches("a") ? link(child, warn) : href, inheritedDecoration))
         return false;

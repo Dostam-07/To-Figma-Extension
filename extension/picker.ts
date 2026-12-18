@@ -97,6 +97,7 @@ const hiddenOpacityInput = get<HTMLInputElement>("#opt-hidden-opacity0");
 const copyPrimary = btn("copy-primary");
 const copyChevron = btn("copy-chevron");
 const retryFailedButton = btn("retry-failed");
+const frameRetryButton = btn("frame-retry");
 const recaptureButton = btn("recapture");
 const discardButton = btn("discard");
 const downloadButton = btn("download");
@@ -844,6 +845,15 @@ function renderStates() {
     }),
   );
   retryFailedButton.hidden = retryIds.length === 0;
+  frameRetryButton.hidden = !(
+    !prefs.allowFrame &&
+    (captureState?.viewports ?? []).some(
+      (v) =>
+        (v.state === "failed" || v.state === "cancelled") &&
+        /independent page reloads are off/i.test(v.reason ?? ""),
+    )
+  );
+  frameRetryButton.disabled = running;
   recaptureButton.hidden = !(captureState && !running);
   discardButton.hidden = !captureState;
   downloadButton.classList.toggle("disabled", !(payload || captureState?.bundle));
@@ -1413,7 +1423,7 @@ function handleTransferResult(
       const skippedTotal = Object.values(ti.skipped).reduce((sum, n) => sum + (n || 0), 0);
       parts.push(
         skippedTotal > 0
-          ? `Captured ${ti.capturedTextLayers} text layers · ${skippedTotal} skipped${skipOp0 > 0 ? ` (${skipOp0} hidden by opacity: 0)` : ""}.`
+          ? `Captured ${ti.capturedTextLayers} text layers · ${skippedTotal} hidden or off-screen in this state${skipOp0 > 0 ? ` (${skipOp0} opacity: 0)` : ""}.`
           : `Captured ${ti.capturedTextLayers} text layers.`,
       );
     }
@@ -2775,6 +2785,17 @@ btn("vp-apply-copy").onclick = () => {
   togglePopover("#popover-copy", "copy-chevron");
 };
 btn("retry-failed").onclick = () => startSession("retry");
+frameRetryButton.onclick = () => {
+  if (running) return;
+  prefs.allowFrame = true;
+  savePrefs();
+  syncSettingsUi();
+  captureState = undefined;
+  retryIds = [];
+  payload = "";
+  lastTransferSucceeded = false;
+  startSession("start");
+};
 btn("recapture").onclick = () => {
   captureState = undefined;
   payload = "";

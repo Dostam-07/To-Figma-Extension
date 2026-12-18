@@ -86,13 +86,15 @@ syncs under your own Figma plan and network.
 - **Two transfer routes, two capture depths, three scopes.** Scope (Component, Full page, Visible
   area) and depth are independent choices. The clickable **Figma logo** opens the **Capture** menu
   with **Capture page** / **Capture component** and **Desktop / Tablet / Mobile / Current viewport**
-  device shortcuts. **Quick Copy** (Beta; 0.3.15 component paste re-verified in Figma Desktop,
-  full-page canvas paste verified in Figma Desktop; multi-size is disabled for Quick Copy) captures
-  only the currently rendered visual state for one screen size and writes native Figma `text/html`
-  Kiwi data without a plugin; it defaults to **Use Arial** (installed on Windows and macOS, with the
-  PostScript names Figma Desktop resolves) so editable text layers paste visibly, while **Keep
-  original** remains opt-in. Full page shows an upfront layer/size estimate, enforces node and byte
-  limits, and reports truncation. **Copy to Figma** performs a deep structural capture
+  device shortcuts. **Quick Copy** (Beta; component and full-page canvas paste verified in Figma
+  Desktop 126.13.5, with native Auto Layout and delayed cross-origin map fills; multi-size is
+  disabled for Quick Copy) captures only the currently rendered visual state for one screen size
+  and writes native Figma `text/html` Kiwi data without a plugin; it defaults to **Use Arial**
+  (installed on Windows and macOS, with the PostScript names Figma Desktop resolves) so editable
+  text layers paste visibly, while **Keep original** remains opt-in. Full-page Quick Copy rebuilds
+  document flow as native Auto Layout (every text layer inside a stack, no pinned-section gap,
+  embedded cross-origin map pixels as a native image fill), shows an upfront layer/size estimate,
+  enforces node and byte limits, and reports truncation. **Copy to Figma** performs a deep structural capture
   (`depth: "deep"`) inside the selected scope and sends a `TO-FIGMA/1` bundle (via clipboard, popup
   fallback, saved file or optional localhost bridge) to the companion plugin for several screen
   sizes, scroll containers, lazy content, recorded interaction states, design tokens, vectors, map
@@ -264,7 +266,9 @@ vector editing remain unverified in Desktop; they are covered by the plugin API 
 ## Quick Copy (Demo A)
 
 Quick Copy pastes a native editable frame directly onto the Figma canvas with **both the plugin and
-the bridge closed**. The extension serialises the selected subtree to Figma Kiwi `text/html` using
+the bridge closed**. Full-page Quick Copy reconstructs the page as a native Auto Layout document
+(root `body` vertical, every text layer in a stack) and embeds delayed cross-origin map pixels as a
+native image fill; layered/rotated carousel slide frames stay measured around their wrapped text. The extension serialises the selected subtree to Figma Kiwi `text/html` using
 `figmeta` and `figma` spans; Figma interprets a normal Ctrl/Cmd+V.
 
 <p align="center">
@@ -277,16 +281,29 @@ the bridge closed**. The extension serialises the selected subtree to Figma Kiwi
 
 **Figma Desktop 126.13.5 — 0.3.15 component re-verification and prior baseline:**
 
-> Quick Copy remains **Beta** while full-page and multi-size Desktop paste verification is open.
-> Component paste was re-verified for 0.3.15 in Figma Desktop 126.13.5; browser capture, `text/html`
-> MIME popup fallback and Kiwi round-tripping are verified in Chromium and Edge on
-> `shikshagraha.org`. Full notes are in [docs/progress.md](docs/progress.md).
+> Quick Copy remains **Beta**; component and full-page canvas paste are verified in Figma Desktop
+> 126.13.5, while multi-size Quick Copy is disabled by design (use Copy to Figma for several
+> screen sizes). Browser capture, `text/html` MIME popup fallback and Kiwi round-tripping are
+> verified in Chromium and Edge on `shikshagraha.org`. Full notes are in
+> [docs/progress.md](docs/progress.md).
 
 - **0.3.15 component desktop paste:** the live Shikshagraha Footprints/Collective section payload
   (**2,101,413 bytes**, 33 Kiwi node changes, **6 TEXT nodes**, `Comfortaa · SemiBold`) pasted into a
   clean Figma Desktop page with plugin and bridge closed. It created a native **Frame** at
   **1152 × 555.22 Hug** with Auto Layout controls and nested native `Actions` / `a` / `Frame` layers
-  and image fills. Full-page and multi-size Quick Copy Desktop paste remain open.
+  and image fills.
+- **0.3.15 full-page Auto Layout desktop paste:** the live Shikshagraha full-page payload
+  (**5,804,933 characters**, 477 nodes, 279 frames / 253 stacked, **117 TEXT nodes all inside Auto
+  Layout parents**, 74 image nodes, 46 image blobs) pasted into a fresh Figma page as `body`
+  **1440 × 10340.875** with vertical Auto Layout and gap 0. Copying the frame back decoded **478
+  nodes / 279 frames / 253 stacked / 117 TEXT nodes, 117/117 with derived glyphs, 0 empty text
+  fills and 117/117 text parents stacked** (Arial Bold 73, Regular 39, Italic 5). The embedded
+  map is a native `Map surface` **1280 × 700** IMAGE fill with highlighted India, pins and legend;
+  the ScrollTrigger pin spacer's empty 800 px band is gone. Readable-zoom checks covered the hero,
+  Reality, purple, Footprints, Live Impact map and footer; rotated/layered carousel slides remain
+  measured frames with 3 numeral overflows / 6 overlapping text pairs reported by the layer audit.
+  Multi-size Quick Copy remains disabled by design. Details and limits are in
+  [docs/testing.md](docs/testing.md) and [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md).
 - In the prior 0.3.14 baseline, the **Footprints of the Movement** card was captured. The generated clipboard HTML envelope was 39,721 bytes and carried the `figmeta` and
   `figma` spans plus the actual image payload.
 - Paste into a fresh Figma page opened the expected missing-font dialog for **Comfortaa** and
@@ -417,11 +434,18 @@ line and grew the parent **Card content** frame from **186 px** to **238 px** Hu
 </p>
 
 What is verified here: native text layers, native Auto Layout parent with Hug height, live reflow of
-the text and parent on edit, and undo/redo in Figma Desktop. What is not claimed: semantic CSS-flow
-reconstruction for every layout, or guaranteed identical reflow for arbitrary edits. Inferred Auto
-Layout is built from measured geometry; semantic document-flow Auto Layout, fractional Grid tracks,
-intrinsic tracks and full pseudo-element semantics remain on the roadmap. The automated tests and
-Figma API recorder complement this trial, but native editing checks still include manual review.
+the text and parent on edit, undo/redo in Figma Desktop, and (in the 0.3.15 full-page Quick Copy
+pass) a reconstructed document: block containers with flex/grid children become stacks even with
+one child, every text layer sits in an Auto Layout parent, tiny transform overlaps snap to contact,
+negative-margin pull-ups become absolute children, and synthetic pin-spacer distances collapse.
+Figma Desktop copy-back of a live Shikshagraha full page confirmed 253/279 stacked frames, root
+`body` 1440 × 10340.875 vertical Hug, 117/117 texts under stacked parents and 117/117 with glyphs.
+What is not claimed: semantic CSS-flow reconstruction for every layout, guaranteed identical
+reflow for arbitrary edits, or pixel-perfect rotated/layered carousel slides (3 numeral overflows
+and 6 overlapping text pairs remain in the slide deck). Inferred/document-flow Auto Layout is built
+from measured geometry; semantic CSS flow, fractional Grid tracks, intrinsic tracks and full
+pseudo-element semantics remain on the roadmap. The automated tests and Figma API recorder
+complement the Desktop trials, but native editing checks still include manual review.
 
 ## Design system extraction
 
@@ -521,18 +545,18 @@ the unchanged 2% gate (2.4349% on one card export), which is recorded in
 | Area | What ships in 0.3.15 | Status |
 | --- | --- | --- |
 | Compact browser dock | Closed-shadow single-row dock with text labels, clickable Figma-logo **Capture** menu (Capture page / Capture component + Desktop/Tablet/Mobile/current device shortcuts), separate drag grip, always-visible status line, first-run coach marks, dark/light themes, and single Copy panel | Implemented and verified live in Chromium on shikshagraha.org (fresh media incl. `capture-menu.png`) and by `tests/capture-menu.test.mjs`, `tests/discoverability.test.mjs`, `tests/toolkit-dock.test.mjs` and the 26-step dry run; narrow widths collapse labels, dragged docks keep popovers anchored and expanded Screen Sizes rows stay readable |
-| Copy panel and route × scope | `Component` / `Full page` / `Visible area` × `Quick Copy` / `Copy to Figma` (deep capture), Quick Copy **Fonts** defaulting to **Use Arial** with **Keep original** opt-in, reason when Quick Copy is disabled for multiple sizes, upfront Full-page estimate, **Save as file**, deep capture options, Record interactions, scope reset on element selection | Verified live in Chromium on shikshagraha.org (Component, Full page estimate ~676 elements / ~3.0 MB, multi-size disabled reason, Copy to Figma), table tests (`tests/copy-cta.test.mjs`), real-dock tests and deep-capture tests (`tests/deep-capture.test.mjs`, `tests/interaction-recording.test.mjs`, `tests/plugin-deep-ui.test.mjs`); live Quick vs Deep comparison and real Figma Desktop component-state import recorded below |
+| Copy panel and route × scope | `Component` / `Full page` / `Visible area` × `Quick Copy` / `Copy to Figma` (deep capture), Quick Copy **Fonts** defaulting to **Use Arial** with **Keep original** opt-in, reason when Quick Copy is disabled for multiple sizes, upfront Full-page estimate, **Save as file**, deep capture options, Record interactions, scope reset on element selection, one-click **Reload page in separate frames & retry** on window-limit failures | Verified live in Chromium on shikshagraha.org (Component, Full page estimate ~676 elements / ~3.0 MB, multi-size disabled reason, Copy to Figma), table tests (`tests/copy-cta.test.mjs`), real-dock tests, viewport retry tests (`tests/viewports.test.mjs`) and deep-capture tests (`tests/deep-capture.test.mjs`, `tests/interaction-recording.test.mjs`, `tests/plugin-deep-ui.test.mjs`); live Quick vs Deep comparison, full-page Auto Layout Desktop copy-back and real Figma Desktop component-state import recorded below |
 | Deep capture engine | Bounded traversal of vertical, horizontal and nested scroll containers, lazy content decoding, snap type, sticky/fixed positioning, item identities, original scroll restore, honest `captureCompleteness` / truncation reasons, disabled-axis clipping | Verified by `tests/deep-capture.test.mjs` (quick clips and reports; deep traverses, restores scroll, deduplicates items and respects budgets) and the live Shikshagraha Quick (8 text / 9 skipped) vs Deep (2 observed variants, 12 text in expanded state, 2 reactions) comparison |
 | Native scroll frames and carousel structure | Fixed-size clipping frames with inner scroll content, `overflowDirection` HORIZONTAL/VERTICAL/BOTH, sticky/fixed children via `numberOfFixedChildren`, optional viewport-height full-page scroll wrapper, frozen observed-state snapshots | Plugin API contract tests in `tests/deep-capture.test.mjs` and `tests/viewports.test.mjs` pass; manual Present-mode scroll playback and vector editing in Figma Desktop remain open |
 | Interaction recording and observed states | **Record interactions** start, **Stop & keep**, **Discard** recording bar, click/hover/focus/expandable/carousel state capture, review list with per-state Remove, dedupe into at most 12 states, blocked sensitive/form/payment/delete/navigation actions | Verified by `tests/interaction-recording.test.mjs` (blocked Delete account and password input, review/remove/discard, exported bundle shape) and live Shikshagraha Media dropdown recording (`Expanded · Media`, 2 observed transitions) |
 | Prototype reactions and component states | `setReactionsAsync` with observed trigger mapping, destination validation, `CHANGE_TO` inside native variant sets, observed variant component set + Present preview instance, map-state reactions retained | Verified by `tests/deep-capture.test.mjs`, `tests/map-prototype.test.mjs`, `tests/plugin-deep-ui.test.mjs`; live Shikshagraha bundle imported in Figma Desktop 126.13.5 with 2 observed variants, 2 reactions created, component set and preview instance (57 layers · 20 text · 19 Auto Layout, 2 overflowing text boxes reported). Manual Present playback remains open |
-| Quick Copy | Native Figma Kiwi `text/html` clipboard payload + `text/html` MIME popup fallback for single-viewport selections, called **Quick Copy (Beta)** in the UI; defaults to **Use Arial** with exact PostScript face names (legacy implicit-original and `inter` preferences migrate) so Figma Desktop renders text without a missing-font dialog | Browser Kiwi round-trip verified in Chromium/Edge; `tests/capture-menu.test.mjs` verifies menu-driven Full page Quick Copy decodes non-empty TEXT layers in Arial; live 0.3.15 Shikshagraha full page: 131 captured text layers with every decoded font mapped to Arial (and earlier 12,918,245-byte/179-text original-font run); 0.3.15 component paste verified in Figma Desktop 126.13.5 (1152 × 555.22 Hug frame, native layers); full-page Quick Copy pasted into Figma Desktop 126.13.5 as `body` 1440 × 11112.41 with 131/131 TEXT nodes deriving glyphs and no missing-font dialog. Multi-size Quick Copy is disabled by design |
+| Quick Copy | Native Figma Kiwi `text/html` clipboard payload + `text/html` MIME popup fallback for single-viewport selections, called **Quick Copy (Beta)** in the UI; defaults to **Use Arial** with exact PostScript face names (legacy implicit-original and `inter` preferences migrate) so Figma Desktop renders text without a missing-font dialog; full-page document-flow Auto Layout, every text inside a stack, collapsed ScrollTrigger pin spacers and embedded delayed cross-origin map fills | Browser Kiwi round-trip verified in Chromium/Edge; `tests/capture-menu.test.mjs`, `tests/quick-autolayout.test.mjs` and `tests/surface.test.mjs` cover menu-driven Arial text, Auto Layout document flow/pin-spacer/overlaps, and delayed cross-origin iframe map pixels; live 0.3.15 Shikshagraha full page produced 5,804,933 characters / 477 nodes / 279 frames (253 stacked) / 117 TEXT all under stack parents, root `body` 1440 × 10312.41 VERTICAL Hug; pasted into Figma Desktop 126.13.5 as `body` **1440 × 10340.875** vertical Auto Layout, copy-back decoded **478 nodes / 117 TEXT nodes / 117 with derived glyphs / 0 empty fills / 117 text parents stacked**, plus `Map surface` 1280 × 700 IMAGE fill; component paste is `1152 × 555.22 Hug`. Readable-zoom section checks done; 3 carousel numeral overflows / 6 overlapping text pairs remain inside rotated/layered lightbox slides (documented). Multi-size Quick Copy is disabled by design |
 | Copy to Figma | `TO-FIGMA/1` bundles through clipboard, popup fallback, file or bridge with transactional renderer and diagnostics | Verified in Chromium/Edge + contract plugin on shikshagraha.org (`13.77 MB` earlier full-page bundle; 0.3.15 live component: `2,081,583` bytes, 31 layers, 6 text, 6 assets); 0.3.15 component imported in Figma Desktop 126.13.5: **31 layers · 6 text · 13 Auto Layout · 6/6 assets · 0.41 px max error**, 0 overlaps/overflow. 0.3.15 live 3-viewport saved-bundle import in Figma Desktop 126.13.5: **2,185 layers · 589 text · 852 Auto Layout · 3 SVG · 23 styles**, 95/95 assets, 8,187.22 px max error, 10 overlaps/66 overflow, status **Imported with structural defects**; Extract components on: **2,069 layers · 73 components** |
-| Capture fidelity and reporting | Settle step (fonts, finite animations, scroll reveals, skeleton/loading detection), Quick Copy default Inter fonts and implicit-original migration, text-integrity counters, hidden-text retry, font style candidates, grouped warnings detail | Live 0.3.15 Chromium full page on shikshagraha.org: **179 of 187 visible DOM text nodes (95.7%)**, 35 skipped (24 visibility, 11 display), 0 empty fills, 25 rich-run nodes; warnings panel shows 5 groups; page still hit the settle cap warning. 0.3.15 component Desktop import: 6 text, 0 overlaps, 0 overflow; live 3-viewport Desktop import: 589 text with real structural findings (10 overlaps, 66 overflow). Full-page Quick Copy canvas paste in Desktop pending |
+| Capture fidelity and reporting | Settle step (fonts, finite animations, scroll reveals, skeleton/loading detection), Quick Copy **Use Arial** default and implicit-original/`inter` migration, text-integrity counters, honest hidden/off-screen wording, clipped text separate from node-limit omission, hidden-text retry, font style candidates, grouped warnings detail | Live 0.3.15 Chromium full page on shikshagraha.org: **118 captured text layers of 187 DOM text nodes in the captured state**, with 24 `visibility: hidden`, 11 `display: none` and 39 clipped/off-screen (inactive carousel slides) reported separately, plus scroll-pin collapse and partial map-surface warnings; an earlier original-font run captured 179 nodes (0 empty fills, 25 rich-run) with 5 warning groups and a settle-cap warning. 0.3.15 component Desktop import: 6 text, 0 overlaps, 0 overflow; live 3-viewport Desktop import: 589 text with real structural findings (10 overlaps, 66 overflow). Full-page Quick Copy Desktop paste verified: 117 TEXT nodes, 117/117 stacked text parents, 117/117 derived glyphs, 0 empty fills |
 | Responsive capture | Up to 12 viewports in one job, live resizes, restore in `finally`, retry/cancel, partial session recovery | Verified in Chromium/Edge tests and on the real Shikshagraha 3-viewport job; restore verified |
-| Native Auto Layout | Inferred row/column stacks, Hug/Fill/Fixed sizing, margins, wrapping, alignment | Verified in Figma Desktop edit trial (186 → 238 px Hug reflow and undo/redo) |
+| Native Auto Layout | Inferred row/column stacks, document-flow block containers with flex/grid children, single-child stacks, loose-text Auto Layout wrappers, negative-margin overlapping pull-ups as absolute children, tiny transform overlap snapping, Hug/Fill/Fixed sizing, margins, wrapping, alignment | Verified in Figma Desktop edit trial (186 → 238 px Hug reflow and undo/redo) and full-page 0.3.15 Quick Copy copy-back: 253/279 frames stacked, root `body` 1440 × 10340.875 VERTICAL Hug, 117/117 texts in stacked parents, 117/117 with glyphs. Layered/rotated carousel slides stay measured around wrapped text (3 numeral overflows / 6 overlapping text pairs reported) |
 | Design system extraction | Paint/text styles and `To Figma · Tokens` collection; optional Design System Only | Verified in Figma Desktop 126.13.5 on 0.3.15 Design System Only: tokens-only left the page empty with zero layers while styles persisted; components-on kept **68 component masters** and no screen layout frames; earlier import created 82 styles / 70 variables. Figma plan Variables fallback reported; source CSS provenance and aliases still open |
-| Maps and interactive states | Raster base where required, native DOM/vectors, inline SVG map hover states and prototype reactions | Verified on Shikshagraha dashboard in Figma Desktop (1,089 layers, 4 reactions); playback/manual editing still open |
+| Maps and interactive states | Raster base where required, delayed cross-origin map iframe settle and native IMAGE fill, native DOM/vectors, inline SVG map hover states and prototype reactions | Verified on Shikshagraha dashboard in Figma Desktop (1,089 layers, 4 reactions) and live embedded `dashboard.shikshagraha.org/world-map` iframe captured as `Map surface` 1280 × 700 IMAGE fill (India highlighted, pins and legend visible) in the full-page 0.3.15 copy-back; delayed-frame regression in `tests/surface.test.mjs`; playback/manual editing still open |
 | Image Reference | Raster import and offline pixel segmentation reconstruction with geometric text blocks | Verified in Figma Desktop on a real section screenshot; full-viewport screenshots can yield zero regions; OCR not implemented |
 | Localhost bridge | Optional authenticated loopback service for URL capture of local apps | Implemented; browser/recorder tests pass; desktop URL workflow still needs broader trials |
 | Packaging and gates | Reproducible ZIP archives with `SHA256SUMS.txt`, docs gate, Figma SES bundle gate, plugin startup shim | Covered by `npm run check`, `npm run build`, `npm run verify:plugin`, `npm run package` |
@@ -679,9 +703,12 @@ limits in the current build:
 - **Extract components is heuristic and large bundles stay review-heavy.** 0.3.15 fixed the stale
   node-id crash and re-verified component extraction on a real 3-viewport Shikshagraha bundle
   (**73 components**), but matches, structural defects and missing fonts still need design review.
-- **Semantic Auto Layout and advanced CSS Grid are planned.** Inferred Auto Layout ships; CSS
-  `fr`/intrinsic/minmax/auto-fit tracks, semantic document-flow reconstruction and full
-  pseudo-element support are not implemented.
+- **Semantic Auto Layout and advanced CSS Grid are planned.** Inferred and measured document-flow
+  Auto Layout ship (including single-child stacks, absolute pull-ups and wrapped loose text); CSS
+  `fr`/intrinsic/minmax/auto-fit tracks, semantic CSS-flow reconstruction for arbitrary layouts and
+  full pseudo-element support are not implemented. Layered/rotated carousel slides stay measured
+  around wrapped text and still report 3 numeral overflows / 6 overlapping text pairs in the layer
+  audit.
 - **Image Reference is offline geometric segmentation, not OCR.** Full-viewport screenshots may
   produce zero regions; geometric text blocks need manual copy edits. Variable modes depend on the
   Figma plan.
@@ -720,18 +747,24 @@ limits in the current build:
   skipped; Deep 2 observed variants, 12 text in expanded state, 2 transitions) and real Figma
   Desktop 126.13.5 import (component set + Present preview, 57 layers · 20 text · 19 Auto Layout,
   2 reactions created). Manual Present-mode scroll playback and vector editing remain open.
-- **Implemented and verified (capture entry point and Quick Copy text visibility, 0.3.15 source build):**
+- **Implemented and verified (capture entry point, full-page Auto Layout and Quick Copy text visibility, 0.3.15 source build):**
   the clickable Figma logo Capture menu (Capture page / Capture component, Desktop / Tablet / Mobile /
   Current viewport), page-scope body handling that is never treated as a component, fresh live
-  Chromium media (`capture-menu.png`, refreshed dock/coach/copy-panel states) and Quick Copy default
-  Inter mapping covered by `tests/capture-menu.test.mjs` and the 26-step dry run. Full-page Desktop
-  canvas paste is the remaining Quick Copy verification gap.
+  Chromium media (`capture-menu.png`, refreshed dock/coach/copy-panel states), one-click separate-frame
+  retry on window-limit failures, and full-page Quick Copy native Auto Layout covered by
+  `tests/capture-menu.test.mjs`, `tests/quick-autolayout.test.mjs`, `tests/surface.test.mjs`,
+  `tests/viewports.test.mjs` and the 26-step dry run. Live full-page Quick Copy pasted into Figma
+  Desktop 126.13.5 as `body` 1440 × 10340.875 vertical Auto Layout; copy-back decoded 478 nodes /
+  117 TEXT nodes / 117 derived glyphs / 0 empty fills, 117/117 texts under stacked parents, plus a
+  `Map surface` 1280 × 700 IMAGE fill. Rotated/layered carousel slides remain measured (3 numeral
+  overflows / 6 overlapping text pairs reported).
 - **Implemented, verification pending (remaining 0.3.15 open items):**
   fresh component Quick Copy and Copy to Figma imports, the live 3-viewport saved-bundle import with
   and without **Extract components** (73 components created), and **Design System Only** (zero layers
   tokens-only; 68 component masters with layout scaffolding removed) were verified in Figma Desktop
-  126.13.5. Full-page/multi-size Quick Copy canvas paste, bridge URL workflow, semantic token
-  provenance, and manual prototype playback/vector editing remain open.
+  126.13.5. Multi-size Quick Copy is disabled by design (use Copy to Figma); bridge URL workflow,
+  semantic token provenance, manual prototype playback/vector editing and a manual screen-reader
+  pass remain open.
 - **In progress:** semantic token provenance, map state selector/preview.
 - **Planned:** semantic document-flow Auto Layout, intrinsic/fractional CSS Grid tracks, full
   pseudo-elements, theme/locale capture, batch tabs, non-destructive re-import, local API/MCP and
@@ -746,7 +779,7 @@ limits in the current build:
 | Quick Copy omitted offscreen scroll / menu content | Expected: Quick Copy captures only the currently rendered visual state. Switch to **Copy to Figma**, keep the relevant **Deep capture** options on, and optionally use **Record interactions** to capture menus, tabs or carousel states; never expect Quick Copy to explore hidden content |
 | Deep capture ended early or warned about limits | Check the grouped warnings and `meta.captureCompleteness`; traversal is bounded (64 steps, 3.2 s, 500 items, 12,000 px extent). Increase budgets only when the source is safe to traverse, and review the honest truncation warning |
 | Quick Copy is disabled in the Copy panel | More than one screen size is selected (`Quick Copy supports one screen size. Use Copy to Figma or select 1 size.`). Select 1 size or use Copy to Figma |
-| `This window cannot be sized to …` | The display/zoom cannot fit the requested viewport. Use one viewport, a smaller custom size, or enable **Reload page in a separate frame** only if rerunning page scripts is safe |
+| `This window cannot be sized to …` | The display/zoom cannot fit the requested viewport. Use one viewport, a smaller custom size, or click **Reload page in separate frames & retry** (which enables **Reload page in a separate frame**) only if rerunning page scripts is safe |
 | `Import failed / in get_y: node with id … does not exist` | 0.3.15 fixed this **Extract components** crash in source, added a stale-child-handle regression test, and re-verified it in Figma Desktop 126.13.5 on a 20 MB 3-viewport bundle (**73 components**). Update the plugin header to 0.3.15, retry, and review the structural report; report any remaining failure with the saved bundle |
 | Bundle too large / clipboard rejected | The default budget is 24 MiB. Click **Save as file** and use **Open bundle file** in the plugin; Quick Copy Full page shows the estimate and truncation count before you paste |
 | Image Reference creates 0 layers | Full-viewport screenshots can have zero regions. Crop to a section with clear cards/columns/buttons and check the warning |

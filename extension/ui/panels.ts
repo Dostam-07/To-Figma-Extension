@@ -503,7 +503,7 @@ export function renderWarningsDetails(
   const textItems: string[] = [];
   if (ti) {
     textItems.push(
-      `Captured ${ti.capturedTextLayers} text layers out of ${ti.domVisibleTextNodes} visible DOM text nodes.`,
+      `Captured ${ti.capturedTextLayers} text layers out of ${ti.domVisibleTextNodes} DOM text nodes in the captured state.`,
     );
     const skippedReasons = Object.entries(ti.skipped).filter(([, n]) => n > 0);
     for (const [reason, n] of skippedReasons) {
@@ -511,11 +511,11 @@ export function renderWarningsDetails(
         reason === "opacity0"
           ? `${n} hidden by opacity: 0 (animation or reveal state)`
           : reason === "visibilityHidden"
-            ? `${n} hidden by visibility: hidden`
+            ? `${n} hidden (visibility: hidden)`
             : reason === "displayNone"
-              ? `${n} hidden by display: none`
+              ? `${n} hidden (display: none)`
               : reason === "contentVisibilityHidden"
-                ? `${n} hidden by content-visibility: hidden`
+                ? `${n} hidden (content-visibility: hidden)`
                 : reason === "transparentFill"
                   ? `${n} skipped (transparent text fill)`
                   : reason === "privateField"
@@ -524,7 +524,9 @@ export function renderWarningsDetails(
                       ? `${n} omitted (text-security)`
                       : reason === "nodeLimit"
                         ? `${n} omitted at node limit`
-                        : `${n} skipped (${reason})`;
+                        : reason === "clipped"
+                          ? `${n} clipped or off-screen in this state (for example, inactive carousel slides)`
+                          : `${n} skipped (${reason})`;
       textItems.push(label);
     }
     if (ti.settledTimedOut) {

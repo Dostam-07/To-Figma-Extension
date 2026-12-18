@@ -152,6 +152,7 @@ export function renderDockTemplate(): string {
   <div class="copy-panel-foot">
     <div id="copy-panel-status" class="pop-sub" aria-live="polite"></div>
     <ul id="vp-states" role="list" aria-label="Screen size capture states"></ul>
+    <button id="frame-retry" class="pop-btn" hidden style="width:100%;margin-bottom:6px">Reload page in separate frames &amp; retry</button>
     <div class="row-wrap">
       <button id="copy-panel-go" class="pop-btn primary" style="flex:1">Quick Copy · Component</button>
       <button id="retry-failed" class="pop-btn" hidden>Retry failed</button>

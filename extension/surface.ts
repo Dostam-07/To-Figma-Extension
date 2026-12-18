@@ -24,7 +24,7 @@ export type SurfaceImage = {
   partial: boolean;
 };
 export type ReadSurface = (crop: SurfaceCrop) => Promise<string | undefined>;
-export type SurfaceGeometry = { bounds: () => Bounds; reveal: Element };
+export type SurfaceGeometry = { bounds: () => Bounds; reveal: Element; settleMs?: number };
 
 export const privateSurfaceContent =
   "input,textarea,select,option,[contenteditable]:not([contenteditable=false]),[role=textbox],[data-private]";
@@ -389,6 +389,13 @@ export async function captureSurface(
       signal,
       1000,
     );
+    if (geometry.settleMs && geometry.settleMs > 0) {
+      await bounded(
+        new Promise<void>((done) => setTimeout(done, geometry.settleMs)),
+        signal,
+        geometry.settleMs + 1000,
+      );
+    }
     const box = geometry.bounds();
     const plan = cropPlan(surface, chain, maxDimension, box);
     if (!plan) return;
@@ -490,6 +497,7 @@ export async function captureFrameSurface(
   signal: AbortSignal,
   maxDimension: number,
   reveal: boolean,
+  settleMs = 0,
 ): Promise<SurfaceImage | undefined> {
   const original = frameBoundsInTop(surface);
   if (!original) return;
@@ -536,6 +544,13 @@ export async function captureFrameSurface(
       signal,
       1000,
     );
+    if (settleMs > 0) {
+      await bounded(
+        new Promise<void>((done) => setTimeout(done, settleMs)),
+        signal,
+        settleMs + 1000,
+      );
+    }
     const box = frameBoundsInTop(surface);
     const visible = box && intersection(box, viewport);
     if (!box || !visible || !surface.isConnected) return;

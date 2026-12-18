@@ -128,6 +128,8 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
                 progress: cancelActive || /^Capturing|^Retrying/i.test(toastMsg) ? toastMsg : "",
                 status: toastMsg,
                 retryFailed: !pick("retry-failed").hidden,
+                frameRetry: !pick("frame-retry").hidden,
+                frameRetryPoint: center(pick("frame-retry")),
                 recapture: !pick("recapture").hidden,
                 discard: !pick("discard").hidden,
                 allowFrame: pick("allow-frame").checked,
@@ -148,6 +150,22 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
                 discardPoint: center(pick("discard")),
                 window: [window.innerWidth, window.innerHeight],
               };
+            }
+            if (action === "warnings") {
+              return {
+                summary: pick("warn-summary")?.textContent || "",
+                groups: Array.from(overlay.querySelectorAll("#warn-groups .warn-group")).map((g) => ({
+                  title: g.querySelector("h4")?.textContent || "",
+                  items: Array.from(g.querySelectorAll("li")).map((li) => li.textContent || ""),
+                  suggestion: g.querySelector(".warn-suggestion")?.textContent || "",
+                })),
+              };
+            }
+            if (action === "toast-action") {
+              const b = pick("toast-action");
+              if (!b || b.hidden) return false;
+              b.click();
+              return true;
             }
             if (action === "set-route") {
               const route = payload.route === "quick" ? "quick" : "plugin";
@@ -284,7 +302,7 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
       const busy =
         /^Capturing|^Retrying/i.test(info.copy) || /^Capturing|^Retrying/i.test(info.progress);
       const settled =
-        /Copied|Captured \d|Ready to save|Saved|Nothing left|fail/i.test(info.status);
+        /Copied|Captured \d|Ready to save|Saved|Nothing left|Nothing was captured|fail/i.test(info.status);
       if (!busy && settled) return info;
       await page.waitForTimeout(100);
     }

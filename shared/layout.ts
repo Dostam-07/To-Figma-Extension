@@ -97,6 +97,60 @@ function marginWrapped(node: Layer): Layer {
 }
 
 /**
+ * A negative top margin that pulls a block over its previous sibling (a common
+ * hero-under-header pattern) cannot be represented by one uniform Auto Layout
+ * gap. Keep that overlapping block in its measured position as an absolute
+ * child so the surrounding document flow can still be native Auto Layout and
+ * sibling sections reflow when text grows.
+ */
+function detachOverlappingPullups(node: Layer): Layer {
+  if (!node.documentFlow) return node;
+  let previous: Layer | null = null;
+  let changed = false;
+  const children = node.children.map((child) => {
+    if (child.floating) return child;
+    const pulledUp = (child.margin?.[0] ?? 0) < -0.5;
+    if (previous && pulledUp && child.box.y < previous.box.y + previous.box.h - 0.1) {
+      changed = true;
+      return { ...child, floating: true };
+    }
+    previous = child;
+    return child;
+  });
+  return changed ? { ...node, children } : node;
+}
+
+/**
+ * A transform or scroll-triggered settle can leave two block siblings a few
+ * pixels overlapped even though the page flows them edge to edge. Snap those
+ * tiny overlaps back to contact before document flow so the whole container
+ * stays native Auto Layout; genuinely overlapping pull-ups (negative margins)
+ * are detached separately.
+ */
+function alignTinyDocumentOverlaps(node: Layer): Layer {
+  if (!node.documentFlow || node.scroll || node.gridAutoFlow) return node;
+  let changed = false;
+  let previousBottom: number | undefined;
+  const tolerance = 8;
+  const children = node.children.map((child) => {
+    if (child.floating) return child;
+    if (
+      previousBottom !== undefined &&
+      child.box.y < previousBottom - 0.1 &&
+      previousBottom - child.box.y <= tolerance
+    ) {
+      changed = true;
+      const shifted = { ...child, box: { ...child.box, y: previousBottom } };
+      previousBottom = shifted.box.y + shifted.box.h;
+      return shifted;
+    }
+    previousBottom = child.box.y + child.box.h;
+    return child;
+  });
+  return changed ? { ...node, children } : node;
+}
+
+/**
  * Translate measured block margins into native spacing or child wrapper padding.
  * Margin wrappers are kept only when they are what turns a measured container
  * into an Auto Layout one, so an unchanged tree gains no wrapper layers and no
@@ -105,9 +159,14 @@ function marginWrapped(node: Layer): Layer {
 export function prepareDocumentFlow(node: Layer): Layer {
   if (node.kind !== "frame") return node;
   const children = node.children.map(prepareDocumentFlow);
-  const base = { ...node, children };
+  const base = alignTinyDocumentOverlaps({ ...node, children });
   const planned = documentFlow(base, true);
   if (inferStack(planned)) return planned;
+  const detached = detachOverlappingPullups(base);
+  if (detached !== base) {
+    const detachedFlow = documentFlow(detached, true);
+    if (inferStack(detachedFlow)) return detachedFlow;
+  }
   const wrapped = marginWrapped(base);
   if (wrapped === base) return planned;
   const attempt = documentFlow(wrapped, true);
@@ -127,8 +186,7 @@ function spacingFrame(name: string, bounds: Layer["box"], children: Layer[], pad
 function documentFlow(node: Layer, allowGroups: boolean): Layer {
   const children = node.children;
   const isContent = (child: Layer) =>
-    child.kind === "text" && child.text.metrics?.sizing === "wrap" ||
-    child.kind === "frame" && child.documentFlow;
+    child.kind !== "svg" && !child.floating && !child.scroll;
   const groupCompatible = () => {
     if (!allowGroups) return node;
     const groups: Layer[] = [];
@@ -226,8 +284,7 @@ export function inferStack(node: Layer): Stack | null {
   if (
     (node.flow === "free" && !direction) ||
     node.scroll ||
-    !items.length ||
-    (node.flow === "infer" && items.length < 2)
+    !items.length
   )
     return null;
   const axes =

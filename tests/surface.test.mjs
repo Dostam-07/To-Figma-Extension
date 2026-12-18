@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import test from "node:test";
 import { PNG } from "pngjs";
 import { openPicker } from "./viewport-host.mjs";
+import { decodeFigmaData, parseClipboardHtml } from "@figit/fig-kiwi";
 
 async function serve(html) {
   const server = createServer((_, res) => {
@@ -148,5 +149,58 @@ test(
       data.warnings.join("\n"),
       /Embedded map captured visually in a native image fill/,
     );
+  },
+);
+
+test(
+  "Quick Copy full page waits for a delayed cross-origin map frame and embeds its visible pixels",
+  { timeout: 90000 },
+  async (t) => {
+    const inner = createServer((_, res) => {
+      setTimeout(() => {
+        res.writeHead(200, { "content-type": "text/html" });
+        res.end(
+          '<body style="margin:0;height:100vh;background:linear-gradient(90deg,#064ade 50%,#086030 50%)"></body>',
+        );
+      }, 500);
+    });
+    await new Promise((done) => inner.listen(0, "127.0.0.1", done));
+    t.after(() => inner.close());
+    const outer = createServer((req, res) => {
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end(`<body style="margin:0;font-family:Arial,sans-serif">
+        <h1 style="margin:20px">Delayed map quick-copy input</h1>
+        <div style="height:1200px"></div>
+        <iframe title="Map surface delayed input" src="http://127.0.0.1:${inner.address().port}/world-map" width="240" height="120" style="border:0;display:block;margin-left:20px"></iframe>
+      </body>`);
+    });
+    await new Promise((done) => outer.listen(0, "127.0.0.1", done));
+    t.after(() => outer.close());
+    const host = await openPicker("chromium", "http://127.0.0.1:" + outer.address().port);
+    t.after(() => host.ctx.close());
+    await host.ctx.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await host.ui("set-route", { route: "quick" });
+    await host.ui("select", { on: ["current"], scope: "full" });
+    await host.page.waitForTimeout(1200);
+    const result = await host.captureViaUi({ route: "keep" });
+    assert.match(result.status, /Copied|Captured/, result.status);
+    const html = await host.page.evaluate(async () => {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        if (item.types.includes("text/html")) return await (await item.getType("text/html")).text();
+      }
+      return "";
+    });
+    assert.ok(html.includes("data-buffer="), "Quick Copy must write Figma HTML");
+    const decoded = decodeFigmaData(parseClipboardHtml(html).fig);
+    const nodes = decoded.message.nodeChanges;
+    const mapSurface = nodes.find((n) => /map surface/i.test(n.name ?? ""));
+    assert.ok(mapSurface, "map surface image layer must exist in the Quick Copy payload");
+    assert.ok(
+      (mapSurface.fillPaints ?? []).some((paint) => paint.type === "IMAGE"),
+      "map surface must carry a native image fill",
+    );
+    const warningText = nodes.map((n) => n.name ?? "").join(" ");
+    assert.ok(warningText.includes("Delayed map quick-copy input"));
   },
 );

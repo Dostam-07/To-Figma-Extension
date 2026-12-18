@@ -239,6 +239,8 @@ const base = z.object({
   iframeSameOrigin: z.boolean().optional(),
   containerType: z.string().optional(),
   wrapperScore: z.number().optional(),
+  /** Flow distance removed from a synthetic ScrollTrigger pin spacer. */
+  pinSpacerRemoved: z.number().nonnegative().optional(),
 });
 const leaf = z.discriminatedUnion("kind", [
   base.extend({ kind: z.literal("text"), text }),

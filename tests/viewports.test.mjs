@@ -72,6 +72,58 @@ async function withCapture(t, channel, run) {
   }
 }
 
+test("a multi-size capture blocked by window limits offers one-click separate-frame retry", async (t) => {
+  await withCapture(
+    t,
+    "chromium",
+    async ({ ui, page, captureViaUi, paste }) => {
+      await ui("select", {
+        on: ["desktop", "mobile"],
+        off: ["current"],
+        scope: "full",
+        allowFrame: false,
+      });
+      for (let i = 0; i < 200; i++) {
+        const current = await ui("panel");
+        if (/Selection captured|Captured/.test(current.status)) break;
+        await page.waitForTimeout(100);
+      }
+      const ready = await ui("panel");
+      assert.match(ready.copy, /^Copy to Figma · Full page · 2 screen sizes/);
+      const failed = await captureViaUi({ route: "keep" });
+      assert.match(failed.status, /Capture failed|Nothing was captured/, failed.status);
+      await ui("open-copy");
+      await page.waitForTimeout(250);
+      const failedPanel = await ui("panel");
+      assert.equal(failedPanel.frameRetry, true, "frame retry action must be offered");
+      assert.ok(
+        failedPanel.frameRetryPoint.x > 0 && failedPanel.frameRetryPoint.x < failedPanel.window[0],
+        `frame retry action must be on screen: ${JSON.stringify(failedPanel.frameRetryPoint)}`,
+      );
+      assert.ok(
+        failedPanel.states.some((s) => /independent page reloads are off/.test(s.text)),
+        JSON.stringify(failedPanel.states),
+      );
+      await page.mouse.click(failedPanel.frameRetryPoint.x, failedPanel.frameRetryPoint.y);
+      let done = await ui("panel");
+      for (let i = 0; i < 600; i++) {
+        done = await ui("panel");
+        if (!done.progress && /Captured 2 screen sizes|Copied|failed/i.test(done.status)) break;
+        await page.waitForTimeout(100);
+      }
+      assert.match(done.status, /Captured 2 screen sizes|Copied/, `${done.status} ${JSON.stringify(done.states)}`);
+      assert.equal(done.allowFrame, true, "the retry enables separate frames");
+      const raw = await paste();
+      assert.ok(raw.startsWith("TO-FIGMA/1 "), "clipboard must hold the multi-size bundle");
+      const bundle = bundleOf(raw);
+      assert.deepEqual(
+        bundle.variants.map((v) => v.viewport.width).sort((a, b) => a - b),
+        [390, 1440],
+      );
+    },
+  );
+});
+
 test("the extension captures desktop, tablet and mobile in one job", async (t) => {
   await withCapture(
     t,

@@ -708,6 +708,25 @@ export async function capture(
   );
 }
 
+/**
+ * Collapse synthetic ScrollTrigger pin-spacer flow distances across a captured
+ * layer tree. The spacer box itself was already shrunk while measuring; this
+ * pass shifts following siblings up by each removed distance so layout does
+ * not re-insert it as a padding/gap to match stale absolute coordinates.
+ */
+function normalizePinSpacers(node: Layer): number {
+  let removed = 0;
+  for (const child of node.children) {
+    if (removed > 0) child.box.y = Math.max(0, child.box.y - removed);
+    const nested = normalizePinSpacers(child);
+    if (nested > 0) child.box.h = Math.max(0, child.box.h - nested);
+    removed += nested;
+    if (child.pinSpacerRemoved) removed += child.pinSpacerRemoved;
+  }
+  if (removed > 0) node.box.h = Math.max(0, node.box.h - removed);
+  return removed;
+}
+
 export async function captureSelection(
   roots: Element[],
   signal: AbortSignal,
@@ -877,11 +896,19 @@ export async function captureSelection(
       return;
     }
     const restoreOverlay = options.hideSurfaceOverlay?.();
+    const surfaceGeometry = geometry ?? {
+      bounds: () => el.getBoundingClientRect(),
+      reveal: el,
+      // Cross-origin map frames render their tiles after entering the viewport;
+      // give the frame a bounded settle window before sampling the compositor.
+      ...(el.localName === "iframe" ? { settleMs: 1400 } : {}),
+    };
     let result;
     try {
+      const reveal = exploreScroll || el.localName === "iframe";
       result = nested
-        ? await captureFrameSurface(el, options.readSurface, signal, maxImageDimension, exploreScroll)
-        : await captureSurface(el, options.readSurface, signal, maxImageDimension, exploreScroll, geometry);
+        ? await captureFrameSurface(el, options.readSurface, signal, maxImageDimension, reveal, surfaceGeometry.settleMs ?? 0)
+        : await captureSurface(el, options.readSurface, signal, maxImageDimension, reveal, surfaceGeometry);
     } finally {
       restoreOverlay?.();
     }
@@ -1412,7 +1439,26 @@ export async function captureSelection(
     ) {
       return [];
     }
-    const b = el.getBoundingClientRect();
+    let b = el.getBoundingClientRect();
+    // GSAP/ScrollTrigger reserves scroll distance with a synthetic pin-spacer
+    // wrapper (for example padding-bottom: 800px). That range is animation
+    // space, not visual layout: in a static capture it becomes an empty band
+    // when the pinned section returns to its resting transform. Collapse the
+    // spacer to its content box so following sections flow without a fake gap.
+    let pinSpacerRemoved = 0;
+    if (
+      /(?:^|\s)pin-spacer(?:\s|$)/.test(typeof el.className === "string" ? el.className : "") &&
+      el.childElementCount === 1
+    ) {
+      const padTop = parseFloat(s.paddingTop) || 0;
+      const padBottom = parseFloat(s.paddingBottom) || 0;
+      const contentHeight = b.height - padTop - padBottom;
+      if ((padTop > 0.5 || padBottom > 0.5) && contentHeight > 0) {
+        pinSpacerRemoved = b.height - contentHeight;
+        b = new DOMRect(b.left, b.top + padTop, b.width, contentHeight);
+        warnFor(el)("Scroll-pin spacer collapsed to its pinned section");
+      }
+    }
     if (el.localName === "div" && el.childElementCount >= 2) {
       const tiles = tilePlane(el, parentWin);
       if (tiles) {
@@ -1485,7 +1531,6 @@ export async function captureSelection(
       }];
     }
     if (!isRoot && outsideClip(b, clip)) {
-      nodesOmitted++;
       textSkipped.clipped += countTextDescendants(el);
       return [];
     }
@@ -1565,6 +1610,7 @@ export async function captureSelection(
       interactiveState,
       ...(mapInfo ? { map: mapInfo } : {}),
       ...appeared,
+      ...(pinSpacerRemoved ? { pinSpacerRemoved } : {}),
       name,
       box: { x: b.left - left, y: b.top - top, w: b.width, h: b.height },
       wrapperScore,
@@ -2338,6 +2384,7 @@ export async function captureSelection(
       throw Error("Select a visible, stable element.");
     }
     const [layer] = layers;
+    normalizePinSpacers(layer);
     layer.box.x = layer.box.y = 0;
     options.elementLayers?.set(root, layer);
     const isFull = root === ownerDoc.body || root === ownerDoc.documentElement;
@@ -2463,18 +2510,19 @@ export async function captureSelection(
       }
     : undefined;
   for (const r of targets) {
-    items.push(
-      ...(await visit(
-        r,
-        minX,
-        minY,
-        true,
-        false,
-        multiClip,
-        ownerDoc,
-        ownerWin,
-      )),
-    );
+    for (const item of await visit(
+      r,
+      minX,
+      minY,
+      true,
+      false,
+      multiClip,
+      ownerDoc,
+      ownerWin,
+    )) {
+      normalizePinSpacers(item);
+      items.push(item);
+    }
     signal.throwIfAborted();
   }
   if (!items.length) throw Error("Select visible, stable elements.");

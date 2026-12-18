@@ -19,12 +19,13 @@ export function sizing(
     const start = horizontal ? 3 : 0,
       end = horizontal ? 1 : 2;
     const dimension = horizontal ? "x" : "y";
-    if (node.scroll || node.floating) return "FIXED";
+    if (node.scroll) return "FIXED";
+    if (node.floating && node.kind !== "frame") return "FIXED";
     if (horizontal && node.kind === "text" && node.text.metrics?.sizing === "intrinsic")
       return "HUG";
     if (!horizontal && node.kind === "text" && node.text.metrics)
       return node.text.metrics.sizing === "clipped" ? "FIXED" : "HUG";
-    if (parent && parent.size[dimension] !== "HUG") {
+    if (parent && !node.floating && parent.size[dimension] !== "HUG") {
       const p = parent.node;
       const main = (parent.stack.axis === "row") === horizontal;
       const fills =
@@ -46,6 +47,16 @@ export function sizing(
         return "FILL";
     }
     if (node.kind === "text") {
+      // A short single-word label (for example a carousel numeral) must not
+      // break between characters when the default font is wider than the page
+      // font; let the text hug its rendered width instead.
+      if (
+        horizontal &&
+        node.text.metrics?.sizing === "wrap" &&
+        node.text.value.trim().length > 0 &&
+        !/\s/.test(node.text.value.trim())
+      )
+        return "HUG";
       if (horizontal && node.text.metrics?.sizing === "wrap") return "FIXED";
       // Outside Auto Layout, the measured width carries CSS block and grid alignment.
       if (horizontal && !parent) return "FIXED";
@@ -83,6 +94,7 @@ export function sizing(
       ? children.reduce((sum, c) => sum + c.box[length], 0) +
         (children.length - 1) * stack.gap
       : children.reduce((max, c) => Math.max(max, c.box[length]), 0);
+    if (node.floating && policy === "auto") return "HUG";
     return Math.abs(
       node.box[length] - node.padding[start] - node.padding[end] - used,
     ) < 0.8
