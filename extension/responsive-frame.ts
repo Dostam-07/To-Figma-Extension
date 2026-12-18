@@ -23,7 +23,8 @@ export async function captureViewportInIframe(
   iframe.setAttribute("data-to-figma-overlay", "");
   iframe.setAttribute("aria-hidden", "true");
   iframe.tabIndex = -1;
-  iframe.style.cssText = `position:fixed!important;left:-24000px!important;top:0!important;width:${width}px!important;height:${height}px!important;border:0!important;opacity:0!important;pointer-events:none!important`;
+  const hiddenStyle = `position:fixed!important;left:-24000px!important;top:0!important;width:${width}px!important;height:${height}px!important;border:0!important;opacity:0!important;pointer-events:none!important`;
+  iframe.style.cssText = hiddenStyle;
   const url = location.href;
   try {
     const loaded = new Promise<void>((ok, fail) => {
@@ -55,12 +56,55 @@ export async function captureViewportInIframe(
       if (found.warning) targetWarnings.push(found.warning);
       roots.push(found.element);
     }
+    let stagedSurface = false;
+    const stageSurface = async (surface: Element) => {
+      stagedSurface = true;
+      const savedScroll: Array<[Element, number, number]> = [];
+      for (let node: Element | null = surface; node; node = node.parentElement) {
+        savedScroll.push([node, node.scrollLeft, node.scrollTop]);
+      }
+      const winX = win.scrollX;
+      const winY = win.scrollY;
+      surface.scrollIntoView({
+        block: "center",
+        inline: "center",
+        behavior: "instant",
+      });
+      await new Promise<void>((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => done())),
+      );
+      const surfaceRect = surface.getBoundingClientRect();
+      const viewW = window.innerWidth;
+      const viewH = window.innerHeight;
+      const stageLeft =
+        surfaceRect.width <= viewW && surfaceRect.right > viewW
+          ? -surfaceRect.left
+          : 0;
+      const stageTop =
+        surfaceRect.height <= viewH && surfaceRect.bottom > viewH
+          ? viewH - surfaceRect.bottom
+          : 0;
+      // The isolated frame normally sits offscreen and transparent. Bring it
+      // on screen only long enough for the compositor crop, then restore.
+      iframe.style.cssText = `position:fixed!important;left:${stageLeft}px!important;top:${stageTop}px!important;margin:0!important;width:${width}px!important;height:${height}px!important;border:0!important;opacity:1!important;pointer-events:none!important;z-index:2147483647!important;background:#fff!important`;
+      await new Promise<void>((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => done())),
+      );
+      return () => {
+        iframe.style.cssText = hiddenStyle;
+        for (const [node, left, top] of savedScroll)
+          if (node.isConnected && (node.scrollLeft !== left || node.scrollTop !== top))
+            node.scrollTo({ left, top, behavior: "instant" });
+        if (win.scrollX !== winX || win.scrollY !== winY)
+          win.scrollTo({ left: winX, top: winY, behavior: "instant" });
+      };
+    };
     const cap = await captureSelection(
       roots.length ? roots : [win.document.body],
       signal,
       progress,
       requestPublicImages,
-      options,
+      { ...options, stageSurface: options.stageSurface ?? stageSurface },
     );
     validate();
     if (cap.meta?.routeKey !== (await routeKey(url)))
@@ -73,6 +117,10 @@ export async function captureViewportInIframe(
         height +
         ". Unsaved page state may differ.",
     );
+    if (stagedSurface)
+      cap.warnings.push(
+        "Graphical surface captured by staging the independent live frame on screen",
+      );
     cap.warnings.push(...targetWarnings);
     return cap;
   } finally {

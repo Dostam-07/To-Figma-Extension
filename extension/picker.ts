@@ -3357,18 +3357,19 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
         const data = await chrome.runtime.sendMessage({ type: "read-rendered-surface", requestId: id, crop });
         return typeof data === "string" ? data : undefined;
       };
+      const hideSurfaceOverlay = () => {
+        host.style.setProperty("visibility", "hidden", "important");
+        return () => host.style.removeProperty("visibility");
+      };
       const cap =
         msg.type === "capture-live-tab"
           ? await captureSelection(roots, signal, () => {}, false, {
               ...opts,
               suppliedFiles,
               readSurface,
-              hideSurfaceOverlay: () => {
-                host.style.setProperty("visibility", "hidden", "important");
-                return () => host.style.removeProperty("visibility");
-              },
+              hideSurfaceOverlay,
             })
-          : await captureViewportInIframe(msg.width, msg.height, signal, () => {}, false, opts, msg.scope);
+          : await captureViewportInIframe(msg.width, msg.height, signal, () => {}, false, { ...opts, readSurface, hideSurfaceOverlay }, msg.scope);
       signal.throwIfAborted();
       if (location.href !== url || cap.meta?.routeKey !== msg.key) throw Error("Tab navigated during capture");
       if (targetWarnings.length) cap.warnings.push(...targetWarnings);

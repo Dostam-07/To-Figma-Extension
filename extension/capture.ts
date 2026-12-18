@@ -659,6 +659,8 @@ export type CaptureOptions = {
   sourceUrlOverride?: string;
   readSurface?: ReadSurface;
   hideSurfaceOverlay?: () => () => void;
+  /** Temporarily reveal an independent responsive frame so its compositor pixels can be sampled. */
+  stageSurface?: (surface: Element) => Promise<(() => void) | undefined>;
   surfaceNeedsCapture?: () => void;
   captureMapStates?: boolean;
   maxMapStates?: number;
@@ -882,7 +884,8 @@ export async function captureSelection(
       truncationReasons.add(message);
     };
     const nested = el.ownerDocument !== document;
-    if (nested && el.ownerDocument === ownerDoc) {
+    const independentFrame = nested && el.ownerDocument === ownerDoc;
+    if (independentFrame && !options.stageSurface) {
       fail("the independent responsive frame is offscreen");
       return;
     }
@@ -903,13 +906,16 @@ export async function captureSelection(
       // give the frame a bounded settle window before sampling the compositor.
       ...(el.localName === "iframe" ? { settleMs: 1400 } : {}),
     };
+    let releaseStage: (() => void) | undefined;
     let result;
     try {
+      if (independentFrame) releaseStage = await options.stageSurface?.(el);
       const reveal = exploreScroll || el.localName === "iframe";
       result = nested
         ? await captureFrameSurface(el, options.readSurface, signal, maxImageDimension, reveal, surfaceGeometry.settleMs ?? 0)
         : await captureSurface(el, options.readSurface, signal, maxImageDimension, reveal, surfaceGeometry);
     } finally {
+      releaseStage?.();
       restoreOverlay?.();
     }
     if (!result) {

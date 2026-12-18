@@ -204,3 +204,76 @@ test(
     assert.ok(warningText.includes("Delayed map quick-copy input"));
   },
 );
+
+test(
+  "a responsive copy using an independent live frame captures its cross-origin map surface",
+  { timeout: 180000 },
+  async (t) => {
+    const inner = createServer((_, res) => {
+      setTimeout(() => {
+        res.writeHead(200, { "content-type": "text/html" });
+        res.end(
+          '<body style="margin:0;height:100vh;background:linear-gradient(90deg,#064ade 50%,#086030 50%)"></body>',
+        );
+      }, 500);
+    });
+    await new Promise((done) => inner.listen(0, "127.0.0.1", done));
+    t.after(() => inner.close());
+    const outer = createServer((_, res) => {
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end(`<body style="margin:0;font-family:Arial,sans-serif">
+        <h1 style="margin:20px">Independent frame map input</h1>
+        <div style="height:1200px"></div>
+        <iframe title="Map surface independent input" src="http://127.0.0.1:${inner.address().port}/world-map" width="240" height="120" style="border:0;display:block;margin-left:20px"></iframe>
+        <div style="height:1000px"></div>
+      </body>`);
+    });
+    await new Promise((done) => outer.listen(0, "127.0.0.1", done));
+    t.after(() => outer.close());
+    const host = await openPicker(
+      "chromium",
+      "http://127.0.0.1:" + outer.address().port,
+    );
+    t.after(() => host.ctx.close());
+    await host.ui("select", {
+      on: ["desktop"],
+      off: ["current"],
+      scope: "full",
+      allowFrame: true,
+    });
+    for (let i = 0; i < 100; i++) {
+      const panel = await host.ui("panel");
+      if (/Selection captured|Capture current viewport|Full page/i.test(panel.status)) break;
+      await host.page.waitForTimeout(100);
+    }
+    const result = await host.captureViaUi({ route: "advanced" });
+    assert.match(result.status, /Copied|Captured/, result.status);
+    const raw = await host.paste();
+    assert.ok(raw.startsWith("TO-FIGMA/1 "), "Clipboard must hold a capture");
+    const bundle = JSON.parse(raw.slice(11));
+    assert.deepEqual(
+      bundle.variants.map((v) => v.viewport.width),
+      [1440],
+    );
+    const design = bundle.variants[0];
+    const flatten = (n) => [n, ...n.children.flatMap(flatten)];
+    const surface = flatten(design.root).find(
+      (n) => n.kind === "image" && n.name === "Map surface",
+    );
+    assert.ok(surface, "independent-frame map surface image layer exists");
+    const png = PNG.sync.read(Buffer.from(bundle.assets[surface.asset], "base64"));
+    assert.equal(png.width, 240);
+    assert.equal(png.height, 120);
+    assert.ok(png.data[(png.width * 30 + 20) * 4 + 2] > 150, "blue left half");
+    assert.ok(png.data[(png.width * 30 + 200) * 4 + 1] > 70, "green right half");
+    const allWarnings = JSON.stringify({ warnings: bundle.warnings, variants: bundle.variants.map((v) => v.meta?.captureCompleteness) });
+    assert.ok(!/independent responsive frame is offscreen/.test(allWarnings), allWarnings);
+    assert.match(allWarnings, /staging the independent live frame on screen/);
+    assert.ok(
+      flatten(design.root).some(
+        (n) => n.kind === "text" && n.text?.value?.includes("Independent frame map input"),
+      ),
+      "page content must be captured from the frame",
+    );
+  },
+);

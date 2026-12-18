@@ -23,7 +23,7 @@ const PAGE = `<!doctype html>
   .card p { margin: 0; font-size: 14px; line-height: 20px; }
   .link { position: absolute; left: 16px; bottom: 16px; margin: 0; width: 220px; padding-right: 40px; font-size: 16px; line-height: 22px; color: #333; }
   .stage { display: flex; align-items: flex-start; position: relative; width: 260px; height: 90px; overflow: hidden; }
-  .stage .bar { width: 90px; height: 90px; background: #ddd; }
+  .stage .bar { width: 90px; height: 90px; margin-left: 24px; background: #ddd; }
   .stage .label { margin: 0; font-size: 18px; line-height: 22px; transform: translateY(-12px); }
   .pin-spacer { padding-bottom: 300px; }
   .pinned { display: block; height: 90px; padding: 20px; background: #efe; }
@@ -52,7 +52,7 @@ const PAGE = `<!doctype html>
         <p class="link">Partner with Us <i style="padding-left:10px">→</i></p>
       </article>
       <div class="stage">
-        <div class="bar"></div>
+        <div class="bar" role="img" aria-label="Stage backdrop"></div>
         <p class="label">Layered label</p>
       </div>
     </div>
@@ -169,7 +169,15 @@ test("Quick Copy puts every text layer in native Auto Layout and reconstructs bl
   const layeredFrame = parent(layered);
   assert.equal(layeredFrame?.stackMode, "VERTICAL");
   assert.match(layeredFrame?.name ?? "", /Auto layout$/);
-  assert.notEqual(parent(layeredFrame)?.stackMode, "VERTICAL", "overlapping transformed stage stays measured");
+  const stage = parent(layeredFrame);
+  assert.notEqual(stage?.stackMode, "VERTICAL", "overlapping transformed stage stays measured");
+  // The first child of a non-stack frame keeps its measured offset (for example card padding).
+  const backdrop = nodes.find((n) => n.name === "Stage backdrop");
+  assert.ok(backdrop, "layered stage backdrop exists");
+  assert.ok(
+    Math.abs((backdrop.transform?.m02 ?? 0) - 24) < 0.5,
+    `non-stack first child must keep its measured x offset, got ${backdrop.transform?.m02}`,
+  );
 
   // Synthetic ScrollTrigger pin-spacer padding must not leave an empty band.
   const pinned = findText("Pinned band");

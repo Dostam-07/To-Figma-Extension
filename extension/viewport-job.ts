@@ -413,7 +413,7 @@ export async function captureViewports(
         }
         const method: CaptureMethod = frame ? "live-iframe" : "live-tab";
         let res;
-        if (!frame) surfaceJobs.set(channel.tabId, { channel, requestId: request.sessionId, signal });
+        surfaceJobs.set(channel.tabId, { channel, requestId: request.sessionId, signal });
         try {
           res = await send(channel, {
             type: frame ? "capture-iframe-viewport" : "capture-live-tab",
@@ -425,7 +425,7 @@ export async function captureViewports(
             options: request.options,
           });
         } finally {
-          if (!frame) surfaceJobs.delete(channel.tabId);
+          surfaceJobs.delete(channel.tabId);
         }
         if (signal.aborted) {
           cancelled.push(viewport.id);

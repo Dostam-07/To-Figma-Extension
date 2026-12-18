@@ -585,10 +585,10 @@ export async function captureFrameSurface(
         h: region.bottom - region.top,
       },
       partial:
-        region.left > Math.max(box.left, viewport.left) + 1 ||
-        region.top > Math.max(box.top, viewport.top) + 1 ||
-        region.right < Math.min(box.right, viewport.right) - 1 ||
-        region.bottom < Math.min(box.bottom, viewport.bottom) - 1,
+        region.left > box.left + 1 ||
+        region.top > box.top + 1 ||
+        region.right < box.right - 1 ||
+        region.bottom < box.bottom - 1,
     };
   } catch (error) {
     if (signal.aborted) throw error;

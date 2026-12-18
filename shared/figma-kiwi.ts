@@ -391,8 +391,13 @@ export function buildFigmaClipboardPayload(
     parentCtx?: { node: Layer; stack: Stack; size: Sizing },
   ) => {
     const guid: KiwiGuid = { sessionID: BLOB_SESSION_ID, localID: nextLocalId++ };
-    const x = parentCtx ? layer.box.x : siblingIndex === 0 ? 0 : layer.box.x;
-    const y = parentCtx ? layer.box.y : siblingIndex === 0 ? 0 : layer.box.y;
+    const atCanvas =
+      parentGuid.sessionID === canvasGuid.sessionID &&
+      parentGuid.localID === canvasGuid.localID;
+    // Children of a non-stack frame keep their measured offset; only the root
+    // frame itself is anchored at the canvas origin.
+    const x = parentCtx || !atCanvas ? layer.box.x : 0;
+    const y = parentCtx || !atCanvas ? layer.box.y : 0;
     const w = Math.max(1, clampFinite(layer.box.w, 1, 65536));
     const h = Math.max(1, clampFinite(layer.box.h, 1, 65536));
 
