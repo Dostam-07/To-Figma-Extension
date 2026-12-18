@@ -17,7 +17,7 @@ export function renderDockTemplate(): string {
     <span class="capture-bar-title">Capture to Figma</span>
     <div class="capture-bar-groups">
       <div class="capture-group">
-        <span class="capture-group-label">Device</span>
+        <span class="capture-group-label">Viewport</span>
         <button id="capture-device" class="capture-btn" aria-haspopup="listbox" aria-expanded="false">
           <span id="capture-device-label">Current</span>
           ${icon20("chevronDown", 12)}
@@ -43,6 +43,19 @@ export function renderDockTemplate(): string {
     <button role="option" data-device="tablet">Tablet (768×1024)</button>
     <button role="option" data-device="mobile">Mobile (390×844)</button>
     <button role="option" data-device="custom">Custom dimensions…</button>
+  </div>
+  <!-- Advanced capture settings popover -->
+  <div id="capture-settings-popover" class="popover" role="dialog" aria-label="Advanced capture settings" hidden>
+    <div class="pop-head">
+      <h3 class="pop-title">Capture Settings</h3>
+      <button id="capture-settings-close" class="dock-btn" style="width:28px;height:28px" aria-label="Close settings">${icon20("close", 16)}</button>
+    </div>
+    <div class="menu-list">
+      <label class="menu-item chk"><input type="checkbox" id="cap-opt-full" checked /> Full page</label>
+      <label class="menu-item chk"><input type="checkbox" id="cap-opt-scroll" checked /> Nested scrollables</label>
+      <label class="menu-item chk" title="Reload page in independent frame when window size cannot fit preset"><input type="checkbox" id="cap-opt-frame" /> Allow live frame reloads</label>
+      <label class="menu-item chk"><input type="checkbox" id="cap-opt-map" /> Map hover states</label>
+    </div>
   </div>
 </div>
 

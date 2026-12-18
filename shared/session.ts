@@ -42,6 +42,8 @@ export type CaptureConfig = {
   routeKey: string;
   scope: Scope;
   includeScrollable: boolean;
+  fullPage?: boolean;
+  nestedScrollables?: boolean;
   maxScrollExtent: number;
   maxNodes: number;
   allowFrame: boolean;
@@ -190,6 +192,8 @@ export function configKey(config: CaptureConfig): string {
       t.stable,
     ]),
     scroll: config.includeScrollable,
+    fullPage: config.fullPage,
+    nestedScrollables: config.nestedScrollables,
     maxScrollExtent: config.maxScrollExtent,
     maxNodes: config.maxNodes,
     allowFrame: config.allowFrame,

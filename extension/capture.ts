@@ -587,6 +587,10 @@ function lines(
 export type CaptureOptions = {
   includeScrollable?: boolean;
   exploreScroll?: boolean;
+  /** Full page: capture the complete accessible document including below-the-fold content. */
+  fullPage?: boolean;
+  /** Nested scrollables: capture accessible content beyond visible boundaries of scroll containers. */
+  nestedScrollables?: boolean;
   /** Visible scope: only what intersects the viewport, clipped to viewport coordinates. */
   visible?: boolean;
   maxNodes?: number;
@@ -651,9 +655,13 @@ export async function captureSelection(
   requestPublicImages = false,
   options: CaptureOptions = {},
 ): Promise<Capture> {
-  const includeScrollable =
-    !options.visible && (options.includeScrollable ?? true);
-  const exploreScroll = !options.visible && (options.exploreScroll ?? true);
+  const fullPage = !options.visible && (options.fullPage ?? true);
+  const nestedScrollables = !options.visible && (options.nestedScrollables ?? true);
+  // Explicit includeScrollable option takes precedence; otherwise derived from fullPage && nestedScrollables
+  const includeScrollable = options.includeScrollable !== undefined
+    ? options.includeScrollable
+    : (fullPage && nestedScrollables);
+  const exploreScroll = fullPage && nestedScrollables && includeScrollable;
   const maxNodes = options.maxNodes ?? 2500;
   const maxScrollExtent = options.maxScrollExtent ?? 12000;
   const maxImageDimension = options.maxImageDimension ?? 4096;
@@ -1799,6 +1807,8 @@ export async function captureSelection(
       capturedAt,
       scope,
       options: {
+        fullPage,
+        nestedScrollables,
         includeScrollable,
         maxNodes,
         maxScrollExtent,

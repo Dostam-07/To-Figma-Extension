@@ -49,6 +49,8 @@ assert.equal(manifest, await readFile("extension/manifest.json", "utf8"));
 assert.equal(JSON.parse(manifest).version, version);
 const pluginUi = await readFile("dist/plugin/ui.html", "utf8");
 assert.ok(!pluginUi.includes("__VERSION__"), "dist/plugin/ui.html contains unsubstituted __VERSION__");
+assert.ok(!pluginUi.includes("__REVISION__"), "dist/plugin/ui.html contains unsubstituted __REVISION__");
+assert.ok(pluginUi.includes(`"version":"${version}"`), "dist/plugin/ui.html missing build metadata version");
 const folders = new Map([
   ["To-Figma-Browser-Extension.zip", "extension/"],
   ["To-Figma-Figma-Plugin.zip", "plugin/"],

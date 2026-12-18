@@ -276,6 +276,8 @@ const meta = z
     scope: z.enum(["selection", "multi", "full", "visible"]).optional(),
     options: z
       .object({
+        fullPage: z.boolean().optional(),
+        nestedScrollables: z.boolean().optional(),
         includeScrollable: z.boolean().optional(),
         maxNodes: size.optional(),
         maxScrollExtent: size.optional(),

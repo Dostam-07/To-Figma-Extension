@@ -12,6 +12,7 @@ import {
 import { resolve } from "node:path";
 import { Script } from "node:vm";
 import { assertFigmaCompatibleBundle } from "./plugin-bundle.mjs";
+import { validateAllManifests } from "./manifest-validator.mjs";
 import { lockBuild, invalidateArchives } from "./build-lock.mjs";
 import { execFileSync } from "node:child_process";
 
@@ -63,13 +64,14 @@ try {
   await copyFile("extension/copy.html", `${stageExt}/copy.html`);
 
   const pluginManifest = await readUtf8Json("plugin/manifest.json");
-  pluginManifest.version = pkg.version;
   await writeFile(`${stagePlugin}/manifest.json`, JSON.stringify(pluginManifest, null, 2) + "\n");
 const ids=await build({entryPoints:["shared/identity.ts"],write:false,bundle:true,format:"iife",globalName:"Identity"})
 const imgAna=await build({entryPoints:["shared/image-analysis.ts"],write:false,bundle:true,format:"iife",globalName:"ImageAnalysis"})
+  const revision = readRevision();
+  const shortRevision = revision === "unknown" ? "unknown" : revision.slice(0, 7);
+  const buildMetaScript = `const __TO_FIGMA_BUILD__ = ${JSON.stringify({ version: pkg.version, revision: shortRevision })};\n`;
   const pluginUi = (await readFile("plugin/ui.html", "utf8"))
-    .replace("<script>", () => "<script>" + ids.outputFiles[0].text + "\n" + imgAna.outputFiles[0].text + "\n")
-    .replaceAll("__VERSION__", pkg.version);
+    .replace("<script>", () => "<script>" + buildMetaScript + ids.outputFiles[0].text + "\n" + imgAna.outputFiles[0].text + "\n");
   for (const [, inlineScript] of pluginUi.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
     new Script(inlineScript, { filename: "plugin/ui.html" });
   }
@@ -188,6 +190,9 @@ const imgAna=await build({entryPoints:["shared/image-analysis.ts"],write:false,b
   await assertExists(stagePlugin, pluginManifest.main, "plugin manifest main");
   await assertExists(stagePlugin, pluginManifest.ui, "plugin manifest ui");
   await assertExists(stagePlugin, "ZOD-LICENSE.txt", "third-party license");
+
+  // Run manifest validators on staged manifests before committing to dist
+  await validateAllManifests();
 
   await swapDir(stageExt, "dist/extension");
   await swapDir(stagePlugin, "dist/plugin");

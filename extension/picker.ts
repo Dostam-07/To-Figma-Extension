@@ -147,6 +147,8 @@ type Prefs = {
   clipboardMB: number;
   showAllViewports: boolean;
   theme: "dark" | "light" | "system";
+  fullPage: boolean;
+  nestedScrollables: boolean;
 };
 
 const prefs: Prefs = {
@@ -165,6 +167,8 @@ const prefs: Prefs = {
   clipboardMB: 24,
   showAllViewports: false,
   theme: "dark",
+  fullPage: true,
+  nestedScrollables: true,
 };
 
 const breakpoints = discoverBreakpoints();
@@ -290,6 +294,9 @@ function configSnapshot(sessionId = captureState?.id ?? makeId()): CaptureConfig
       redactTokens: get<HTMLInputElement>("#priv-tokens").checked,
     },
     viewports: viewports.map((v) => ({ id: v.id, label: v.label, width: v.width, height: v.height })),
+    // Capture settings
+    fullPage: prefs.fullPage,
+    nestedScrollables: prefs.nestedScrollables,
   };
 }
 const configFingerprint = () => configKey(configSnapshot());
@@ -397,6 +404,11 @@ function syncSettingsUi() {
   host.setAttribute("data-theme", prefs.theme);
   btn("theme-cycle").textContent = `Theme: ${prefs.theme[0].toUpperCase() + prefs.theme.slice(1)}`;
   syncCopyModeMenu();
+  // Capture settings popover
+  get<HTMLInputElement>("#cap-opt-full").checked = prefs.fullPage;
+  get<HTMLInputElement>("#cap-opt-scroll").checked = prefs.nestedScrollables;
+  get<HTMLInputElement>("#cap-opt-frame").checked = prefs.allowFrame;
+  get<HTMLInputElement>("#cap-opt-map").checked = prefs.mapStates;
 }
 
 function loadPrefs() {
@@ -436,6 +448,8 @@ function loadPrefs() {
       if (Number(saved.maxNodes) >= 50) prefs.maxNodes = Number(saved.maxNodes);
       if (typeof saved.allowFrame === "boolean") prefs.allowFrame = saved.allowFrame;
       if (typeof saved.mapStates === "boolean") prefs.mapStates = saved.mapStates;
+      if (typeof saved.fullPage === "boolean") prefs.fullPage = saved.fullPage;
+      if (typeof saved.nestedScrollables === "boolean") prefs.nestedScrollables = saved.nestedScrollables;
       if (saved.theme === "dark" || saved.theme === "light" || saved.theme === "system")
         prefs.theme = saved.theme;
       renderViewportPopover();
@@ -1141,6 +1155,8 @@ function startSession(mode: "start" | "retry") {
   const opts = {
     allowFrame: prefs.allowFrame,
     includeScrollable: prefs.includeScrollable,
+    fullPage: prefs.fullPage,
+    nestedScrollables: prefs.nestedScrollables,
     maxScrollExtent: prefs.maxScrollExtent,
     maxNodes: prefs.maxNodes,
     captureMapStates: prefs.mapStates,
@@ -1198,6 +1214,8 @@ async function runCapture(retry = false): Promise<boolean> {
       {
         suppliedFiles,
         includeScrollable: prefs.includeScrollable,
+        fullPage: prefs.fullPage,
+        nestedScrollables: prefs.nestedScrollables,
         maxScrollExtent: prefs.maxScrollExtent,
         maxNodes: prefs.maxNodes,
         visible: prefs.scope === "visible",
@@ -1706,6 +1724,21 @@ get("#capture-close").onclick = (e) => {
   hideCaptureBar();
 };
 
+// Capture settings popover
+const captureSettingsPopover = get("#capture-settings-popover");
+const captureSettingsBtn = get("#capture-device");
+captureSettingsBtn.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  const open = captureSettingsPopover.hidden;
+  closeAllPopovers();
+  captureSettingsPopover.hidden = !open;
+});
+
+get("#capture-settings-close").onclick = () => {
+  captureSettingsPopover.hidden = true;
+};
+
 function updateCaptureDevice(device: string) {
   // Map device to viewport presets
   const deviceToViewport: Record<string, string> = {
@@ -1915,6 +1948,12 @@ for (const privId of ["#priv-emails", "#priv-tokens"]) {
   };
 }
 allowFrameInput.onchange = () => { prefs.allowFrame = allowFrameInput.checked; savePrefs(); updateCopyControls(); };
+
+// Capture settings popover checkboxes
+get<HTMLInputElement>("#cap-opt-full").onchange = () => { prefs.fullPage = get<HTMLInputElement>("#cap-opt-full").checked; savePrefs(); };
+get<HTMLInputElement>("#cap-opt-scroll").onchange = () => { prefs.nestedScrollables = get<HTMLInputElement>("#cap-opt-scroll").checked; savePrefs(); };
+get<HTMLInputElement>("#cap-opt-frame").onchange = () => { prefs.allowFrame = get<HTMLInputElement>("#cap-opt-frame").checked; savePrefs(); allowFrameInput.checked = prefs.allowFrame; updateCopyControls(); };
+get<HTMLInputElement>("#cap-opt-map").onchange = () => { prefs.mapStates = get<HTMLInputElement>("#cap-opt-map").checked; savePrefs(); mapStatesInput.checked = prefs.mapStates; };
 get("#clipboard-budget").addEventListener("change", () => {
   const el = get<HTMLInputElement>("#clipboard-budget");
   prefs.clipboardMB = Math.min(128, Math.max(1, Number(el.value) || 24));

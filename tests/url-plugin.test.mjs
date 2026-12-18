@@ -131,7 +131,8 @@ test("real keyboard URL paste, strict queue validation, true responsive captures
     };
   });
 
-  // Actual keyboard clipboard write & Ctrl+V / Meta+V inside #url-input MUST paste normally!
+  // Switch to URL to Figma tab (Clipboard is the default primary tab), then paste URL.
+  await page.locator("#tab-url").click();
   await page.evaluate(async (u) => navigator.clipboard.writeText(u), appUrl);
   await page.locator("#url-input").focus();
   await page.keyboard.press(process.platform === "darwin" ? "Meta+v" : "Control+v");

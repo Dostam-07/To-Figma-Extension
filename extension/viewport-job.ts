@@ -36,6 +36,8 @@ export type Metrics = {
 };
 
 export type JobOptions = {
+  fullPage?: boolean;
+  nestedScrollables?: boolean;
   includeScrollable?: boolean;
   maxScrollExtent?: number;
   maxNodes?: number;

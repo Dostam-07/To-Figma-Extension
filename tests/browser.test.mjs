@@ -97,10 +97,16 @@ test("component handoff and conversion", async (t) => {
         });
         document.body.append(frame);
       }, ui);
-      await page.frameLocator("iframe").locator("textarea").click();
+      const frame = page.frameLocator("iframe");
+      await frame.locator("#tab-clip").click();
+      assert.equal(await frame.locator("#clip-import").isDisabled(), true);
+      await frame.locator("#paste-box").click();
       await page.keyboard.press(
         process.platform === "darwin" ? "Meta+v" : "Control+v",
       );
+      await frame.locator("#clip-import:not([disabled])").waitFor();
+      assert.equal(await page.evaluate(() => window.msg), undefined);
+      await frame.locator("#clip-import").click();
       await page.waitForFunction(() => window.msg);
       const message = await page.evaluate(() => window.msg);
       assert.equal(message.mode, "smart");

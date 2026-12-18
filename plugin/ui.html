@@ -68,13 +68,13 @@
   }
   body {
     font:
-      12.5px/1.5 Inter,
+      12px/1.5 Inter,
       system-ui,
       -apple-system,
       sans-serif;
     color: var(--ink);
     margin: 0;
-    padding: 14px;
+    padding: 16px;
     background: var(--bg);
   }
   header {
@@ -128,7 +128,7 @@
     font-size: 11px;
     font-weight: 500;
     padding: 4px 8px;
-    border-radius: 6px;
+    border-radius: var(--radius-md);
     background: var(--surface);
     color: var(--ink-muted);
     border: 1px solid var(--border);
@@ -156,7 +156,7 @@
   }
   .tabs {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 4px;
     background: var(--surface-subtle);
     border: 1px solid var(--border);
@@ -168,10 +168,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 5px;
+    gap: 6px;
     border: 0;
     background: transparent;
-    padding: 6px 4px;
+    padding: 8px 8px;
     border-radius: var(--radius-md);
     font-weight: 500;
     font-size: 11px;
@@ -286,11 +286,27 @@
   }
   .seg button[aria-checked="true"],
   .seg button[aria-checked="true"]:hover,
+  .seg button[aria-pressed="true"],
+  .seg button[aria-pressed="true"]:hover,
   .tabs button[aria-selected="true"],
   .tabs button[aria-selected="true"]:hover {
     background: var(--surface);
     color: var(--ink);
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  }
+  button.primary {
+    background: var(--accent);
+    color: #171717;
+    border-color: var(--accent);
+    font-weight: 500;
+  }
+  button.quiet {
+    background: transparent;
+    color: var(--ink-muted);
+  }
+  button.quiet:hover:not(:disabled) {
+    background: var(--surface-subtle);
+    color: var(--ink);
   }
   button:active:not(:disabled) {
     transform: translateY(0.5px);
@@ -336,12 +352,22 @@
     font: inherit;
     resize: none;
     text-align: center;
-    padding: 12px 12px;
+    padding: 24px 12px;
     width: 100%;
-    border: 1.5px dashed var(--accent);
+    height: 72px;
+    overflow: hidden;
+    border: 1.5px dashed var(--border-strong);
     border-radius: var(--radius-lg);
     background: var(--surface-subtle);
     color: var(--ink);
+    transition: border-color var(--dur) ease, background var(--dur) ease, box-shadow var(--dur) ease;
+  }
+  textarea:focus {
+    outline: none;
+    border-style: solid;
+    border-color: var(--accent);
+    background: var(--bg);
+    box-shadow: 0 0 0 2px var(--accent-soft);
   }
   .drop {
     border: 1.5px dashed var(--border-strong);
@@ -382,8 +408,8 @@
   .metrics {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 5px 10px;
-    margin: 7px 0;
+    gap: 4px 12px;
+    margin: 8px 0;
   }
   .metrics strong {
     color: var(--ink);
@@ -396,15 +422,58 @@
     overflow: auto;
   }
   .history li {
-    padding: 3px 0;
+    padding: 4px 0;
     border-top: 1px solid var(--border);
+  }
+  .clip-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .summary-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 12px;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface-subtle);
+    font-size: 11px;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .summary-grid strong {
+    color: var(--ink);
+    font-weight: 500;
+  }
+  .summary-span {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+  }
+  .guide.err {
+    background: var(--err-bg);
+    border-color: var(--err-border);
+    color: var(--err);
+  }
+  .about-meta {
+    margin-top: 12px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+    font-size: 11px;
+    color: var(--ink-muted);
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-variant-numeric: tabular-nums;
   }
 </style>
 
 <header>
   <span class="brand">
     <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 1024 1024"> <g id="browser-frame">  <path fill="#400B7D" d="M219 89H805C896 89 967 160 967 251V773C967 864 896 935 805 935H219C128 935 57 864 57 773V251C57 160 128 89 219 89Z"/> </g> <g id="window-controls" fill="#fff">  <circle cx="228" cy="199" r="41"/>  <circle cx="360" cy="199" r="41"/>  <circle cx="492" cy="199" r="41"/> </g> <g id="browser-interior">  <path fill="#fff" d="M206 301H816C858 301 891 334 891 375V773C891 819 858 855 812 855H210C164 855 135 821 135 775L133 731C110 720 99 699 99 670 99 625 112 585 137 551L130 375C128 334 162 301 206 301Z"/> </g> <g id="restore-arrow">  <path fill="#FF5B43" d="M324 536V485C324 457 345 445 365 465L460 560C476 576 476 592 460 608L365 699C345 718 324 707 324 681V638H255C207 638 171 655 147 686 150 600 201 536 280 536Z"/> </g> <g id="stack-bottom">  <path fill="#400B7D" d="M540 681 640 735C658 744 675 744 693 735L802 681 828 695C855 709 855 736 828 750L693 820C676 829 658 829 640 820L510 750C483 736 483 709 510 695Z"/> </g> <g id="stack-middle">  <path fill="#400B7D" d="M540 565 640 619C658 628 675 628 693 619L802 565 828 579C855 593 855 620 828 634L693 704C676 713 658 713 640 704L510 634C483 620 483 593 510 579Z"/> </g> <g id="stack-top">  <path fill="#FF5B43" d="M652 375C667 366 685 366 700 375L828 449C857 465 857 499 828 515L700 585C685 594 667 594 652 585L512 515C483 499 483 465 512 449Z"/> </g></svg>
-    <b>To Figma __VERSION__</b>
+    <b>To Figma <span id="brand-ver" style="font-weight: 400; color: var(--ink-muted)"></span></b>
   </span>
   <div class="seg" role="radiogroup" aria-label="Layout mode">
     <button id="mode-smart" type="button" role="radio" aria-checked="true">Smart Auto Layout</button>
@@ -414,18 +483,18 @@
 
 <div class="status-row">
   <span id="conn" class="badge" title="Active-tab capture runs locally in Chrome/Edge or over an authenticated 127.0.0.1 bridge">Browser extension not detected</span>
-  <button id="help-btn" type="button" style="padding: 4px 9px; font-size: 11px">Bridge &amp; Setup</button>
+  <button id="help-btn" type="button" style="padding: 4px 8px; font-size: 11px">Bridge &amp; Setup</button>
 </div>
 
-<div id="setup-box" class="guide" hidden style="margin-bottom: 10px">
-  <strong>To Figma __VERSION__ · Local bridge</strong>
-  <div style="font-size: 11px; margin-bottom: 6px;">
-    The local bridge is only required for <strong>localhost/loopback URLs</strong> (e.g., http://localhost:3000).
-    For published websites (https://example.com), use <strong>Guided Browser Capture</strong> via clipboard — no bridge needed.
-    <ol style="margin: 6px 0 0 18px; padding: 0;">
+<div id="setup-box" class="guide" hidden style="margin-bottom: 12px">
+  <strong id="setup-title">To Figma · Local bridge</strong>
+  <div style="font-size: 11px; margin-bottom: 8px;">
+    The local bridge is only required for <strong>localhost/loopback URLs</strong> (e.g. http://localhost:3000).
+    For published websites (https://example.com), use <strong>Guided Browser Capture</strong> via clipboard without a bridge.
+    <ol style="margin: 8px 0 0 16px; padding: 0;">
       <li>Run <code>npm run bridge</code> to start the local bridge.</li>
       <li>Connect this plugin to the bridge using the URL and token below.</li>
-      <li>Open the target localhost page in Chrome/Edge, click the extension's <strong>Bridge</strong> button, enter the same bridge URL and token, and click <strong>Pair this page</strong>.</li>
+      <li>Open the target localhost page in Chrome or Edge, click the extension <strong>Bridge</strong> button, enter the same URL and token, and click <strong>Pair this page</strong>.</li>
     </ol>
   </div>
   <div class="bridge-form">
@@ -439,73 +508,125 @@
 </div>
 
 <div class="tabs" role="tablist">
-  <button id="tab-url" role="tab" aria-selected="true">
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
-    URL to Figma
-  </button>
-  <button id="tab-clip" role="tab" aria-selected="false">
+  <button id="tab-clip" role="tab" aria-selected="true">
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
     Clipboard
+  </button>
+  <button id="tab-url" role="tab" aria-selected="false">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+    URL to Figma
   </button>
   <button id="tab-img" role="tab" aria-selected="false" title="Pipeline B: raster image reference">
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
     Image Reference
   </button>
-  <button id="tab-ds" role="tab" aria-selected="false" title="Design System Only — import tokens, styles & components without layout">
+  <button id="tab-ds" role="tab" aria-selected="false" title="Design System Only: import tokens, styles and components without layout">
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="2"/></svg>
     Design System
   </button>
 </div>
 
-<section id="panel-url" class="panel card active">
+<section id="panel-clip" class="panel card active">
+  <div class="clip-head">
+    <span class="group-label" style="margin: 0">Clipboard input</span>
+    <span id="clip-state-pill" class="badge">Awaiting clipboard capture</span>
+  </div>
+  <div id="clip-paste-slot">
+    <div id="paste-wrap">
+      <textarea
+        id="paste-box"
+        autofocus
+        readonly
+        aria-label="Paste capture"
+        placeholder="Click here and press Ctrl/Cmd+V to paste capture"
+      ></textarea>
+    </div>
+  </div>
+  <div class="row">
+    <button id="bundle-open" type="button" title="Load a to-figma-bundle.json saved from the extension">
+      Open bundle file
+    </button>
+    <input id="bundle-file" type="file" accept="application/json,.json,.txt" hidden />
+    <span id="bundle-name" class="muted" style="font-size: 11px"></span>
+  </div>
+  <div id="clip-error" class="guide err" hidden></div>
+  <div id="clip-summary" class="summary-grid" aria-live="polite">
+    <div class="summary-span"><strong>Source:</strong> Waiting for Advanced Import paste (Ctrl/Cmd+V) or saved bundle file</div>
+  </div>
+  <div id="clip-viewports" hidden>
+    <span class="group-label">Captured viewports</span>
+    <div class="checks" id="clip-vp-list" aria-label="Available viewports in capture"></div>
+    <div class="actions" style="margin-top: 8px">
+      <button id="clip-select-all" type="button" style="flex: 1">Select All</button>
+      <button id="clip-clear-all" type="button" style="flex: 1">Clear All</button>
+    </div>
+    <div id="clip-vp-status" style="font-size: 11px; color: var(--ink-muted); margin-top: 4px"></div>
+  </div>
+  <div id="clip-mismatch" class="guide warn" hidden></div>
+  <div class="actions">
+    <button id="clip-import" class="primary" type="button" style="flex: 1" disabled>Import</button>
+    <button id="clip-cancel" type="button" disabled>Cancel</button>
+    <button id="clip-reset" class="quiet" type="button">Reset settings</button>
+  </div>
+</section>
+
+<section id="panel-url" class="panel card">
   <input
     id="url-input"
     type="url"
     aria-label="Website or localhost URL"
     placeholder="http://localhost:3000 or https://example.com"
   />
-  <span class="group-label">Viewports</span>
-  <div class="checks" aria-label="Viewports">
-    <label class="chk"><input type="checkbox" class="vp" value="Current" checked /> Current tab</label>
-    <label class="chk"><input type="checkbox" class="vp" value="Desktop:1440:900" /> Desktop 1440×900</label>
-    <label class="chk"><input type="checkbox" class="vp" value="Tablet:768:1024" /> Tablet 768×1024</label>
-    <label class="chk"><input type="checkbox" class="vp" value="Mobile:390:844" /> Mobile 390×844</label>
-  </div>
-  <div class="custom-dims">
-    <label class="chk"><input type="checkbox" id="vp-custom" /> Custom</label>
-    <input id="custom-w" type="number" min="240" max="3840" value="1280" aria-label="Custom width" />
-    <span>x</span>
-    <input id="custom-h" type="number" min="240" max="3840" value="800" aria-label="Custom height" />
-  </div>
-  <span class="group-label">Extraction</span>
-  <div class="checks" aria-label="Extraction options">
-    <label class="chk" title="If your browser cannot fit a size, load the same URL again in an independent live frame. Unsaved state may differ."><input type="checkbox" id="opt-frame" /> Allow live frame reloads</label>
-    <label class="chk"><input type="checkbox" id="opt-full" checked /> Full page (clear for visible viewport)</label>
-    <label class="chk"><input type="checkbox" id="opt-scroll" checked /> Nested scrollables</label>
-    <label class="chk"><input type="checkbox" id="opt-al" checked /> Intelligent Auto Layout</label>
-    <label class="chk"><input type="checkbox" id="opt-ds" /> Generate design system</label>
-    <label class="chk"><input type="checkbox" id="opt-comp" /> Extract components</label>
-  </div>
-  <div class="custom-dims">
-    <label for="opt-fallback-font" class="group-label" style="margin:0">Missing font fallback</label>
-    <input id="opt-fallback-font" type="text" value="Inter" placeholder="Inter" style="width:110px" />
-    <span class="seg" role="group" aria-label="Fallback presets">
-      <button type="button" onclick="document.querySelector('#opt-fallback-font').value='Inter'" style="padding:3px 7px;font-size:11px">Inter</button>
-      <button type="button" onclick="document.querySelector('#opt-fallback-font').value='Roboto'" style="padding:3px 7px;font-size:11px">Roboto</button>
-      <button type="button" onclick="document.querySelector('#opt-fallback-font').value='Segoe UI'" style="padding:3px 7px;font-size:11px">Segoe UI</button>
-    </span>
-  </div>
   <div class="actions">
     <button id="import-url" class="primary" type="button" style="flex: 1">Import</button>
     <button id="open-url" type="button" hidden>Open URL</button>
     <button id="cancel-btn" type="button" disabled>Cancel</button>
   </div>
-  <div id="url-guide" class="guide" hidden></div>
+  <div id="url-guide" class="guide" hidden>
+    <div id="url-guide-copy"></div>
+    <div id="url-paste-slot" style="margin-top: 8px"></div>
+  </div>
+</section>
+
+<section id="shared-config" class="card" aria-label="Viewports, Extraction and Font Fallback">
+  <span class="group-label">Viewports</span>
+  <div class="checks" aria-label="Viewports" style="margin-top: 4px; margin-bottom: 8px">
+    <label class="chk"><input type="checkbox" class="vp" value="Current" checked /> Current tab</label>
+    <label class="chk"><input type="checkbox" class="vp" value="Desktop:1440:900" /> Desktop 1440 × 900</label>
+    <label class="chk"><input type="checkbox" class="vp" value="Tablet:768:1024" /> Tablet 768 × 1024</label>
+    <label class="chk"><input type="checkbox" class="vp" value="Mobile:390:844" /> Mobile 390 × 844</label>
+  </div>
+  <div class="custom-dims" style="margin-bottom: 12px">
+    <label class="chk"><input type="checkbox" id="vp-custom" /> Custom</label>
+    <input id="custom-w" type="number" min="240" max="3840" value="1280" aria-label="Custom width" />
+    <span>×</span>
+    <input id="custom-h" type="number" min="240" max="3840" value="800" aria-label="Custom height" />
+  </div>
+
+  <span class="group-label">Extraction</span>
+  <div class="checks" aria-label="Extraction options" style="margin-top: 4px; margin-bottom: 12px">
+    <label class="chk" title="If your browser cannot fit a size, load the URL in an independent live frame during browser capture."><input type="checkbox" id="opt-frame" /> Allow live frame reloads</label>
+    <label class="chk"><input type="checkbox" id="opt-full" checked /> Full page</label>
+    <label class="chk"><input type="checkbox" id="opt-scroll" checked /> Nested scrollables</label>
+    <label class="chk"><input type="checkbox" id="opt-al" checked /> Intelligent Auto Layout</label>
+    <label class="chk"><input type="checkbox" id="opt-ds" /> Generate design system</label>
+    <label class="chk"><input type="checkbox" id="opt-comp" /> Extract components</label>
+  </div>
+
+  <div class="custom-dims">
+    <label for="opt-fallback-font" class="group-label" style="margin: 0">Font fallback</label>
+    <input id="opt-fallback-font" type="text" value="Inter" placeholder="Custom available font" aria-label="Fallback font family" style="width: 112px" />
+    <span class="seg" role="group" aria-label="Font fallback presets">
+      <button type="button" class="font-preset" data-font="Inter" aria-pressed="true" style="padding: 4px 8px; font-size: 11px">Inter</button>
+      <button type="button" class="font-preset" data-font="Roboto" aria-pressed="false" style="padding: 4px 8px; font-size: 11px">Roboto</button>
+      <button type="button" class="font-preset" data-font="Segoe UI" aria-pressed="false" style="padding: 4px 8px; font-size: 11px">Segoe UI</button>
+    </span>
+  </div>
 </section>
 
 <section id="panel-img" class="panel card">
   <div id="img-drop" class="drop">
-    <strong>Image Reference</strong> — Convert screenshots & UI references into editable Figma designs with Auto Layout.
+    <strong>Image Reference</strong>: Convert screenshots & UI references into editable Figma designs with Auto Layout.
     <div style="margin-top: 8px">
       <input id="img-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" />
     </div>
@@ -521,10 +642,10 @@
     </div>
   </div>
   <div class="checks" style="margin-top: 8px" aria-label="Reconstruction mode">
-    <label class="chk"><input type="radio" name="recon-mode" value="smart-auto-layout" checked /> Smart Auto Layout — Reconstruct editable UI with nested Auto Layout (default)</label>
-    <label class="chk"><input type="radio" name="recon-mode" value="visual-fidelity" /> Visual Fidelity — Preserve exact positions, editable where possible</label>
-    <label class="chk"><input type="radio" name="recon-mode" value="design-system-only" /> Design System Only — Extract tokens & components without screen layout</label>
-    <label class="chk"><input type="radio" name="recon-mode" value="image-only" /> Image Only — Place original image as reference (fallback)</label>
+    <label class="chk"><input type="radio" name="recon-mode" value="smart-auto-layout" checked /> Smart Auto Layout: Reconstruct editable UI with nested Auto Layout (default)</label>
+    <label class="chk"><input type="radio" name="recon-mode" value="visual-fidelity" /> Visual Fidelity: Preserve exact positions, editable where possible</label>
+    <label class="chk"><input type="radio" name="recon-mode" value="design-system-only" /> Design System Only: Extract tokens & components without screen layout</label>
+    <label class="chk"><input type="radio" name="recon-mode" value="image-only" /> Image Only: Place original image as reference (fallback)</label>
   </div>
   <div class="checks" style="margin-top: 8px" aria-label="Reconstruction options">
     <label class="chk"><input type="checkbox" id="recon-extract-ds" checked /> Extract design system (colors, typography, spacing)</label>
@@ -552,11 +673,11 @@
 </section>
 
 <section id="panel-ds" class="panel card">
-  <div style="text-align: center; padding: 20px;">
+  <div style="text-align: center; padding: 14px;">
     <strong>Design System Only Import</strong>
     <p style="margin: 8px 0; color: var(--ink-muted); font-size: 12px;">
-      Import a multi-viewport capture bundle to extract a unified design system:<br>
-      tokens, styles, and reusable components — without layout frames.
+      Import a multi-viewport capture bundle to extract a unified design system:
+      tokens, styles, and reusable components without layout frames.
     </p>
   </div>
   <div class="checks" aria-label="Extraction options">
@@ -569,35 +690,6 @@
   <div id="ds-guide" class="guide" hidden></div>
 </section>
 
-<textarea
-  id="paste-box"
-  autofocus
-  readonly
-  aria-label="Paste capture"
-  placeholder="Paste capture  Ctrl/Cmd+V"
-></textarea>
-
-<div id="clip-viewports" class="card" hidden style="margin-top: 6px; padding: 8px">
-  <span class="group-label">Captured Viewports</span>
-  <div class="checks" id="clip-vp-list" aria-label="Available viewports in clipboard bundle"></div>
-  <div class="actions" style="margin-top: 6px">
-    <button id="clip-select-all" type="button" style="flex: 1">Select All</button>
-    <button id="clip-clear-all" type="button" style="flex: 1">Clear All</button>
-  </div>
-  <div class="actions" style="margin-top: 6px">
-    <button id="clip-import" class="primary" type="button" style="flex: 1" disabled>Import selected viewports</button>
-  </div>
-  <div id="clip-vp-status" style="font-size: 11px; color: var(--ink-muted); margin-top: 4px"></div>
-</div>
-
-<div class="row" style="margin-top: 6px">
-  <button id="bundle-open" type="button" title="Load a to-figma-bundle.json saved from the extension">
-    Open bundle file
-  </button>
-  <input id="bundle-file" type="file" accept="application/json,.json,.txt" hidden />
-  <span id="bundle-name" class="muted" style="font-size: 11px"></span>
-</div>
-
 <div id="risk-box" class="guide warn" hidden style="margin-top: 8px">
   <strong>High complexity warning</strong>
   <div id="risk-msg"></div>
@@ -607,7 +699,7 @@
   </div>
 </div>
 
-<p role="status">Select in Chrome/Edge → Copy to Figma, or enter a URL.</p>
+<p role="status">Paste a To Figma capture (Ctrl/Cmd+V), open a saved bundle, or switch to URL to Figma.</p>
 
 <div class="row">
   <button id="export" hidden>Export comparison PNG</button>
@@ -619,8 +711,26 @@
   <ul class="history" id="history"></ul>
 </details>
 
+<div id="about-meta" class="about-meta" aria-label="Plugin diagnostics metadata">
+  <span id="about-version">To Figma</span>
+  <span id="about-revision">Local source</span>
+</div>
+
 <script>
+  const BUILD_META = typeof __TO_FIGMA_BUILD__ !== "undefined" ? __TO_FIGMA_BUILD__ : null;
+  const APP_VERSION = BUILD_META ? BUILD_META.version : "";
+  const BUILD_REVISION = BUILD_META ? BUILD_META.revision : "";
+  if (APP_VERSION) {
+    document.querySelector("#brand-ver").textContent = APP_VERSION;
+    document.querySelector("#setup-title").textContent = `To Figma ${APP_VERSION} · Local bridge`;
+    document.querySelector("#about-version").textContent = `To Figma v${APP_VERSION}`;
+    document.querySelector("#about-revision").textContent = `Build ${BUILD_REVISION || "local"}`;
+  }
   const field = document.querySelector("#paste-box"),
+    pasteWrap = document.querySelector("#paste-wrap"),
+    clipPasteSlot = document.querySelector("#clip-paste-slot"),
+    urlPasteSlot = document.querySelector("#url-paste-slot"),
+    sharedConfig = document.querySelector("#shared-config"),
     info = document.querySelector('p[role="status"]'),
     save = document.querySelector("#export"),
     conn = document.querySelector("#conn"),
@@ -633,17 +743,23 @@
     modeFixed = document.querySelector("#mode-fixed"),
     urlInput = document.querySelector("#url-input"),
     urlGuide = document.querySelector("#url-guide"),
+    urlGuideCopy = document.querySelector("#url-guide-copy"),
     importBtn = document.querySelector("#import-url"),
     openUrlBtn = document.querySelector("#open-url"),
     cancelBtn = document.querySelector("#cancel-btn"),
     bundleOpen = document.querySelector("#bundle-open"),
     bundleFile = document.querySelector("#bundle-file"),
     bundleName = document.querySelector("#bundle-name"),
+    optFrame = document.querySelector("#opt-frame"),
+    optFull = document.querySelector("#opt-full"),
+    optScroll = document.querySelector("#opt-scroll"),
     optAl = document.querySelector("#opt-al"),
     optDs = document.querySelector("#opt-ds"),
     optComp = document.querySelector("#opt-comp"),
-    optFull = document.querySelector("#opt-full"),
-    optScroll = document.querySelector("#opt-scroll"),
+    optFallbackFont = document.querySelector("#opt-fallback-font"),
+    vpCustom = document.querySelector("#vp-custom"),
+    customW = document.querySelector("#custom-w"),
+    customH = document.querySelector("#custom-h"),
     reportBox = document.querySelector("#report"),
     metricsEl = document.querySelector("#metrics"),
     historyEl = document.querySelector("#history"),
@@ -669,10 +785,16 @@
     reconProgressBar = document.querySelector("#recon-progress-bar div"),
     reconProgressText = document.querySelector("#recon-progress-text"),
     reconProgressStage = document.querySelector("#recon-progress-stage"),
+    clipStatePill = document.querySelector("#clip-state-pill"),
+    clipError = document.querySelector("#clip-error"),
+    clipSummary = document.querySelector("#clip-summary"),
     clipViewports = document.querySelector("#clip-viewports"),
     clipVpList = document.querySelector("#clip-vp-list"),
     clipVpStatus = document.querySelector("#clip-vp-status"),
+    clipMismatch = document.querySelector("#clip-mismatch"),
     clipImport = document.querySelector("#clip-import"),
+    clipCancel = document.querySelector("#clip-cancel"),
+    clipReset = document.querySelector("#clip-reset"),
     clipSelectAll = document.querySelector("#clip-select-all"),
     clipClearAll = document.querySelector("#clip-clear-all");
 
@@ -681,8 +803,9 @@
   let layoutMode = "smart";
   let selectedImageFile = null;
   let busy = false;
-  let activeTab = "url";
+  let activeTab = "clip";
   let queue = null;
+  let stagedCapture = null;
   let pendingImport = null;
   let currentRequestId = null;
   let bridge = null;
@@ -694,7 +817,22 @@
     "-",
   );
 
-  // Update bridge UI visibility based on URL type
+  function syncFontPresets() {
+    const val = optFallbackFont.value.trim().toLowerCase();
+    for (const presetBtn of document.querySelectorAll(".font-preset")) {
+      const f = (presetBtn.getAttribute("data-font") || "").toLowerCase();
+      presetBtn.setAttribute("aria-pressed", String(val === f));
+    }
+  }
+  for (const presetBtn of document.querySelectorAll(".font-preset")) {
+    presetBtn.addEventListener("click", () => {
+      optFallbackFont.value = presetBtn.getAttribute("data-font") || "Inter";
+      syncFontPresets();
+    });
+  }
+  optFallbackFont.addEventListener("input", syncFontPresets);
+  syncFontPresets();
+
   function updateBridgeVisibility() {
     if (!urlInput.value) {
       setupBox.hidden = true;
@@ -705,13 +843,7 @@
       setupBox.hidden = true;
       return;
     }
-    const isLocalhost = check.isLocalhost === true;
-    // Show bridge setup only for localhost URLs
-    if (isLocalhost) {
-      setupBox.hidden = false;
-    } else {
-      setupBox.hidden = true;
-    }
+    setupBox.hidden = check.isLocalhost !== true;
   }
 
   urlInput.addEventListener("input", updateBridgeVisibility);
@@ -740,21 +872,45 @@
     conn.textContent = text;
     conn.className = "badge" + (cls ? " " + cls : "");
   }
+  function setClipState(text, cls = "") {
+    clipStatePill.textContent = text;
+    clipStatePill.className = "badge" + (cls ? " " + cls : "");
+  }
   function resetIdleBadge() {
     if (bridge && extensionConnected) {
       setStatusBadge("Browser extension connected", "ok");
     } else if (bridge && bridge.url) {
-      setStatusBadge("Bridge connected — pair extension on target tab", "wait");
+      setStatusBadge("Bridge connected: pair extension on target tab", "wait");
     } else {
       setStatusBadge("Browser extension not detected");
     }
     updatePasteBoxVisibility();
   }
 
-  function updatePasteBoxVisibility() {
-    // Hide paste box on Image tab OR when bridge queue is active (automated capture)
-    field.hidden = activeTab === "img" || (queue && queue.automated);
+  function syncCancelButtons() {
+    const canCancelUrl = busy || !!queue || !!activeBridgeJobId;
+    cancelBtn.disabled = !canCancelUrl;
+    clipCancel.disabled = !busy;
   }
+
+  function updatePasteBoxVisibility() {
+    if (activeTab === "clip") {
+      if (pasteWrap.parentElement !== clipPasteSlot) {
+        clipPasteSlot.append(pasteWrap);
+      }
+      pasteWrap.hidden = false;
+      return;
+    }
+    if (activeTab === "url" && queue && !queue.automated) {
+      if (pasteWrap.parentElement !== urlPasteSlot) {
+        urlPasteSlot.append(pasteWrap);
+      }
+      pasteWrap.hidden = false;
+      return;
+    }
+    pasteWrap.hidden = true;
+  }
+
   function switchTab(mode) {
     activeTab = mode;
     for (const [id, key] of [
@@ -771,13 +927,17 @@
       .querySelector("#panel-url")
       .classList.toggle("active", mode === "url");
     document
+      .querySelector("#panel-clip")
+      .classList.toggle("active", mode === "clip");
+    document
       .querySelector("#panel-img")
       .classList.toggle("active", mode === "img");
     document
       .querySelector("#panel-ds")
       .classList.toggle("active", mode === "ds");
+    sharedConfig.hidden = mode !== "url" && mode !== "clip";
     updatePasteBoxVisibility();
-    if (mode !== "img" && mode !== "ds" && !(document.activeElement instanceof HTMLInputElement) && !field.hidden) {
+    if (mode === "clip" && !isEditableInputTarget(document.activeElement)) {
       field.focus();
     }
   }
@@ -804,25 +964,40 @@
     }
   }
 
-  function validateBridgeAddress(raw){const url=Identity.loopback(raw);return url&&["4179","4180"].includes(new URL(url).port)?url.replace("127.0.0.1","localhost"):""}
- function describe(h){
- const tabs=h.activeTabs||[]
- extensionConnected=!!h.extensionConnected&&tabs.length>0
- return extensionConnected?tabs.map(t=>t.browser+" · tab "+t.tabId+" · "+t.url).join("\n"):h.extensionConnected?"Activate the paired browser tab.":h.seen?"Extension disconnected. Reopen Bridge on the correct tab.":"Bridge running — pair the browser extension."
- }
- async function bridgeApi(path, method = "GET", body) {
+  function validateBridgeAddress(raw) {
+    const url = Identity.loopback(raw);
+    return url && ["4179", "4180"].includes(new URL(url).port)
+      ? url.replace("127.0.0.1", "localhost")
+      : "";
+  }
+  function describe(h) {
+    const tabs = h.activeTabs || [];
+    extensionConnected = !!h.extensionConnected && tabs.length > 0;
+    return extensionConnected
+      ? tabs.map((t) => `${t.browser} · tab ${t.tabId} · ${t.url}`).join("\n")
+      : h.extensionConnected
+        ? "Activate the paired browser tab."
+        : h.seen
+          ? "Extension disconnected. Reopen Bridge on the correct tab."
+          : "Bridge running: pair the browser extension.";
+  }
+  async function bridgeApi(path, method = "GET", body) {
     if (!bridge) throw Error("Bridge not connected");
     const res = await fetch(bridge.url + path, {
-      credentials:"omit",redirect:"error",signal:AbortSignal.timeout(12000),
+      credentials: "omit",
+      redirect: "error",
+      signal: AbortSignal.timeout(12000),
       method,
       headers: {
         "Content-Type": "application/json",
-        "X-To-Figma-Token": bridge.token,"X-Client-Id":channel,
+        "X-To-Figma-Token": bridge.token,
+        "X-Client-Id": channel,
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
     const data = await res.json().catch(() => ({}));
- if(res.ok&&path==="/api/health"&&data.protocol!==2)throw Error("Wrong bridge URL or version.")
+    if (res.ok && path === "/api/health" && data.protocol !== 2)
+      throw Error("Wrong bridge URL or version.");
     if (!res.ok) throw Error(data?.error || `Bridge HTTP ${res.status}`);
     return data;
   }
@@ -831,21 +1006,23 @@
     if (!bridge) return;
     try {
       const health = await bridgeApi("/api/health", "GET");
-      const detail=describe(health)
- conn.title=detail
+      const detail = describe(health);
+      conn.title = detail;
       if (!busy && !queue && !activeBridgeJobId) {
         resetIdleBadge();
       }
     } catch {
-      if(!busy&&!queue)setStatusBadge("Bridge offline · test connection","err")
+      if (!busy && !queue) setStatusBadge("Bridge offline: test connection", "err");
       extensionConnected = false;
     }
   }
 
   bridgeConnectBtn.onclick = async () => {
-    if(busy||queue)return
+    if (busy || queue) return;
     const cleanUrl = validateBridgeAddress(bridgeUrlInput.value);
-    const token = bridgeTokenInput.value.trim() || (cleanUrl===bridge?.url?bridge.token:"");
+    const token =
+      bridgeTokenInput.value.trim() ||
+      (cleanUrl === bridge?.url ? bridge.token : "");
     if (!cleanUrl || !token) {
       setStatusBadge("Import failed", "err");
       info.textContent =
@@ -855,22 +1032,26 @@
     bridge = { url: cleanUrl, token };
     try {
       const health = await bridgeApi("/api/health", "GET");
-      info.textContent=describe(health)
-      bridgeTokenInput.value=""
-      bridgeDisconnectBtn.hidden=false
-      resetIdleBadge()
+      info.textContent = describe(health);
+      bridgeTokenInput.value = "";
+      bridgeDisconnectBtn.hidden = false;
+      resetIdleBadge();
       if (bridgeTimer) clearInterval(bridgeTimer);
       bridgeTimer = setInterval(() => void refreshBridgeHealth(), 3000);
     } catch (e) {
       bridge = null;
       extensionConnected = false;
       setStatusBadge("Import failed", "err");
-      info.textContent = "Check the launcher, port and local network permission. " + String(e);
+      info.textContent =
+        "Check the launcher, port and local network permission. " + String(e);
     }
   };
 
   bridgeDisconnectBtn.onclick = () => {
-    if(queue||busy){cancelBtn.click();return}
+    if (queue || busy) {
+      cancelActiveImport();
+      return;
+    }
     bridge = null;
     extensionConnected = false;
     activeBridgeJobId = null;
@@ -880,7 +1061,8 @@
     }
     bridgeDisconnectBtn.hidden = true;
     resetIdleBadge();
-    info.textContent = "Disconnected from local bridge (using guided clipboard capture).";
+    info.textContent =
+      "Disconnected from local bridge (using guided clipboard capture).";
   };
 
   function selectedViewports() {
@@ -888,22 +1070,16 @@
     for (const box of document.querySelectorAll(".vp")) {
       if (!box.checked) continue;
       if (box.value === "Current") {
-        list.push({ label: "Current viewport", width: 0, height: 0 });
+        list.push({ label: "Current viewport", width: 0, height: 0, current: true });
       } else {
         const [label, w, h] = box.value.split(":");
         list.push({ label, width: Number(w), height: Number(h) });
       }
     }
-    if (document.querySelector("#vp-custom").checked) {
-      const w = Math.max(
-        240,
-        Math.min(3840, Number(document.querySelector("#custom-w").value) || 1280),
-      );
-      const h = Math.max(
-        240,
-        Math.min(3840, Number(document.querySelector("#custom-h").value) || 800),
-      );
-      list.push({ label: `Custom ${w}x${h}`, width: w, height: h });
+    if (vpCustom.checked) {
+      const w = Math.max(240, Math.min(3840, Number(customW.value) || 1280));
+      const h = Math.max(240, Math.min(3840, Number(customH.value) || 800));
+      list.push({ label: `Custom ${w}×${h}`, width: w, height: h });
     }
     return list;
   }
@@ -941,22 +1117,23 @@
     if (!queue) {
       urlGuide.hidden = true;
       openUrlBtn.hidden = true;
-      cancelBtn.disabled = !busy && !activeBridgeJobId;
+      syncCancelButtons();
       updatePasteBoxVisibility();
       return;
     }
     const next = queue.viewports[queue.done];
     urlGuide.hidden = false;
     openUrlBtn.hidden = queue.url.startsWith("file:");
-    cancelBtn.disabled = false;
+    syncCancelButtons();
+    updatePasteBoxVisibility();
     const scope = optFull.checked ? "Full page" : "visible viewport";
     const scrollNote = optScroll.checked
       ? "with nested scrollables"
       : "visible viewport only";
     const step = next
-      ? `Next viewport (${queue.done + 1}/${queue.viewports.length}): ${next.label}${next.width ? ` (${next.width}x${next.height})` : ""}`
+      ? `Next viewport (${queue.done + 1}/${queue.viewports.length}): ${next.label}${next.width ? ` (${next.width}×${next.height})` : ""}`
       : "Queue complete.";
-    urlGuide.replaceChildren();
+    urlGuideCopy.replaceChildren();
     const title = document.createElement("strong");
     title.textContent = queue.automated
       ? `Automated bridge capture: ${queue.sourceIdentity}`
@@ -965,7 +1142,7 @@
     body.textContent = queue.automated
       ? `Waiting for the exact page. Open it and pair the extension there. Leave that tab active.`
       : `${step}. No bridge active: switch to Chrome/Edge tab, activate To Figma, capture ${scope} ${scrollNote}, and Ctrl/Cmd+V below.`;
-    urlGuide.append(title, body);
+    urlGuideCopy.append(title, body);
   }
 
   async function pollBridgeJob(requestId, myQueue) {
@@ -983,7 +1160,7 @@
           info.textContent = "URL capture cancelled.";
           return;
         }
-        if (job.status === "failed"||job.status==="expired") {
+        if (job.status === "failed" || job.status === "expired") {
           activeBridgeJobId = null;
           queue = null;
           setStatusBadge("Import failed", "err");
@@ -991,24 +1168,41 @@
           info.textContent = job.error || "Browser capture failed.";
           return;
         }
-        if(["claimed","capturing","processing"].includes(job.status)){
- setStatusBadge(job.status==="processing"?"Transferring layers":"Capturing website","busy")
- info.textContent=job.progressText||"Browser claimed capture."
- }
- if(["completed","partial"].includes(job.status)){
- const chunks=[]
- for(let i=0;i<job.chunks;i++){
- if(activeBridgeJobId!==requestId)return
- chunks.push((await bridgeApi("/api/jobs/"+requestId+"/chunk/"+i)).data)
- }
- if(activeBridgeJobId!==requestId||queue!==myQueue)return
- activeBridgeJobId=null
- myQueue.partial=job.status==="partial"
- myQueue.notice=[job.failedViewports?.length?"Failed sizes · "+job.failedViewports.join(", "):"",job.restoration].filter(Boolean).join("\n")
- myQueue.expected=myQueue.viewports.filter(v=>!job.failedIndices?.includes(myQueue.viewports.indexOf(v)))
- submit(chunks.join(""),false,{fromBridge:true,partialWarnings:myQueue.notice})
- return
- }
+        if (["claimed", "capturing", "processing"].includes(job.status)) {
+          setStatusBadge(
+            job.status === "processing" ? "Transferring layers" : "Capturing website",
+            "busy",
+          );
+          info.textContent = job.progressText || "Browser claimed capture.";
+        }
+        if (["completed", "partial"].includes(job.status)) {
+          const chunks = [];
+          for (let i = 0; i < job.chunks; i++) {
+            if (activeBridgeJobId !== requestId) return;
+            chunks.push(
+              (await bridgeApi("/api/jobs/" + requestId + "/chunk/" + i)).data,
+            );
+          }
+          if (activeBridgeJobId !== requestId || queue !== myQueue) return;
+          activeBridgeJobId = null;
+          myQueue.partial = job.status === "partial";
+          myQueue.notice = [
+            job.failedViewports?.length
+              ? "Failed sizes: " + job.failedViewports.join(", ")
+              : "",
+            job.restoration,
+          ]
+            .filter(Boolean)
+            .join("\n");
+          myQueue.expected = myQueue.viewports.filter(
+            (v) => !job.failedIndices?.includes(myQueue.viewports.indexOf(v)),
+          );
+          submitQueueCapture(chunks.join(""), {
+            fromBridge: true,
+            partialWarnings: myQueue.notice,
+          });
+          return;
+        }
       } catch (e) {
         activeBridgeJobId = null;
         queue = null;
@@ -1021,39 +1215,48 @@
   }
 
   importBtn.onclick = async () => {
-    if(queue||busy)return
+    if (queue || busy) return;
     const check = validateUrl(urlInput.value);
     if (check.error) {
       setStatusBadge("Import failed", "err");
       info.textContent = check.error;
       return;
     }
-    const viewports = selectedViewports();
+    const viewports = selectedViewports().map(({ label, width, height }) => ({
+      label,
+      width,
+      height,
+    }));
     if (!viewports.length) {
       setStatusBadge("Import failed", "err");
       info.textContent = "Select at least one viewport configuration.";
       return;
     }
     const reqId = makeId();
-    let key
- try{key=await Identity.routeKey(check.url)}catch(e){info.textContent=String(e);return}
+    let key;
+    try {
+      key = await Identity.routeKey(check.url);
+    } catch (e) {
+      info.textContent = String(e);
+      return;
+    }
 
     const isLocalhost = check.isLocalhost === true;
 
     if (bridge && !check.url.startsWith("file:") && isLocalhost) {
-      // Only use bridge for localhost URLs when bridge is connected
       try {
         const created = await bridgeApi("/api/jobs", "POST", {
           url: check.url,
           viewports,
           options: {
-            scope:{mode:optFull.checked?"full":"visible",targets:[]},
-            allowFrame: document.querySelector("#opt-frame").checked,
+            scope: { mode: optFull.checked ? "full" : "visible", targets: [] },
+            allowFrame: optFrame.checked,
             includeScrollable: optScroll.checked,
           },
         });
         queue = {
-          key,requestId: created.requestId,
+          key,
+          requestId: created.requestId,
           url: check.url,
           sourceIdentity: sanitizeIdentity(check.url),
           viewports,
@@ -1073,9 +1276,9 @@
       }
     }
 
-    // For published URLs (or localhost without bridge), use guided clipboard capture
     queue = {
-      key,requestId: reqId,
+      key,
+      requestId: reqId,
       url: check.url,
       sourceIdentity: sanitizeIdentity(check.url),
       viewports,
@@ -1094,8 +1297,9 @@
     if (queue?.url) window.open(queue.url, "_blank", "noopener,noreferrer");
   };
 
-  cancelBtn.onclick = async () => {
-    const bridgeJobToCancel = activeBridgeJobId || (queue?.automated ? queue.requestId : null);
+  function cancelActiveImport() {
+    const bridgeJobToCancel =
+      activeBridgeJobId || (queue?.automated ? queue.requestId : null);
     activeBridgeJobId = null;
     if (bridgeJobToCancel && bridge) {
       void bridgeApi(`/api/jobs/${bridgeJobToCancel}/cancel`, "POST", {}).catch(
@@ -1106,30 +1310,40 @@
       send({ type: "cancel", requestId: currentRequestId });
       info.textContent = "Cancelling import...";
     }
-    queue = null;
-    updateGuide();
+    if (queue) {
+      queue = null;
+      updateGuide();
+    }
     if (!busy) {
       setStatusBadge("Import cancelled");
-      info.textContent = "Capture cancelled.";
+      setClipState("Import cancelled");
+      info.textContent = "Import cancelled.";
     }
-  };
+    syncCancelButtons();
+  }
+  cancelBtn.onclick = cancelActiveImport;
+  clipCancel.onclick = cancelActiveImport;
 
   function renderReport(r) {
     if (!r) return;
     reportBox.hidden = false;
     const rows = [
+      ["Version / Revision", `v${APP_VERSION} (${BUILD_REVISION})`],
       ["Job state", r.jobState || "completed"],
       [
         "Succeeded viewports",
-        (r.succeededViewports || r.viewports || [
-          `${r.viewport.width}x${r.viewport.height}`,
-        ]).join(", ") || "None",
+        (
+          r.succeededViewports ||
+          r.viewports || [`${r.viewport.width}×${r.viewport.height}`]
+        ).join(", ") || "None",
       ],
       ...(r.failedViewports?.length || r.cancelledViewports?.length
         ? [
             [
               "Failed / Cancelled",
-              [...(r.failedViewports || []), ...(r.cancelledViewports || [])].join(", "),
+              [...(r.failedViewports || []), ...(r.cancelledViewports || [])].join(
+                ", ",
+              ),
             ],
           ]
         : []),
@@ -1144,40 +1358,68 @@
         `${r.stylesCreated || 0} styles (${r.variablesCreated || 0} vars), ${r.componentsCreated || 0} comps`,
       ],
       ["Scrollables / Drift", `${r.scrolls.length}, ${r.maxError} px`],
-      ...(r.integrity ? [
-        ["Text source segments / duplicate owners", `${r.integrity.sourceTextSegments} / ${r.integrity.duplicateOwners}`],
-        ["Unexpected overlaps / text overflow", `${r.integrity.overlaps} / ${r.integrity.overflow}`],
-        ["Clipped text / order discrepancies", `${r.integrity.unexpectedClipping} / ${r.integrity.outOfOrder}`],
-        ["Invalid sizing / missing Auto Layout", `${r.integrity.invalidSizing} / ${r.integrity.missingLayouts}`],
-        ["Text on image / text on text", `${r.integrity.textOverlappingImage} / ${r.integrity.textOverlappingText}`],
-        ["Outside ancestor / parent sizing mismatch", `${r.integrity.ancestorOverflow} / ${r.integrity.parentChildMismatch}`],
-        ["Circular HUG/FILL / destroyed nodes", `${r.integrity.circularSizing} / ${r.integrity.destroyedNodes}`],
-        ["Repaired items", String(r.repairedLayouts ?? 0)],
-        ...(r.interactions && r.interactions.requested
-          ? [
-              [
-                "Map state prototype reactions",
-                `${r.interactions.created}/${r.interactions.requested} created` +
-                  (r.interactions.failed ? `, ${r.interactions.failed} skipped` : ""),
-              ],
-            ]
-          : []),
-      ...(Array.isArray(r.maps) && r.maps.length
+      ...(r.integrity
         ? [
             [
-              "Maps (native markers/controls/popups/vectors; raster bases)",
-              r.maps
-                .map(
-                  (m) =>
-                    `${m.provider} ${m.markers + m.controls + m.popups + m.vectors}/${m.surfaces + m.tiles}`,
-                )
-                .join(", "),
+              "Text source segments / duplicate owners",
+              `${r.integrity.sourceTextSegments} / ${r.integrity.duplicateOwners}`,
             ],
+            [
+              "Unexpected overlaps / text overflow",
+              `${r.integrity.overlaps} / ${r.integrity.overflow}`,
+            ],
+            [
+              "Clipped text / order discrepancies",
+              `${r.integrity.unexpectedClipping} / ${r.integrity.outOfOrder}`,
+            ],
+            [
+              "Invalid sizing / missing Auto Layout",
+              `${r.integrity.invalidSizing} / ${r.integrity.missingLayouts}`,
+            ],
+            [
+              "Text on image / text on text",
+              `${r.integrity.textOverlappingImage} / ${r.integrity.textOverlappingText}`,
+            ],
+            [
+              "Outside ancestor / parent sizing mismatch",
+              `${r.integrity.ancestorOverflow} / ${r.integrity.parentChildMismatch}`,
+            ],
+            [
+              "Circular HUG/FILL / destroyed nodes",
+              `${r.integrity.circularSizing} / ${r.integrity.destroyedNodes}`,
+            ],
+            ["Repaired items", String(r.repairedLayouts ?? 0)],
+            ...(r.interactions && r.interactions.requested
+              ? [
+                  [
+                    "Map state prototype reactions",
+                    `${r.interactions.created}/${r.interactions.requested} created` +
+                      (r.interactions.failed
+                        ? `, ${r.interactions.failed} skipped`
+                        : ""),
+                  ],
+                ]
+              : []),
+            ...(Array.isArray(r.maps) && r.maps.length
+              ? [
+                  [
+                    "Maps (native markers/controls/popups/vectors; raster bases)",
+                    r.maps
+                      .map(
+                        (m) =>
+                          `${m.provider} ${m.markers + m.controls + m.popups + m.vectors}/${m.surfaces + m.tiles}`,
+                      )
+                      .join(", "),
+                  ],
+                ]
+              : []),
+            [
+              "Absolute layers / measured block groups",
+              `${r.integrity.absolute} / ${r.integrity.measuredBlocks}`,
+            ],
+            ["Font substitutions", String(r.substitutions?.length ?? 0)],
           ]
         : []),
-        ["Absolute layers / measured block groups", `${r.integrity.absolute} / ${r.integrity.measuredBlocks}`],
-        ["Font substitutions", String(r.substitutions?.length ?? 0)],
-      ] : []),
     ];
     metricsEl.replaceChildren(
       ...rows.map(([label, value]) => {
@@ -1201,21 +1443,41 @@
     );
   }
 
-  function validateCaptureForQueue(raw) {
+  function countLayersRecursive(node) {
+    if (!node || typeof node !== "object") return 0;
+    let total = 1;
+    if (Array.isArray(node.children)) {
+      for (const child of node.children) total += countLayersRecursive(child);
+    }
+    return total;
+  }
+
+  function parseAndValidateCapture(raw, enforceQueue = false) {
+    if (typeof raw !== "string" || !raw.startsWith("TO-FIGMA/1 ")) {
+      return {
+        error:
+          "Unsupported capture format. Expected a TO-FIGMA/1 capture bundle.",
+      };
+    }
     let doc;
     try {
       doc = JSON.parse(raw.slice("TO-FIGMA/1 ".length));
     } catch {
-      return { error: "Invalid or incomplete v1 capture JSON." };
+      return { error: "Invalid or incomplete TO-FIGMA/1 capture JSON." };
     }
-    const meta = doc?.meta || {};
-    if (meta.captureId && seenCaptureIds.has(meta.captureId)) {
+    if (!doc || typeof doc !== "object" || doc.version !== 1 || !doc.root) {
       return {
-        error:
-          "Duplicate capture rejected: this capture was already imported.",
+        error: "Capture JSON is missing required version 1 root layer data.",
       };
     }
-    if (queue) {
+    const meta = doc.meta || {};
+    if (enforceQueue && queue) {
+      if (meta.captureId && seenCaptureIds.has(meta.captureId)) {
+        return {
+          error:
+            "Duplicate capture rejected: this capture was already imported.",
+        };
+      }
       if (meta.requestId && meta.requestId !== queue.requestId) {
         return {
           error:
@@ -1228,80 +1490,374 @@
             "Capture has no source URL metadata for the URL queue. Re-capture with this extension or paste on the Clipboard tab.",
         };
       }
-      const remaining=queue.expected||queue.viewports.slice(queue.done)
- try{
- Identity.validateViews(doc,doc.variants||queue.automated?remaining:remaining.slice(0,1),queue.key,queue.sourceIdentity,queue.automated?queue.requestId:undefined)
- }catch(e){return {error:e.message}}
+      const remaining = queue.expected || queue.viewports.slice(queue.done);
+      try {
+        Identity.validateViews(
+          doc,
+          doc.variants || queue.automated ? remaining : remaining.slice(0, 1),
+          queue.key,
+          queue.sourceIdentity,
+          queue.automated ? queue.requestId : undefined,
+        );
+      } catch (e) {
+        return { error: e.message };
+      }
     }
-    const variants = Array.isArray(doc?.variants) ? doc.variants : [];
-    if (variants.some(v => !v || typeof v.label !== "string")) {
-      return { error: "Invalid viewport data in this capture." };
+
+    const variants = Array.isArray(doc.variants) ? doc.variants : [];
+    const capturedViewports = [];
+    if (variants.length > 0) {
+      for (let i = 0; i < variants.length; i++) {
+        const v = variants[i];
+        const w = Math.round(Number(v?.viewport?.width || 0));
+        const h = Math.round(Number(v?.viewport?.height || 0));
+        if (!v || typeof v.label !== "string" || !v.root || w <= 0 || h <= 0) {
+          return {
+            missingViewportData: true,
+            error: "Missing viewport data: one or more variants lack valid dimensions or layout tree.",
+          };
+        }
+        capturedViewports.push({
+          index: i,
+          label: v.label,
+          width: w,
+          height: h,
+          captureType: v.meta?.captureType || meta.captureType || "live-tab",
+          layerCount: countLayersRecursive(v.root),
+        });
+      }
+    } else {
+      const w = Math.round(
+        Number(meta.viewport?.width ?? doc.root?.box?.w ?? 0),
+      );
+      const h = Math.round(
+        Number(meta.viewport?.height ?? doc.root?.box?.h ?? 0),
+      );
+      if (w <= 0 || h <= 0) {
+        return {
+          missingViewportData: true,
+          error: "Missing viewport data: capture has no valid width/height dimensions.",
+        };
+      }
+      capturedViewports.push({
+        index: 0,
+        label:
+          meta.scope === "selection"
+            ? "Selected element"
+            : meta.scope === "visible"
+              ? "Visible viewport"
+              : "Current viewport",
+        width: w,
+        height: h,
+        captureType: meta.captureType || "live-tab",
+        layerCount: countLayersRecursive(doc.root),
+      });
     }
-    return { captureId: meta.captureId || null, variants, isMultiBundle: variants.length > 0 };
+
+    return {
+      captureId: meta.captureId || null,
+      variants,
+      isMultiBundle: variants.length > 0,
+      capturedViewports,
+      doc,
+      meta,
+    };
   }
 
-  function submit(raw, confirmed = false, extra = {}) {
+  function showClipError(title, message) {
+    clipError.hidden = false;
+    clipError.replaceChildren();
+    const strong = document.createElement("strong");
+    strong.textContent = title;
+    const body = document.createElement("div");
+    body.textContent = message;
+    clipError.append(strong, body);
+  }
+
+  function clearStagedCapture(stateLabel = "Awaiting clipboard capture", stateCls = "") {
+    stagedCapture = null;
+    pendingImport = null;
+    clipViewports.hidden = true;
+    clipVpList.replaceChildren();
+    clipMismatch.hidden = true;
+    clipImport.disabled = true;
+    clipImport.textContent = "Import";
+    setClipState(stateLabel, stateCls);
+    clipSummary.replaceChildren();
+    const row = document.createElement("div");
+    row.className = "summary-span";
+    const strong = document.createElement("strong");
+    strong.textContent = "Source: ";
+    row.append(
+      strong,
+      "Waiting for Advanced Import paste (Ctrl/Cmd+V) or saved bundle file",
+    );
+    clipSummary.append(row);
+  }
+
+  function renderClipSummary(stateLabel) {
+    clipSummary.replaceChildren();
+    if (!stagedCapture) {
+      clearStagedCapture(stateLabel);
+      return;
+    }
+    const { doc, meta, capturedViewports, sourceKind, fileName } = stagedCapture;
+    const totalLayers = capturedViewports.reduce((s, v) => s + v.layerCount, 0);
+    const assetsCount = Array.isArray(doc.assets) ? doc.assets.length : 0;
+    const scopeText =
+      meta.options?.fullPage === false || meta.scope === "visible"
+        ? "Visible viewport"
+        : meta.scope === "selection"
+          ? "Selected element"
+          : "Full page";
+    const scrollText =
+      meta.options?.includeScrollable === false ||
+      meta.options?.nestedScrollables === false
+        ? "Excluded"
+        : "Included";
+    const reloadCount = capturedViewports.filter(
+      (v) => v.captureType === "live-iframe",
+    ).length;
+    const entries = [
+      ["Capture status", stateLabel, true],
+      [
+        "Source",
+        meta.sourceUrl ||
+          (sourceKind === "file" && fileName
+            ? `Saved bundle (${fileName})`
+            : "Local clipboard capture"),
+        true,
+      ],
+      [
+        "Captured",
+        meta.capturedAt ? meta.capturedAt.replace("T", " ").slice(0, 19) : "Not recorded",
+        false,
+      ],
+      ["Nodes / Assets", `${totalLayers} / ${assetsCount}`, false],
+      [
+        "Capture scope",
+        `${scopeText}${reloadCount ? ` (${reloadCount} reloaded)` : ""}`,
+        false,
+      ],
+      ["Nested scrollables", scrollText, false],
+    ];
+    for (const [label, value, span] of entries) {
+      const div = document.createElement("div");
+      if (span) div.className = "summary-span";
+      const strong = document.createElement("strong");
+      strong.textContent = label + ": ";
+      div.append(strong, value);
+      clipSummary.appendChild(div);
+    }
+  }
+
+  function updateClipboardComparison() {
+    if (!stagedCapture) {
+      clipImport.disabled = true;
+      clipMismatch.hidden = true;
+      return;
+    }
+    const checkboxes = clipVpList.querySelectorAll("input[type=checkbox]");
+    let selected = 0;
+    for (const cb of checkboxes) {
+      if (cb.checked) selected++;
+    }
+    const total = checkboxes.length;
+    if (total === 0) {
+      clipVpStatus.textContent =
+        "No valid captured viewports found in bundle.";
+    } else if (selected === 0) {
+      clipVpStatus.textContent = "Select at least one captured viewport to import.";
+    } else {
+      clipVpStatus.textContent = `${selected} of ${total} captured viewport${total > 1 ? "s" : ""} selected for import.`;
+    }
+
+    const requested = selectedViewports().filter((v) => !v.current);
+    const missingViewports = requested.filter(
+      (req) =>
+        !stagedCapture.capturedViewports.some(
+          (cv) =>
+            Math.abs(cv.width - req.width) <= 2 &&
+            Math.abs(cv.height - req.height) <= 2,
+        ),
+    );
+    const optionDiffs = [];
+    const recordedOpts = stagedCapture.meta?.options || {};
+    if (
+      recordedOpts.fullPage === false &&
+      optFull.checked
+    ) {
+      optionDiffs.push(
+        "Full page is checked, but this bundle captured the visible viewport only.",
+      );
+    } else if (
+      recordedOpts.fullPage === true &&
+      !optFull.checked
+    ) {
+      optionDiffs.push(
+        "Full page is unchecked, but this bundle was captured as Full page.",
+      );
+    }
+    if (
+      (recordedOpts.includeScrollable === false ||
+        recordedOpts.nestedScrollables === false) &&
+      optScroll.checked
+    ) {
+      optionDiffs.push(
+        "Nested scrollables is checked, but offscreen scrollable regions were excluded during browser capture.",
+      );
+    }
+    if (optFrame.checked && missingViewports.length > 0) {
+      optionDiffs.push(
+        "Allow live frame reloads applies during Chrome/Edge capture when resizing constrained tabs.",
+      );
+    }
+
+    if (missingViewports.length > 0 || optionDiffs.length > 0) {
+      clipMismatch.hidden = false;
+      clipMismatch.replaceChildren();
+      const title = document.createElement("strong");
+      title.textContent =
+        missingViewports.length > 0
+          ? "Missing viewport data for requested size(s)"
+          : "Browser recapture needed for capture options";
+      const details = document.createElement("div");
+      const parts = [];
+      if (missingViewports.length > 0) {
+        const missingList = missingViewports
+          .map((v) => `${v.label} (${v.width}×${v.height})`)
+          .join(", ");
+        parts.push(
+          `Requested ${missingList} is not in this bundle. To Figma never resizes a desktop capture to fake another viewport. Open the page in Chrome or Edge, select those viewports in the extension (no localhost bridge needed for published websites), recapture with Advanced Import, and paste or open the updated bundle.`,
+        );
+      }
+      if (optionDiffs.length > 0) {
+        parts.push(optionDiffs.join(" "));
+      }
+      details.textContent = parts.join(" ");
+      clipMismatch.append(title, details);
+    } else {
+      clipMismatch.hidden = true;
+    }
+
+    const readyState =
+      total === 0 || selected === 0 || missingViewports.length > 0
+        ? "Missing viewport data"
+        : "Capture ready";
+    const readyTone =
+      total === 0 || selected === 0
+        ? "err"
+        : missingViewports.length > 0
+          ? "warn"
+          : "ok";
+    if (!busy) {
+      setClipState(readyState, readyTone);
+      setStatusBadge(readyState, readyTone);
+    }
+    renderClipSummary(readyState);
+    clipImport.disabled = busy || total === 0 || selected === 0;
+    clipImport.textContent =
+      selected > 1 ? `Import (${selected} viewports)` : "Import";
+  }
+
+  for (const el of [
+    ...document.querySelectorAll(".vp"),
+    vpCustom,
+    customW,
+    customH,
+    optFrame,
+    optFull,
+    optScroll,
+  ]) {
+    el.addEventListener("change", () => {
+      if (stagedCapture) updateClipboardComparison();
+    });
+  }
+
+  function stageCaptureForClipboard(raw, sourceKind = "clipboard", fileName = "") {
     if (busy) return;
+    clipError.hidden = true;
+    setClipState("Clipboard capture received", "busy");
+    setStatusBadge("Clipboard capture received", "busy");
+    setClipState("Validating capture", "busy");
+
+    const validation = parseAndValidateCapture(raw, false);
+    if (validation.error) {
+      const label = validation.missingViewportData
+        ? "Missing viewport data"
+        : "Invalid capture format";
+      clearStagedCapture(label, "err");
+      setStatusBadge("Import failed", "err");
+      showClipError(label, validation.error);
+      info.textContent = validation.error;
+      return;
+    }
+
+    stagedCapture = {
+      raw,
+      doc: validation.doc,
+      meta: validation.meta,
+      variants: validation.variants,
+      isMultiBundle: validation.isMultiBundle,
+      capturedViewports: validation.capturedViewports,
+      captureId: validation.captureId,
+      sourceKind,
+      fileName,
+    };
+    riskBox.hidden = true;
+    save.hidden = true;
+    clipViewports.hidden = false;
+    clipVpList.replaceChildren();
+
+    for (const vp of stagedCapture.capturedViewports) {
+      const label = document.createElement("label");
+      label.className = "chk";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.value = String(vp.index);
+      checkbox.checked = true;
+      checkbox.dataset.width = String(vp.width);
+      checkbox.dataset.height = String(vp.height);
+      checkbox.onchange = updateClipboardComparison;
+      const span = document.createElement("span");
+      span.textContent = `${vp.label} (${vp.width}×${vp.height})`;
+      label.append(checkbox, span);
+      clipVpList.appendChild(label);
+    }
+
+    updateClipboardComparison();
+    info.textContent =
+      `Capture ready (${stagedCapture.capturedViewports.length} viewport${stagedCapture.capturedViewports.length > 1 ? "s" : ""}). Review settings and click Import.`;
+    syncCancelButtons();
+  }
+
+  function submitQueueCapture(raw, extra = {}) {
+    if (busy || !queue) return;
     if (typeof raw !== "string" || !raw.startsWith("TO-FIGMA/1 ")) {
       setStatusBadge("Import failed", "err");
       info.textContent = "Paste a To Figma v1 capture.";
       return;
     }
-    if(extra.fromFile){queue=null;updateGuide()}
-    if(queue?.automated&&!extra.fromBridge&&!confirmed)return
-    const validation = validateCaptureForQueue(raw);
+    if (queue.automated && !extra.fromBridge) return;
+    const validation = parseAndValidateCapture(raw, true);
     if (validation.error) {
- if(queue?.automated){queue=null;updateGuide()}
+      if (queue.automated) {
+        queue = null;
+        updateGuide();
+      }
       setStatusBadge("Import failed", "err");
       info.textContent = validation.error;
       return;
     }
-    const needsReview = validation.isMultiBundle && !queue && !extra.fromBridge;
-    if (needsReview) switchTab("clip");
-
-    if (needsReview) {
-      // Show viewport selection UI for clipboard multi-viewport bundles
-      clipViewports.hidden = false;
-      clipVpList.innerHTML = "";
-      const capturedViewports = validation.variants.map((v, i) => ({
-        label: v.label,
-        width: v.viewport?.width || 0,
-        height: v.viewport?.height || 0,
-        index: i,
-        captured: true,
-      }));
-      for (const vp of capturedViewports) {
-        const label = document.createElement("label");
-        label.className = "chk";
-        const checkbox = document.createElement("input");
-        checkbox.type = "checkbox";
-        checkbox.value = String(vp.index);
-        checkbox.checked = true;
-        checkbox.dataset.width = String(vp.width);
-        checkbox.dataset.height = String(vp.height);
-        checkbox.onchange = updateClipViewportStatus;
-        label.appendChild(checkbox);
-        const span = document.createElement("span");
-        const dims = vp.width && vp.height ? ` (${vp.width}×${vp.height})` : "";
-        span.textContent = `${vp.label}${dims}`;
-        label.appendChild(span);
-        clipVpList.appendChild(label);
-      }
-      updateClipViewportStatus();
-    } else {
-      clipViewports.hidden = true;
-    }
     riskBox.hidden = true;
-    busy = !needsReview;
+    busy = true;
     save.hidden = true;
-    cancelBtn.disabled = needsReview;
-    currentRequestId = queue?.requestId || makeId();
-    setStatusBadge(needsReview ? "Review captured viewports" : "Processing design", needsReview ? "wait" : "busy");
+    currentRequestId = queue.requestId || makeId();
+    syncCancelButtons();
+    setStatusBadge("Importing", "busy");
     info.textContent = extra.partialWarnings
       ? `${extra.partialWarnings}\nProcessing captured design…`
-      : needsReview ? "Choose the viewports to import." : "Reading capture...";
-    // Include selected viewport indices for multi-viewport bundles (clipboard or file)
-    const selectedViewportIndices = null;
+      : "Reading capture…";
     pendingImport = {
       type: "import",
       requestId: currentRequestId,
@@ -1311,67 +1867,89 @@
       mode: layoutMode,
       designSystem: optDs.checked,
       components: optComp.checked,
+      fallbackFont: optFallbackFont.value.trim() || "Inter",
       placeAfter: !!(queue && queue.done > 0),
-      confirmed,
-      selectedViewportIndices,
-      fallbackFont: document.querySelector("#opt-fallback-font")?.value || "Inter",
+      confirmed: false,
+      selectedViewportIndices: null,
     };
-    // Don't send yet for multi-viewport bundles - wait for user to click Import
-    if (!needsReview) {
-      send(pendingImport);
-    }
-  }
-
-  function updateClipViewportStatus() {
-    const checkboxes = clipVpList.querySelectorAll("input[type=checkbox]");
-    let selected = 0;
-    let total = checkboxes.length;
-    for (const cb of checkboxes) {
-      if (cb.checked) selected++;
-    }
-    clipImport.disabled = selected === 0 || busy;
-    if (total === 0) {
-      clipVpStatus.textContent = "No viewports available. Capture responsive layouts using the browser extension first.";
-    } else if (selected === 0) {
-      clipVpStatus.textContent = "Select at least one viewport to import.";
-    } else if (selected === total) {
-      clipVpStatus.textContent = `All ${total} captured viewport${total > 1 ? "s" : ""} selected for import.`;
-    } else {
-      clipVpStatus.textContent = `${selected} of ${total} captured viewport${total > 1 ? "s" : ""} selected for import.`;
-    }
+    send(pendingImport);
   }
 
   clipSelectAll.onclick = () => {
     for (const cb of clipVpList.querySelectorAll("input[type=checkbox]")) {
       cb.checked = true;
     }
-    updateClipViewportStatus();
+    updateClipboardComparison();
   };
 
   clipClearAll.onclick = () => {
     for (const cb of clipVpList.querySelectorAll("input[type=checkbox]")) {
       cb.checked = false;
     }
-    updateClipViewportStatus();
+    updateClipboardComparison();
   };
 
   clipImport.onclick = () => {
-    if (busy || !pendingImport || pendingImport.type !== "import") return;
-    const selectedIndices = Array.from(clipVpList.querySelectorAll("input[type=checkbox]:checked"))
-      .map(cb => parseInt(cb.value, 10));
+    if (busy || !stagedCapture) return;
+    const selectedIndices = Array.from(
+      clipVpList.querySelectorAll("input[type=checkbox]:checked"),
+    ).map((cb) => parseInt(cb.value, 10));
     if (selectedIndices.length === 0) {
-      info.textContent = "Select at least one viewport to import.";
+      info.textContent = "Select at least one captured viewport to import.";
       return;
     }
-    pendingImport.selectedViewportIndices = selectedIndices;
-    pendingImport.mode = layoutMode;
-    pendingImport.designSystem = optDs.checked;
-    pendingImport.components = optComp.checked;
+    riskBox.hidden = true;
+    save.hidden = true;
     busy = true;
-    clipViewports.hidden = true;
-    cancelBtn.disabled = false;
-    info.textContent = "Reading selected viewports…";
+    currentRequestId = makeId();
+    pendingImport = {
+      type: "import",
+      requestId: currentRequestId,
+      captureId: stagedCapture.captureId || null,
+      isMultiBundle: stagedCapture.isMultiBundle,
+      raw: stagedCapture.raw,
+      mode: layoutMode,
+      designSystem: optDs.checked,
+      components: optComp.checked,
+      fallbackFont: optFallbackFont.value.trim() || "Inter",
+      placeAfter: false,
+      confirmed: false,
+      selectedViewportIndices: stagedCapture.isMultiBundle
+        ? selectedIndices
+        : undefined,
+    };
+    clipImport.disabled = true;
+    syncCancelButtons();
+    setClipState("Importing", "busy");
+    setStatusBadge("Importing", "busy");
+    info.textContent = "Importing selected capture into Figma…";
     send(pendingImport);
+  };
+
+  clipReset.onclick = () => {
+    if (busy) return;
+    for (const box of document.querySelectorAll(".vp")) {
+      box.checked = box.value === "Current";
+    }
+    vpCustom.checked = false;
+    customW.value = "1280";
+    customH.value = "800";
+    optFrame.checked = false;
+    optFull.checked = true;
+    optScroll.checked = true;
+    optDs.checked = false;
+    optComp.checked = false;
+    setLayoutMode("smart");
+    optFallbackFont.value = "Inter";
+    syncFontPresets();
+    clipError.hidden = true;
+    if (stagedCapture) {
+      updateClipboardComparison();
+    } else {
+      clearStagedCapture("Awaiting clipboard capture");
+      resetIdleBadge();
+    }
+    info.textContent = "Settings reset to defaults.";
   };
 
   bundleOpen.onclick = () => bundleFile.click();
@@ -1380,19 +1958,33 @@
     bundleFile.value = "";
     if (!file) return;
     if (file.size > 96 * 1024 * 1024) {
-      info.textContent = "That bundle is larger than 96 MB. Capture fewer viewports at once.";
+      const msg =
+        "That bundle is larger than 96 MB. Capture fewer viewports at once.";
+      showClipError("Invalid capture format", msg);
+      setClipState("Invalid capture format", "err");
+      info.textContent = msg;
       return;
     }
     bundleName.textContent = file.name;
     const text = (await file.text()).trim();
-    if (!text.startsWith("TO-FIGMA/1 ")) {
-      setStatusBadge("Import failed", "err");
-      info.textContent = "That file is not a To Figma bundle.";
+    if (activeTab === "ds") {
+      stageDesignSystem(text);
       return;
     }
-    // For file imports, we also need to show the viewport selection for multi-viewport bundles
-    if (activeTab === "ds") stageDesignSystem(text);
-    else submit(text, false, { fromFile: true });
+    if (queue) {
+      queue = null;
+      updateGuide();
+    }
+    if (activeTab !== "clip") switchTab("clip");
+    if (!text.startsWith("TO-FIGMA/1 ")) {
+      clearStagedCapture("Invalid capture format", "err");
+      setStatusBadge("Import failed", "err");
+      const msg = "That file is not a valid TO-FIGMA/1 bundle.";
+      showClipError("Invalid capture format", msg);
+      info.textContent = msg;
+      return;
+    }
+    stageCaptureForClipboard(text, "file", file.name);
   };
 
   riskGo.onclick = () => {
@@ -1400,13 +1992,23 @@
     pendingImport.confirmed = true;
     riskBox.hidden = true;
     busy = true;
+    clipImport.disabled = true;
+    syncCancelButtons();
+    setClipState("Importing", "busy");
+    setStatusBadge("Importing", "busy");
     send(pendingImport);
   };
   riskCancel.onclick = () => {
     pendingImport = null;
     currentRequestId = null;
     riskBox.hidden = true;
-    resetIdleBadge();
+    if (stagedCapture) {
+      updateClipboardComparison();
+    } else {
+      resetIdleBadge();
+      setClipState("Import cancelled");
+    }
+    syncCancelButtons();
     info.textContent = "High-complexity import cancelled.";
   };
 
@@ -1415,8 +2017,8 @@
     busy = true;
     save.hidden = true;
     currentRequestId = makeId();
-    cancelBtn.disabled = false;
-    setStatusBadge("Importing into Figma", "busy");
+    syncCancelButtons();
+    setStatusBadge("Importing", "busy");
     info.textContent = `Reading ${file.name || "image"}...`;
     try {
       const bitmap = await createImageBitmap(file);
@@ -1464,7 +2066,7 @@
     } catch {
       busy = false;
       currentRequestId = null;
-      cancelBtn.disabled = !queue;
+      syncCancelButtons();
       setStatusBadge("Import failed", "err");
       info.textContent = "Could not decode image file.";
     }
@@ -1495,7 +2097,6 @@
     }
   };
 
-  // Image preview update
   function updateImagePreview(file) {
     const url = URL.createObjectURL(file);
     imgPreviewImg.src = url;
@@ -1504,56 +2105,22 @@
     imgPreviewSize.textContent = `${(file.size / 1024).toFixed(1)} KB`;
     imgPreview.hidden = false;
     reconstructBtn.disabled = false;
-
-    // Clean up object URL after a delay
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
 
-  // Paste handling for images on Image tab
-  document.addEventListener("paste", (event) => {
-    if (activeTab !== "img") return;
-    if (isEditableInputTarget(event.target) || isEditableInputTarget(document.activeElement)) return;
-
-    const file = Array.from(event.clipboardData?.files ?? []).find((f) =>
-      f.type.startsWith("image/"),
-    );
-    if (file) {
-      event.preventDefault();
-      selectedImageFile = file;
-      void submitImageFile(file);
-      updateImagePreview(file);
-      return;
-    }
-
-    // Also check for image data in clipboard
-    const items = event.clipboardData?.items;
-    if (items) {
-      for (const item of items) {
-        if (item.type.startsWith("image/")) {
-          event.preventDefault();
-          const blob = item.getAsFile();
-          if (blob) {
-            selectedImageFile = blob;
-            void submitImageFile(blob);
-            updateImagePreview(blob);
-          }
-          return;
-        }
-      }
-    }
-  });
-
-  // Reconstruction button handler
   reconstructBtn.onclick = async () => {
     if (busy) return;
-
-    const file = selectedImageFile || imgFile.files?.[0] || (imgPreviewImg.src && !imgPreview.hidden ? await fetch(imgPreviewImg.src).then(r => r.blob()) : null);
+    const file =
+      selectedImageFile ||
+      imgFile.files?.[0] ||
+      (imgPreviewImg.src && !imgPreview.hidden
+        ? await fetch(imgPreviewImg.src).then((r) => r.blob())
+        : null);
     if (!file) {
       info.textContent = "Please select or paste an image first.";
       return;
     }
 
-    // Get selected reconstruction mode
     let mode = "smart-auto-layout";
     for (const input of reconModeInputs) {
       if (input.checked) {
@@ -1562,12 +2129,14 @@
       }
     }
 
-    const maxDimension = Math.min(8192, Math.max(1024, Number(reconMaxDim.value) || 4096));
-    const language = reconLang.value.trim() || "eng";
+    const maxDimension = Math.min(
+      8192,
+      Math.max(1024, Number(reconMaxDim.value) || 4096),
+    );
 
     busy = true;
     save.hidden = true;
-    cancelBtn.disabled = false;
+    syncCancelButtons();
     reconstructBtn.hidden = true;
     reconstructCancel.hidden = false;
     reconProgress.hidden = false;
@@ -1645,7 +2214,7 @@
     } catch {
       busy = false;
       currentRequestId = null;
-      cancelBtn.disabled = !queue;
+      syncCancelButtons();
       reconstructBtn.hidden = false;
       reconstructCancel.hidden = true;
       reconProgress.hidden = true;
@@ -1654,7 +2223,6 @@
     }
   };
 
-  // Cancel reconstruction
   reconstructCancel.onclick = () => {
     if (currentRequestId) {
       send({ type: "cancel", requestId: currentRequestId });
@@ -1676,7 +2244,7 @@
       try {
         variants = JSON.parse(raw.slice("TO-FIGMA/1 ".length))?.variants;
       } catch {
-        // Report malformed data alongside other invalid bundle inputs.
+        /* Report malformed data alongside invalid inputs. */
       }
     }
     if (!Array.isArray(variants) || variants.length === 0) {
@@ -1698,20 +2266,19 @@
     }
     busy = true;
     save.hidden = true;
-    cancelBtn.disabled = false;
     riskBox.hidden = true;
     currentRequestId = makeId();
-    setStatusBadge("Processing design system", "busy");
+    syncCancelButtons();
+    setStatusBadge("Generating design system", "busy");
     info.textContent = "Extracting tokens, styles & components…";
-    const options = {
-      designSystem: dsTokensEl.checked,
-      components: dsCompsEl.checked,
-    };
     pendingImport = {
       type: "import-ds",
       requestId: currentRequestId,
       raw: designSystemBundle,
-      options,
+      options: {
+        designSystem: dsTokensEl.checked,
+        components: dsCompsEl.checked,
+      },
     };
     send(pendingImport);
   };
@@ -1726,9 +2293,19 @@
     return true;
   }
 
+  field.addEventListener("click", () => {
+    field.focus();
+    if (!busy && !queue && !stagedCapture) {
+      setClipState("Awaiting clipboard capture");
+      info.textContent = "Paste area focused. Press Ctrl/Cmd+V to paste a capture.";
+    }
+  });
+
   document.addEventListener("paste", (event) => {
-    // Never hijack normal pasting inside URL inputs, bridge tokens, or numeric controls.
-    if (isEditableInputTarget(event.target) || isEditableInputTarget(document.activeElement)) {
+    if (
+      isEditableInputTarget(event.target) ||
+      isEditableInputTarget(document.activeElement)
+    ) {
       return;
     }
     if (activeTab === "img") {
@@ -1737,16 +2314,92 @@
       );
       if (file) {
         event.preventDefault();
+        selectedImageFile = file;
         void submitImageFile(file);
+        updateImagePreview(file);
         return;
       }
+      const items = event.clipboardData?.items;
+      if (items) {
+        for (const item of items) {
+          if (item.type.startsWith("image/")) {
+            event.preventDefault();
+            const blob = item.getAsFile();
+            if (blob) {
+              selectedImageFile = blob;
+              void submitImageFile(blob);
+              updateImagePreview(blob);
+            }
+            return;
+          }
+        }
+      }
+      return;
     }
-    const text = event.clipboardData?.getData("text/plain") ?? "";
-    if (!text && activeTab === "img") return;
+
+    const text = (event.clipboardData?.getData("text/plain") ?? "").trim();
+    const rawHtml = event.clipboardData?.getData("text/html") ?? "";
     event.preventDefault();
-    if (activeTab === "ds") stageDesignSystem(text);
-    else submit(text);
+
+    if (
+      rawHtml.includes("(figmeta)") ||
+      rawHtml.includes("(figma)") ||
+      rawHtml.includes("data-buffer=") ||
+      text.includes("(figmeta)") ||
+      text.includes("(figma)")
+    ) {
+      if (!queue && activeTab !== "ds") {
+        if (activeTab !== "clip") switchTab("clip");
+        clearStagedCapture("Invalid capture format", "warn");
+        showClipError(
+          "Quick Copy payload detected",
+          "Quick Copy puts native Figma HTML directly on your clipboard. Press Ctrl/Cmd+V directly onto the Figma canvas (not inside this plugin), or use Advanced Import in Chrome/Edge to configure Auto Layout, Design System, and Components here.",
+        );
+      }
+      setStatusBadge("Invalid capture format", "warn");
+      info.textContent =
+        "Quick Copy native payload detected: paste directly onto the Figma canvas with Ctrl/Cmd+V, or use Advanced Import in the browser extension.";
+      return;
+    }
+
+    if (!text) {
+      const msg =
+        "Clipboard has no To Figma text capture. Copy from Chrome/Edge using Advanced Import or open a saved bundle file.";
+      if (!queue && activeTab !== "ds") {
+        if (activeTab !== "clip") switchTab("clip");
+        clearStagedCapture("Invalid capture format", "err");
+        showClipError("Invalid capture format", msg);
+      }
+      setStatusBadge("Import failed", "err");
+      info.textContent = msg;
+      return;
+    }
+
+    if (!text.startsWith("TO-FIGMA/1 ")) {
+      const msg =
+        "Unsupported clipboard format. Paste a valid TO-FIGMA/1 bundle copied via Advanced Import, or open a saved bundle file.";
+      if (!queue && activeTab !== "ds") {
+        if (activeTab !== "clip") switchTab("clip");
+        clearStagedCapture("Invalid capture format", "err");
+        showClipError("Invalid capture format", msg);
+      }
+      setStatusBadge("Import failed", "err");
+      info.textContent = msg;
+      return;
+    }
+
+    if (activeTab === "ds") {
+      stageDesignSystem(text);
+      return;
+    }
+    if (queue) {
+      submitQueueCapture(text);
+      return;
+    }
+    if (activeTab !== "clip") switchTab("clip");
+    stageCaptureForClipboard(text, "clipboard");
   });
+
   save.onclick = () => send({ type: "export" });
 
   onmessage = (event) => {
@@ -1766,7 +2419,6 @@
     busy = !!pm.busy;
     info.textContent = pm.status;
 
-    // Handle reconstruction progress updates
     if (pm.reconProgress) {
       reconProgressBar.style.width = `${pm.reconProgress.percent}%`;
       reconProgressText.textContent = `${pm.reconProgress.percent}%`;
@@ -1780,27 +2432,45 @@
         `${pm.estimate.layers} layers, ~${(pm.estimate.estimatedVramBytes / (1024 * 1024)).toFixed(1)} MB texture memory. ` +
         pm.estimate.reasons.join("; ");
       setStatusBadge("Confirmation needed", "wait");
-      cancelBtn.disabled = !queue;
+      if (stagedCapture) {
+        setClipState("Confirmation needed", "wait");
+        clipImport.disabled = false;
+      }
+      syncCancelButtons();
       return;
     }
     if (pm.report) renderReport(pm.report);
     if (busy) {
-      setStatusBadge("Importing into Figma", "busy");
-      cancelBtn.disabled = false;
+      const stepLabel = /design system/i.test(pm.status || "")
+        ? "Generating design system"
+        : /component/i.test(pm.status || "")
+          ? "Extracting components"
+          : "Importing";
+      setStatusBadge(stepLabel, "busy");
+      if (stagedCapture && !queue) setClipState(stepLabel, "busy");
+      syncCancelButtons();
       return;
     }
     if (pm.done) {
-      const label = pm.report?.layoutStatus === "structural-defects" ? "Imported with structural defects"
-        : pm.report?.layoutStatus === "visual-warnings" ? "Imported with visual warnings" : "Import completed";
+      const label =
+        pm.report?.layoutStatus === "structural-defects"
+          ? "Imported with structural defects"
+          : pm.report?.layoutStatus === "visual-warnings"
+            ? "Imported with visual warnings"
+            : "Import completed";
       const tone = label === "Import completed" ? "ok" : "warn";
-      if (pendingImport?.captureId) {
+      if (queue && pendingImport?.captureId) {
         seenCaptureIds.add(pendingImport.captureId);
       }
-      const isPartial = pm.jobState === "partial"||queue?.partial;
- if(queue?.automated){
- if(queue.notice)info.textContent+="\n"+queue.notice
- void bridgeApi("/api/jobs/"+queue.requestId+"/ack","POST",{}).catch(()=>{info.textContent+="\nBridge cleanup pending expiry."})
- }
+      const isPartial = pm.jobState === "partial" || queue?.partial;
+      if (queue?.automated) {
+        if (queue.notice) info.textContent += "\n" + queue.notice;
+        void bridgeApi("/api/jobs/" + queue.requestId + "/ack", "POST", {}).catch(
+          () => {
+            info.textContent += "\nBridge cleanup pending expiry.";
+          },
+        );
+      }
       if (queue) {
         if (isPartial) {
           queue = null;
@@ -1826,27 +2496,50 @@
           isPartial ? "Partially completed" : label,
           isPartial ? "warn" : tone,
         );
+        if (stagedCapture) {
+          setClipState(
+            isPartial ? "Partially completed" : "Import completed",
+            isPartial ? "warn" : tone,
+          );
+          renderClipSummary("Import completed");
+        }
       }
     } else if (pm.jobState === "cancelled") {
       setStatusBadge("Import cancelled");
-      cancelBtn.disabled = !queue;
+      if (stagedCapture && !queue) setClipState("Import cancelled");
     } else {
       setStatusBadge("Import failed", "err");
-      cancelBtn.disabled = !queue;
+      if (stagedCapture && !queue) setClipState("Import failed", "err");
     }
-    if(!pm.done&&queue?.automated){queue=null;updateGuide();info.textContent="Figma import failed. "+pm.status}
-    if (activeTab === "img" && (pm.done || pm.jobState === "failed" || pm.jobState === "cancelled")) {
+    if (!pm.done && queue?.automated) {
+      queue = null;
+      updateGuide();
+      info.textContent = "Figma import failed. " + pm.status;
+    }
+    if (
+      activeTab === "img" &&
+      (pm.done || pm.jobState === "failed" || pm.jobState === "cancelled")
+    ) {
       reconstructBtn.hidden = false;
       reconstructBtn.disabled = false;
       reconstructCancel.hidden = true;
       reconProgress.hidden = true;
-      cancelBtn.disabled = true;
     }
     pendingImport = null;
     currentRequestId = null;
     save.hidden = !pm.done;
-    // Only focus paste box if visible (not on Image tab, not in automated bridge queue)
-    if (activeTab !== "img" && !(document.activeElement instanceof HTMLInputElement) && !field.hidden) {
+    if (stagedCapture && !queue) {
+      const checkedCount = clipVpList.querySelectorAll(
+        "input[type=checkbox]:checked",
+      ).length;
+      clipImport.disabled = checkedCount === 0;
+    }
+    syncCancelButtons();
+    if (
+      activeTab !== "img" &&
+      !isEditableInputTarget(document.activeElement) &&
+      !pasteWrap.hidden
+    ) {
       field.focus();
     }
   };

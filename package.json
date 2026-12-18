@@ -7,7 +7,7 @@
     "package": "npm run check && npm run build && npm run verify:plugin && node scripts/package.mjs && node scripts/verify-release.mjs",
     "build": "node scripts/build.mjs",
     "format": "prettier --write extension shared plugin scripts tests",
-    "check": "tsc -p extension && tsc -p plugin && node scripts/verify-docs.mjs && node scripts/verify-version.mjs",
+    "check": "tsc -p extension && tsc -p plugin && node scripts/verify-docs.mjs && node scripts/verify-version.mjs && node scripts/manifest-validator.mjs",
     "test": "npm run check && npm run build && node --test --test-concurrency=3 tests/*.test.mjs",
     "bridge": "node scripts/bridge.mjs",
     "local": "npm run build && node --test tests/local.test.mjs",
