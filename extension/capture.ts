@@ -639,6 +639,8 @@ export type CaptureOptions = {
   includeHorizontalScrollables?: boolean;
   includeVerticalScrollables?: boolean;
   loadLazyContent?: boolean;
+  generatePrototype?: boolean;
+  preserveScroll?: boolean;
   maxScrollSteps?: number;
   maxScrollDurationMs?: number;
   maxScrollItems?: number;
@@ -2265,6 +2267,12 @@ export async function captureSelection(
         includeHorizontalScrollables: includeHorizontal,
         includeVerticalScrollables: includeVertical,
         loadLazyContent,
+        ...(typeof options.generatePrototype === "boolean"
+          ? { generatePrototype: options.generatePrototype }
+          : {}),
+        ...(typeof options.preserveScroll === "boolean"
+          ? { preserveScroll: options.preserveScroll }
+          : {}),
         depth,
         deepCapture,
         maxNodes,

@@ -131,6 +131,27 @@ test("changing the settings starts a new capture instead of reusing the bundle",
     assert.match(done.status, /Captured 2 screen sizes/);
     const copied = await ui("panel");
     assert.match(copied.copy, /^Copy to Figma · Full page · 2 screen sizes/);
+    const first = bundleOf(await paste());
+    const firstIds = first.variants.map((v) => v.meta.captureId);
+
+    // Reconstruction toggles are part of the capture config key: changing one
+    // must force a fresh capture and the new option values must reach every
+    // viewport's metadata.
+    await ui("open-copy");
+    assert.equal(await ui("click-id", { id: "deep-prototype" }), true);
+    assert.equal(await ui("click-id", { id: "deep-preserve-scroll" }), true);
+    const refreshed = await captureViaUi();
+    assert.match(refreshed.status, /Captured 2 screen sizes/);
+    const toggled = bundleOf(await paste());
+    assert.notDeepEqual(
+      toggled.variants.map((v) => v.meta.captureId),
+      firstIds,
+      "changing a reconstruction option must not reuse the previous bundle",
+    );
+    for (const variant of toggled.variants) {
+      assert.equal(variant.meta.options.generatePrototype, false);
+      assert.equal(variant.meta.options.preserveScroll, false);
+    }
 
     // Scope change invalidates the cache key even though the sizes are the same.
     await ui("select", { scope: "visible" });

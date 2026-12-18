@@ -446,6 +446,12 @@ function workerCaptureOptions() {
     includeHorizontalScrollables: opts.includeHorizontalScrollables,
     includeVerticalScrollables: opts.includeVerticalScrollables,
     loadLazyContent: opts.loadLazyContent,
+    ...(typeof opts.generatePrototype === "boolean"
+      ? { generatePrototype: opts.generatePrototype }
+      : {}),
+    ...(typeof opts.preserveScroll === "boolean"
+      ? { preserveScroll: opts.preserveScroll }
+      : {}),
     maxScrollSteps: opts.maxScrollSteps,
     maxScrollDurationMs: opts.maxScrollDurationMs,
     maxScrollItems: opts.maxScrollItems,
@@ -473,6 +479,9 @@ function configSnapshot(sessionId = captureState?.id ?? makeId()): CaptureConfig
     includeHorizontalScrollables: deep && prefs.includeHorizontalScrollables,
     includeVerticalScrollables: deep && prefs.includeVerticalScrollables,
     loadLazyContent: deep && prefs.loadLazyContent,
+    ...(deep
+      ? { generatePrototype: prefs.generatePrototype, preserveScroll: prefs.preserveScroll }
+      : {}),
     maxScrollSteps: prefs.maxScrollSteps,
     maxScrollDurationMs: prefs.maxScrollDurationMs,
     maxScrollItems: prefs.maxScrollItems,

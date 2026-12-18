@@ -23,7 +23,7 @@
 <p align="center">
   <a href="#demo">Demo</a> ·
   <a href="#quick-copy-demo-a">Quick Copy</a> ·
-  <a href="#advanced-plugin-import-demo-b">Advanced import</a> ·
+  <a href="#copy-to-figma-plugin-import-demo-b">Copy to Figma import</a> ·
   <a href="#browser-design-toolkit">Browser toolkit</a> ·
   <a href="#installation">Install</a> ·
   <a href="#roadmap">Roadmap</a> ·
@@ -52,26 +52,27 @@ syncs under your own Figma plan and network.
 2. [What is To Figma?](#what-is-to-figma)
 3. [Demo](#demo)
 4. [Browser design toolkit](#browser-design-toolkit)
-5. [Quick Copy (Demo A)](#quick-copy-demo-a)
-6. [Advanced plugin import (Demo B)](#advanced-plugin-import-demo-b)
-7. [Responsive capture](#responsive-capture)
-8. [Native Auto Layout and editability](#native-auto-layout-and-editability)
-9. [Design system extraction](#design-system-extraction)
-10. [Maps and interactive states](#maps-and-interactive-states)
-11. [Image Reference](#image-reference)
-12. [Website vs Figma](#website-vs-figma)
-13. [Feature matrix](#feature-matrix)
-14. [How it works](#how-it-works)
-15. [Installation](#installation)
-16. [Quick start](#quick-start)
-17. [Localhost and private apps](#localhost-and-private-apps)
-18. [Privacy and permissions](#privacy-and-permissions)
-19. [Compatibility and known limitations](#compatibility-and-known-limitations)
-20. [Roadmap](#roadmap)
-21. [Troubleshooting](#troubleshooting)
-22. [Development and testing](#development-and-testing)
-23. [Documentation and credits](#documentation-and-credits)
-24. [License](#license)
+5. [Capture scope vs capture depth](#capture-scope-vs-capture-depth)
+6. [Quick Copy (Demo A)](#quick-copy-demo-a)
+7. [Copy to Figma plugin import (Demo B)](#copy-to-figma-plugin-import-demo-b)
+8. [Responsive capture](#responsive-capture)
+9. [Native Auto Layout and editability](#native-auto-layout-and-editability)
+10. [Design system extraction](#design-system-extraction)
+11. [Maps and interactive states](#maps-and-interactive-states)
+12. [Image Reference](#image-reference)
+13. [Website vs Figma](#website-vs-figma)
+14. [Feature matrix](#feature-matrix)
+15. [How it works](#how-it-works)
+16. [Installation](#installation)
+17. [Quick start](#quick-start)
+18. [Localhost and private apps](#localhost-and-private-apps)
+19. [Privacy and permissions](#privacy-and-permissions)
+20. [Compatibility and known limitations](#compatibility-and-known-limitations)
+21. [Roadmap](#roadmap)
+22. [Troubleshooting](#troubleshooting)
+23. [Development and testing](#development-and-testing)
+24. [Documentation and credits](#documentation-and-credits)
+25. [License](#license)
 
 ## Why To Figma?
 
@@ -167,8 +168,8 @@ CSS variables, local history and reconstructed code export are also part of the 
 of these advanced panels are covered by the Chromium suite and still need broader real-site review.
 
 The dock keeps plain text labels for Select, Inspect, Measure, Colors, Sizes and Assets, an
-always-visible status line (`Selected: ... · Quick Copy, then Ctrl/Cmd+V in Figma` or the Advanced
-Copy equivalent), and three first-run coach steps outside any popover. The three steps persist once
+always-visible status line (`Selected: ... · Quick Copy, then Ctrl/Cmd+V in Figma` or the Copy to
+Figma equivalent), and three first-run coach steps outside any popover. The three steps persist once
 dismissed and reopen from More → **How it works**. The logo is not clickable; dragging uses the
 dedicated grip. Selecting an element never starts a copy.
 
@@ -222,10 +223,11 @@ states stay in the panel for review and individual removal before export.
   become native prototype reactions (`setReactionsAsync`) with real triggers (`ON_CLICK`, `ON_HOVER`,
   `ON_PRESS`, `ON_DRAG`, `AFTER_TIMEOUT`) mapped from what was observed; `SCROLL` states are handled
   by native overflow instead of a fake click.
-- When the captured scope is one component and every variant is an observed interaction state, the
-  plugin combines them into a native Figma **component set** (`State=Default`, `State=expanded`, …)
-  using `combineAsVariants` with `CHANGE_TO` reactions and a `· State preview (Present)` instance
-  frame. States are explicitly marked **observed, not inferred** in the warning report.
+- When the captured scope is one component, it has a default variant plus one or more observed
+  interaction/component states, and at least one observed interaction exists, the plugin combines
+  them into a native Figma **component set** (`State=Default`, `State=expanded`, …) using
+  `combineAsVariants` with `CHANGE_TO` reactions and a `· State preview (Present)` instance frame.
+  States are explicitly marked **observed, not inferred** in the warning report.
 
 **Real-world acceptance on shikshagraha.org (2026-12-18, Chromium + Figma Desktop 126.13.5).** On
 the same live `.nav-menu` component (851.56 × 44), Quick Copy reported **8 text layers · 9 skipped**
@@ -503,7 +505,7 @@ the unchanged 2% gate (2.4349% on one card export), which is recorded in
 | Copy panel and route × scope | `Component` / `Full page` / `Visible area` × `Quick Copy` / `Copy to Figma` (deep capture), reason when Quick Copy is disabled for multiple sizes, upfront Full-page estimate, **Save as file**, deep capture options, Record interactions, scope reset on element selection | Verified live in Chromium on shikshagraha.org (Component, Full page estimate ~676 elements / ~3.0 MB, multi-size disabled reason, Copy to Figma), table tests (`tests/copy-cta.test.mjs`), real-dock tests and deep-capture tests (`tests/deep-capture.test.mjs`, `tests/interaction-recording.test.mjs`, `tests/plugin-deep-ui.test.mjs`); live Quick vs Deep comparison and real Figma Desktop component-state import recorded below |
 | Deep capture engine | Bounded traversal of vertical, horizontal and nested scroll containers, lazy content decoding, snap type, sticky/fixed positioning, item identities, original scroll restore, honest `captureCompleteness` / truncation reasons, disabled-axis clipping | Verified by `tests/deep-capture.test.mjs` (quick clips and reports; deep traverses, restores scroll, deduplicates items and respects budgets) and the live Shikshagraha Quick (8 text / 9 skipped) vs Deep (2 observed variants, 12 text in expanded state, 2 reactions) comparison |
 | Native scroll frames and carousel structure | Fixed-size clipping frames with inner scroll content, `overflowDirection` HORIZONTAL/VERTICAL/BOTH, sticky/fixed children via `numberOfFixedChildren`, optional viewport-height full-page scroll wrapper, frozen observed-state snapshots | Plugin API contract tests in `tests/deep-capture.test.mjs` and `tests/viewports.test.mjs` pass; manual Present-mode scroll playback and vector editing in Figma Desktop remain open |
-| Interaction recording and observed states | Explicit Start/Stop/Discard recording bar, click/hover/focus/expandable/carousel state capture, review list with per-state Remove, dedupe into at most 12 states, blocked sensitive/form/payment/delete/navigation actions | Verified by `tests/interaction-recording.test.mjs` (blocked Delete account and password input, review/remove/discard, exported bundle shape) and live Shikshagraha Media dropdown recording (`Expanded · Media`, 2 observed transitions) |
+| Interaction recording and observed states | **Record interactions** start, **Stop & keep**, **Discard** recording bar, click/hover/focus/expandable/carousel state capture, review list with per-state Remove, dedupe into at most 12 states, blocked sensitive/form/payment/delete/navigation actions | Verified by `tests/interaction-recording.test.mjs` (blocked Delete account and password input, review/remove/discard, exported bundle shape) and live Shikshagraha Media dropdown recording (`Expanded · Media`, 2 observed transitions) |
 | Prototype reactions and component states | `setReactionsAsync` with observed trigger mapping, destination validation, `CHANGE_TO` inside native variant sets, observed variant component set + Present preview instance, map-state reactions retained | Verified by `tests/deep-capture.test.mjs`, `tests/map-prototype.test.mjs`, `tests/plugin-deep-ui.test.mjs`; live Shikshagraha bundle imported in Figma Desktop 126.13.5 with 2 observed variants, 2 reactions created, component set and preview instance (57 layers · 20 text · 19 Auto Layout, 2 overflowing text boxes reported). Manual Present playback remains open |
 | Quick Copy | Native Figma Kiwi `text/html` clipboard payload + `text/html` MIME popup fallback for single-viewport selections, called **Quick Copy (Beta)** in the UI | Browser Kiwi round-trip verified in Chromium/Edge; 0.3.15 live Shikshagraha full page: **12,918,245 bytes**, 704 Kiwi nodes, **179 text nodes, 0 empty fills, 25 rich-run nodes**; 0.3.15 component paste verified in Figma Desktop 126.13.5 (1152 × 555.22 Hug frame, native layers). Full-page/multi-size Desktop paste pending |
 | Copy to Figma | `TO-FIGMA/1` bundles through clipboard, popup fallback, file or bridge with transactional renderer and diagnostics | Verified in Chromium/Edge + contract plugin on shikshagraha.org (`13.77 MB` earlier full-page bundle; 0.3.15 live component: `2,081,583` bytes, 31 layers, 6 text, 6 assets); 0.3.15 component imported in Figma Desktop 126.13.5: **31 layers · 6 text · 13 Auto Layout · 6/6 assets · 0.41 px max error**, 0 overlaps/overflow. 0.3.15 live 3-viewport saved-bundle import in Figma Desktop 126.13.5: **2,185 layers · 589 text · 852 Auto Layout · 3 SVG · 23 styles**, 95/95 assets, 8,187.22 px max error, 10 overlaps/66 overflow, status **Imported with structural defects**; Extract components on: **2,069 layers · 73 components** |
@@ -531,7 +533,7 @@ extension/capture.ts + shared/ schema, layout, sizing, style
         ├──► Quick Copy  -> extension/figma-clipboard.ts -> Figma Kiwi text/html -> Ctrl/Cmd+V
         │
         └──► Copy to Figma -> TO-FIGMA/1 bundle (clipboard, file or loopback bridge)
-                                      chosen in the Copy panel (route × Component/Full page/Visible area)
+                                      chosen in the Copy panel (route × depth × Component/Full page/Visible area)
                                       │
                                       ▼
                          plugin/main.ts + plugin/render.ts
@@ -727,6 +729,7 @@ npm run build          # bundle extension and plugin, run SES bundle gate
 npm run verify:plugin  # explicit Figma bundle compatibility gate
 npm test               # check, build, and full automated suite
 npm run package        # build + ZIPs + SHA256SUMS + release verification
+npm run media:deep     # regenerate deep-capture browser screenshots from live shikshagraha.org
 ```
 
 The automated suite uses Playwright in Chromium/Edge against the exact built extension and a Figma
@@ -748,8 +751,9 @@ fixtures exist only as labelled test inputs and are never shipped as product evi
 - [docs/image-reference-audit.md](docs/image-reference-audit.md) — Image Reference pipeline and limits
 - [docs/decisions.md](docs/decisions.md) — product and architecture decisions
 - [docs/audits/ui-redesign-spec.md](docs/audits/ui-redesign-spec.md) — compact dock design notes
-- [scripts/media.mjs](scripts/media.mjs), [scripts/social-preview.mjs](scripts/social-preview.mjs) —
-  media and social preview generation inputs (see docs/testing.md for the capture protocol)
+- [scripts/media.mjs](scripts/media.mjs), [scripts/media-deep.mjs](scripts/media-deep.mjs),
+  [scripts/social-preview.mjs](scripts/social-preview.mjs) — media and social preview generation
+  inputs (see docs/testing.md for the capture protocol)
 
 Shikshagraha ([shikshagraha.org](https://shikshagraha.org/) and
 [dashboard.shikshagraha.org](https://dashboard.shikshagraha.org/)) is credited as the real

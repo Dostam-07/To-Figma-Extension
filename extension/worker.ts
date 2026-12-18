@@ -359,6 +359,12 @@ async function runSessionJob(
           ? { includeVerticalScrollables: options.includeVerticalScrollables }
           : {}),
         ...(typeof options.loadLazyContent === "boolean" ? { loadLazyContent: options.loadLazyContent } : {}),
+        ...(typeof options.generatePrototype === "boolean"
+          ? { generatePrototype: options.generatePrototype }
+          : {}),
+        ...(typeof options.preserveScroll === "boolean"
+          ? { preserveScroll: options.preserveScroll }
+          : {}),
         ...(Number(options.maxScrollSteps) > 0 ? { maxScrollSteps: Number(options.maxScrollSteps) } : {}),
         ...(Number(options.maxScrollDurationMs) > 0
           ? { maxScrollDurationMs: Number(options.maxScrollDurationMs) }
@@ -441,6 +447,12 @@ async function runSessionJob(
             : {}),
           ...(typeof session.config.loadLazyContent === "boolean"
             ? { loadLazyContent: session.config.loadLazyContent }
+            : {}),
+          ...(typeof session.config.generatePrototype === "boolean"
+            ? { generatePrototype: session.config.generatePrototype }
+            : {}),
+          ...(typeof session.config.preserveScroll === "boolean"
+            ? { preserveScroll: session.config.preserveScroll }
             : {}),
           ...(session.config.maxScrollSteps ? { maxScrollSteps: session.config.maxScrollSteps } : {}),
           ...(session.config.maxScrollDurationMs

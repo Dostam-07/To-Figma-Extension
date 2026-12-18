@@ -44,6 +44,8 @@ export type JobOptions = {
   includeHorizontalScrollables?: boolean;
   includeVerticalScrollables?: boolean;
   loadLazyContent?: boolean;
+  generatePrototype?: boolean;
+  preserveScroll?: boolean;
   maxScrollSteps?: number;
   maxScrollDurationMs?: number;
   maxScrollItems?: number;

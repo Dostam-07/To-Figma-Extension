@@ -49,6 +49,8 @@ export type CaptureConfig = {
   includeHorizontalScrollables?: boolean;
   includeVerticalScrollables?: boolean;
   loadLazyContent?: boolean;
+  generatePrototype?: boolean;
+  preserveScroll?: boolean;
   maxScrollSteps?: number;
   maxScrollDurationMs?: number;
   maxScrollItems?: number;
@@ -207,6 +209,8 @@ export function configKey(config: CaptureConfig): string {
     includeHorizontalScrollables: config.includeHorizontalScrollables,
     includeVerticalScrollables: config.includeVerticalScrollables,
     loadLazyContent: config.loadLazyContent,
+    generatePrototype: config.generatePrototype,
+    preserveScroll: config.preserveScroll,
     maxScrollSteps: config.maxScrollSteps,
     maxScrollDurationMs: config.maxScrollDurationMs,
     maxScrollItems: config.maxScrollItems,

@@ -224,12 +224,17 @@ test("the extension captures desktop, tablet and mobile in one job", async (t) =
       );
       assert.ok(message.report.variablesCreated < 40);
 
-      // 4. Mobile only: one frame, no desktop tree.
+      // 4. Mobile only: one frame, no desktop tree. Preserve/prototype options
+      // toggled in the panel must travel through the viewport worker into the
+      // variant metadata (not silently revert to defaults).
       await ui("select", {
         on: ["mobile"],
         off: ["desktop", "tablet-portrait"],
         custom: false,
       });
+      await ui("open-copy");
+      assert.equal(await ui("click-id", { id: "deep-prototype" }), true);
+      assert.equal(await ui("click-id", { id: "deep-preserve-scroll" }), true);
       const mobileOnly = await ui("panel");
       // The previous session used different settings, so it must not be reused.
       assert.match(mobileOnly.copy, /^Copy to Figma · Full page/);
@@ -240,6 +245,16 @@ test("the extension captures desktop, tablet and mobile in one job", async (t) =
         singleBundle.variants?.[0]?.viewport ?? singleBundle.meta.viewport;
       assert.equal(singleViewport.width, 390);
       assert.equal(singleBundle.variants?.length ?? 0, 1);
+      assert.equal(
+        singleBundle.variants[0].meta.options.generatePrototype,
+        false,
+        "generatePrototype toggle reaches the viewport worker",
+      );
+      assert.equal(
+        singleBundle.variants[0].meta.options.preserveScroll,
+        false,
+        "preserveScroll toggle reaches the viewport worker",
+      );
 
       // 5. Custom viewport next to a preset.
       await ui("select", {
