@@ -83,7 +83,7 @@ syncs under your own Figma plan and network.
   history, onboarding/shortcuts, capture locks/pairing) and `alarms` (optional bridge pairing
   heartbeat). The optional bridge binds only to IPv4 loopback.
 - **Two transfer routes, three scopes.** Every capture is **Component**, **Full page** or **Visible
-  area**. **Quick Copy** (Beta; awaiting 0.3.15 Figma Desktop re-verification) writes native Figma
+  area**. **Quick Copy** (Beta; 0.3.15 component paste re-verified in Figma Desktop, full-page/multi-size canvas paste still open) writes native Figma
   `text/html` Kiwi data for one screen size without a plugin; Full page shows an upfront layer/size
   estimate, enforces node and byte limits, and reports truncation. **Advanced Copy** sends a
   `TO-FIGMA/1` bundle (via clipboard, popup fallback, saved file or optional localhost bridge) to
@@ -344,7 +344,12 @@ extraction was left off (see the open defect above).
 Token provenance is still partial: values are created from captured sources, but a token is not yet
 guaranteed to carry a complete CSS origin and aliases are not merged with existing library styles.
 Variable modes depend on the Figma plan; when variables are unavailable the plugin falls back to
-styles and reports that. The **Design System Only** mode exists but still needs its own desktop trial.
+styles and reports that. The **Design System Only** mode was trialled in Figma Desktop 126.13.5 on
+0.3.15: with **Reusable components** off, the new page stayed completely empty (zero layers) while
+the extracted Type, Inferred/Token and Effect styles stayed in the file; with it on, the page held
+**68 component masters** and no screen layout frames after the temporary layout scaffolding was
+removed. The Figma plan rejected Variables in that trial (`in addMode: Limited to 1 modes only`) and
+the plugin fell back to Styles with that warning. Source CSS provenance and aliases remain open.
 
 ## Maps and interactive states
 
@@ -424,11 +429,11 @@ the unchanged 2% gate (2.4349% on one card export), which is recorded in
 | Compact browser dock | Closed-shadow single-row dock with text labels, separate drag grip, always-visible status line, first-run coach marks, dark/light themes, and single Copy panel | Implemented and verified live in Chromium on shikshagraha.org (0.3.15 fresh media above) and by `tests/discoverability.test.mjs` / `tests/toolkit-dock.test.mjs`; narrow widths collapse labels, dragged docks keep popovers anchored and expanded Screen Sizes rows stay readable |
 | Copy panel and route × scope | `Component` / `Full page` / `Visible area` × `Quick Copy` / `Advanced Copy`, reason when Quick Copy is disabled for multiple sizes, upfront Full-page estimate, **Save as file**, scope reset on element selection | Verified live in Chromium on shikshagraha.org (Component, Full page estimate ~676 elements / ~3.0 MB, multi-size disabled reason, Advanced Copy), table tests (`tests/copy-cta.test.mjs`) and real-dock tests; Figma Desktop acceptance pending |
 | Quick Copy | Native Figma Kiwi `text/html` clipboard payload + `text/html` MIME popup fallback for single-viewport selections, called **Quick Copy (Beta)** in the UI | Browser Kiwi round-trip verified in Chromium/Edge; 0.3.15 live Shikshagraha full page: **12,918,245 bytes**, 704 Kiwi nodes, **179 text nodes, 0 empty fills, 25 rich-run nodes**; 0.3.15 component paste verified in Figma Desktop 126.13.5 (1152 × 555.22 Hug frame, native layers). Full-page/multi-size Desktop paste pending |
-| Advanced Copy | `TO-FIGMA/1` bundles through clipboard, popup fallback, file or bridge with transactional renderer and diagnostics | Verified in Chromium/Edge + contract plugin on shikshagraha.org (`13.77 MB` earlier full-page bundle; 0.3.15 live component: `2,081,583` bytes, 31 layers, 6 text, 6 assets); 0.3.15 component imported in Figma Desktop 126.13.5: **31 layers · 6 text · 13 Auto Layout · 6/6 assets · 0.41 px max error**, 0 overlaps/overflow. Full-page/multi-viewport Desktop re-verification pending |
-| Capture fidelity and reporting | Settle step (fonts, finite animations, scroll reveals, skeleton/loading detection), text-integrity counters, hidden-text retry, font style candidates, grouped warnings detail | Live 0.3.15 Chromium full page on shikshagraha.org: **179 of 187 visible DOM text nodes (95.7%)**, 35 skipped (24 visibility, 11 display), 0 empty fills, 25 rich-run nodes; warnings panel shows 5 groups; page still hit the settle cap warning. 0.3.15 component Desktop import: 6 text, 0 overlaps, 0 overflow; full-page Desktop acceptance pending |
+| Advanced Copy | `TO-FIGMA/1` bundles through clipboard, popup fallback, file or bridge with transactional renderer and diagnostics | Verified in Chromium/Edge + contract plugin on shikshagraha.org (`13.77 MB` earlier full-page bundle; 0.3.15 live component: `2,081,583` bytes, 31 layers, 6 text, 6 assets); 0.3.15 component imported in Figma Desktop 126.13.5: **31 layers · 6 text · 13 Auto Layout · 6/6 assets · 0.41 px max error**, 0 overlaps/overflow. 0.3.15 live 3-viewport saved-bundle import in Figma Desktop 126.13.5: **2,185 layers · 589 text · 852 Auto Layout · 3 SVG · 23 styles**, 95/95 assets, 8,187.22 px max error, 10 overlaps/66 overflow, status **Imported with structural defects**; Extract components on: **2,069 layers · 73 components** |
+| Capture fidelity and reporting | Settle step (fonts, finite animations, scroll reveals, skeleton/loading detection), text-integrity counters, hidden-text retry, font style candidates, grouped warnings detail | Live 0.3.15 Chromium full page on shikshagraha.org: **179 of 187 visible DOM text nodes (95.7%)**, 35 skipped (24 visibility, 11 display), 0 empty fills, 25 rich-run nodes; warnings panel shows 5 groups; page still hit the settle cap warning. 0.3.15 component Desktop import: 6 text, 0 overlaps, 0 overflow; live 3-viewport Desktop import: 589 text with real structural findings (10 overlaps, 66 overflow). Full-page Quick Copy canvas paste in Desktop pending |
 | Responsive capture | Up to 12 viewports in one job, live resizes, restore in `finally`, retry/cancel, partial session recovery | Verified in Chromium/Edge tests and on the real Shikshagraha 3-viewport job; restore verified |
 | Native Auto Layout | Inferred row/column stacks, Hug/Fill/Fixed sizing, margins, wrapping, alignment | Verified in Figma Desktop edit trial (186 → 238 px Hug reflow and undo/redo) |
-| Design system extraction | Paint/text styles and `To Figma · Tokens` collection; optional Design System Only | Implemented, verification pending — 82 styles / 70 variables created in a prior Figma Desktop import; provenance, aliases and Design System Only still open |
+| Design system extraction | Paint/text styles and `To Figma · Tokens` collection; optional Design System Only | Verified in Figma Desktop 126.13.5 on 0.3.15 Design System Only: tokens-only left the page empty with zero layers while styles persisted; components-on kept **68 component masters** and no screen layout frames; earlier import created 82 styles / 70 variables. Figma plan Variables fallback reported; source CSS provenance and aliases still open |
 | Maps and interactive states | Raster base where required, native DOM/vectors, inline SVG map hover states and prototype reactions | Verified on Shikshagraha dashboard in Figma Desktop (1,089 layers, 4 reactions); playback/manual editing still open |
 | Image Reference | Raster import and offline pixel segmentation reconstruction with geometric text blocks | Verified in Figma Desktop on a real section screenshot; full-viewport screenshots can yield zero regions; OCR not implemented |
 | Localhost bridge | Optional authenticated loopback service for URL capture of local apps | Implemented; browser/recorder tests pass; desktop URL workflow still needs broader trials |
@@ -587,11 +592,12 @@ limits in the current build:
 - **Implemented and verified (automated & prior Desktop baseline):** Figma plugin contract & SES startup gates,
   packaging & archive parity verification, browser capture & popup fallback in Chromium/Edge on
   shikshagraha.org, native text ownership and Auto Layout reflow in prior Figma Desktop trials.
-- **Implemented, verification pending (0.3.15 full-page/multi-viewport Desktop and open items):**
-  fresh component Quick Copy and Advanced Copy imports were re-verified in Figma Desktop 126.13.5;
-  full-page and multi-viewport 0.3.15 Desktop trials, component extraction desktop re-verification
-  after the stale node-id regression fix, bridge URL workflow, Design System Only mode, and manual
-  prototype playback remain open.
+- **Implemented, verification pending (remaining 0.3.15 open items):**
+  fresh component Quick Copy and Advanced Copy imports, the live 3-viewport saved-bundle import with
+  and without **Extract components** (73 components created), and **Design System Only** (zero layers
+  tokens-only; 68 component masters with layout scaffolding removed) were verified in Figma Desktop
+  126.13.5. Full-page/multi-size Quick Copy canvas paste, bridge URL workflow, semantic token
+  provenance, and manual prototype playback/vector editing remain open.
 - **In progress:** semantic token provenance, map state selector/preview.
 - **Planned:** semantic document-flow Auto Layout, intrinsic/fractional CSS Grid tracks, full
   pseudo-elements, theme/locale capture, batch tabs, non-destructive re-import, local API/MCP and

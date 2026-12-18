@@ -625,14 +625,67 @@ export async function render(
         }
       }
 
-      // Skip layout positioning for design system only
-      const liveNodes = survivingMade.filter((n) => !n.removed);
+      // Design System Only: keep only extracted component masters on the page.
+      // Screen layout frames are temporary scaffolding and must not be left behind.
+      const masters: ComponentNode[] = [];
+      if (options.components) {
+        const collectTopComponents = (node: SceneNode) => {
+          if (node.removed || node.type === "INSTANCE") return;
+          if (node.type === "COMPONENT") {
+            masters.push(node);
+            return;
+          }
+          if ("children" in node) for (const child of [...node.children]) collectTopComponents(child);
+        };
+        for (const root of allNodes) collectTopComponents(root);
+        let cursorX = 0;
+        let cursorY = 0;
+        let rowHeight = 0;
+        for (const master of masters) {
+          try {
+            page.appendChild(master);
+            const width = master.width;
+            const height = master.height;
+            if (cursorX > 0 && cursorX + width > 4800) {
+              cursorX = 0;
+              cursorY += rowHeight + 80;
+              rowHeight = 0;
+            }
+            master.x = cursorX;
+            master.y = cursorY;
+            cursorX += width + 80;
+            rowHeight = Math.max(rowHeight, height);
+          } catch {
+            warnings.add(master.name + " · Component master could not be kept outside the screen layout");
+          }
+        }
+      }
+      for (const root of allNodes) {
+        try {
+          if (!root.removed) root.remove();
+        } catch {
+          // Temporary scaffolding may already have been removed with a component conversion.
+        }
+      }
+      const remaining: SceneNode[] = [];
+      const countRemaining = (node: SceneNode) => {
+        if (node.removed) return;
+        remaining.push(node);
+        if ("children" in node) for (const child of node.children) countRemaining(child);
+      };
+      for (const master of masters) countRemaining(master);
+      const liveNodes = remaining.filter((n) => !n.removed);
       const liveTexts = liveNodes.filter((n) => n.type === "TEXT").length;
 
+      const summaryParts = [
+        stylesCreated ? `${stylesCreated} styles` : "",
+        variablesCreated ? `${variablesCreated} variables` : "",
+        componentsCreated ? `${componentsCreated} components` : "",
+      ].filter(Boolean);
       const summary = [
-        `${stylesCreated ? `${stylesCreated} styles` : ""}${variablesCreated ? ` · ${variablesCreated} variables` : ""}${componentsCreated ? ` · ${componentsCreated} components` : ""}`,
+        summaryParts.join(" · ") || "Design system extracted",
         ...warnings,
-      ].join("\n") || "Design system extracted";
+      ].join("\n");
 
       const report = {
         jobState: "completed" as JobState,
@@ -662,7 +715,7 @@ export async function render(
         substitutions: [],
         warnings: [...warnings],
       };
-      return { root: figma.createFrame(), roots: [], summary, report, jobState: "completed" };
+      return { roots: [], summary, report, jobState: "completed" };
     }
 
     // Filter variants if specific viewport indices are selected

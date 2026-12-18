@@ -132,7 +132,23 @@ export function plugin({ rejectFonts = false, drift = false, availableFonts = ["
   }
   const figma = {
     mixed: Symbol("mixed"),
-    currentPage: { id: "page", selection: [], children: [] },
+    currentPage: {
+      id: "page",
+      type: "PAGE",
+      selection: [],
+      children: [],
+      appendChild(child) {
+        const page = figma.currentPage;
+        const old = child.parent?.children;
+        if (old?.includes(child)) old.splice(old.indexOf(child), 1);
+        else {
+          const pi = page.children.indexOf(child);
+          if (pi >= 0) page.children.splice(pi, 1);
+        }
+        child.parent = page;
+        page.children.push(child);
+      },
+    },
     viewport: { center: { x: 400, y: 400 }, scrollAndZoomIntoView() {} },
     createFrame: () => {
       const n = make("FRAME");

@@ -483,4 +483,48 @@ test("Clipboard reconstruction settings produce corresponding Figma node, Auto L
     !resStale.report.warnings.some((w) => /Component extraction stopped early|Layout audit skipped/.test(w)),
     `Stale child handles should be skipped per group, not abort extraction: ${JSON.stringify(resStale.report.warnings)}`,
   );
+
+  // Configuration 4: Design System Only with tokens/styles must leave zero page layers.
+  const pDsTokens = await makeCloneableFigma(["Inter", "Roboto"]);
+  await pDsTokens.send({
+    type: "import-ds",
+    requestId: "req-ds-tokens",
+    raw,
+    options: { designSystem: true, components: false },
+  });
+  const resDsTokens = pDsTokens.messages.at(-1);
+  assert.equal(resDsTokens.done, true, resDsTokens.status);
+  assert.equal(resDsTokens.jobState, "completed", resDsTokens.status);
+  assert.equal(
+    pDsTokens.figma.currentPage.children.length,
+    0,
+    "Design System Only with tokens only must remove temporary layout frames and leave zero page layers",
+  );
+
+  // Configuration 5: Design System Only with components keeps only component masters on the page.
+  const pDsComponents = await makeCloneableFigma(["Inter", "Roboto"]);
+  await pDsComponents.send({
+    type: "import-ds",
+    requestId: "req-ds-comps",
+    raw,
+    options: { designSystem: true, components: true },
+  });
+  const resDsComponents = pDsComponents.messages.at(-1);
+  assert.equal(resDsComponents.done, true, resDsComponents.status);
+  assert.equal(resDsComponents.jobState, "completed", resDsComponents.status);
+  assert.ok(resDsComponents.report.componentsCreated > 0, "Expected components in Design System Only mode");
+  const topLevel = pDsComponents.figma.currentPage.children;
+  assert.ok(topLevel.length > 0, "Expected component masters on the page");
+  assert.ok(
+    topLevel.every((node) => node.type === "COMPONENT"),
+    `Expected only component masters at page top level, got ${topLevel.map((n) => n.type).join(", ")}`,
+  );
+  assert.ok(
+    topLevel.every((node) => node.parent === pDsComponents.figma.currentPage),
+    "Component masters should be appended to the current page",
+  );
+  assert.ok(
+    !resDsComponents.status.startsWith("·"),
+    `Design System summary must not start with a dangling separator: ${resDsComponents.status.split("\n")[0]}`,
+  );
 });

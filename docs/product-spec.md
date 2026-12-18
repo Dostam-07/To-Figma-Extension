@@ -33,7 +33,7 @@ Keep **Quick Copy (Beta)** fast with zero mandatory setup, and gate advanced wor
 | Advanced Copy | Component, Full page, or Visible area; up to 12 screen sizes; vectors, tokens, map states | Needs the To Figma plugin; bundled through clipboard, popup fallback, file or loopback bridge |
 | Full Page | Complete accessible document and mounted scrollables | Quick Copy shows an estimate and switches to Advanced Copy when over node/byte budgets; Advanced Copy is preferred for full-site detail; pixel diff is an investigation signal (see [testing.md](testing.md)) |
 | Responsive Capture | Multiple independent renders at Desktop/Web, Tablet, Mobile, extra presets and custom sizes | Requires opt-in viewport emulation (CDP) or real window resize; never fake by scaling one frame |
-| Design System Only | CSS custom properties, tokens, typography/color styles, variables | Runs as the plugin's **Design system only** tab; alias reuse, provenance and desktop acceptance remain pending |
+| Design System Only | CSS custom properties, tokens, typography/color styles, variables | Runs as the plugin's **Design system only** tab; 0.3.15 Figma Desktop 126.13.5 trials verified zero page layers with tokens-only and component masters only with components on; alias reuse and provenance remain open |
 | Complete Capture | Responsive layouts + multi-theme modes + states + components + design foundations | Final phase after component, theme, and variable pipelines pass |
 
 ## Capability status

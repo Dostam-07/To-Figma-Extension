@@ -261,22 +261,28 @@ figma.ui.onmessage = async (message) => {
       fallbackFont: typeof message.fallbackFont === "string" ? message.fallbackFont : undefined,
     });
     const targets =
-      "roots" in result && result.roots.length ? result.roots : [result.root];
-    if (message.placeAfter && previous) {
-      let nextX = Math.round(previous.x + previous.width + 72);
-      for (const node of targets) {
-        node.x = nextX;
-        node.y = Math.round(previous.y);
-        nextX += Math.round(node.width) + 72;
+      "roots" in result && result.roots.length
+        ? result.roots
+        : "root" in result && result.root
+          ? [result.root]
+          : [];
+    if (targets.length) {
+      if (message.placeAfter && previous) {
+        let nextX = Math.round(previous.x + previous.width + 72);
+        for (const node of targets) {
+          node.x = nextX;
+          node.y = Math.round(previous.y);
+          nextX += Math.round(node.width) + 72;
+        }
       }
-    }
-    last = targets[targets.length - 1];
-    figma.currentPage.selection = targets;
-    const safeZoomTargets = targets.filter(
-      (n) => !n.removed && n.width <= 16384 && n.height <= 16384,
-    );
-    if (safeZoomTargets.length) {
-      figma.viewport.scrollAndZoomIntoView(safeZoomTargets);
+      last = targets[targets.length - 1];
+      figma.currentPage.selection = targets;
+      const safeZoomTargets = targets.filter(
+        (n) => !n.removed && n.width <= 16384 && n.height <= 16384,
+      );
+      if (safeZoomTargets.length) {
+        figma.viewport.scrollAndZoomIntoView(safeZoomTargets);
+      }
     }
     figma.commitUndo();
     reply({
