@@ -48,3 +48,48 @@ test("a background needs an asset or SVG markup", () => {
     /Invalid or incomplete v1 capture/,
   );
 });
+
+test("observed interaction transitions can target the default variant", () => {
+  const root = layer({ name: "Menu" });
+  const base = { version: 1, root, warnings: [], assets: [] };
+  const raw =
+    "TO-FIGMA/1 " +
+    JSON.stringify({
+      ...base,
+      variants: [
+        { label: "Default", viewport: { width: 390, height: 844 }, root, kind: "viewport", baseVariant: 0 },
+        {
+          label: "Expanded · Menu",
+          viewport: { width: 390, height: 844 },
+          root,
+          kind: "interaction",
+          baseVariant: 0,
+          state: "expanded",
+          observed: true,
+        },
+      ],
+      interactions: [
+        {
+          variant: 1,
+          fromVariant: 0,
+          layerPath: [0],
+          trigger: "ON_CLICK",
+          action: "NAVIGATE",
+          state: "expanded",
+          observed: true,
+        },
+        {
+          variant: 0,
+          fromVariant: 1,
+          layerPath: [0],
+          trigger: "ON_CLICK",
+          action: "NAVIGATE",
+          state: "default",
+          observed: true,
+        },
+      ],
+    });
+  const data = unpack(raw);
+  assert.equal(data.interactions[1].variant, 0);
+  assert.equal(data.interactions[1].fromVariant, 1);
+});

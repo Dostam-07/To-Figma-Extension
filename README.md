@@ -82,12 +82,16 @@ syncs under your own Figma plan and network.
   uses `activeTab` and `scripting`, plus documented local `storage` (preferences, dock position,
   history, onboarding/shortcuts, capture locks/pairing) and `alarms` (optional bridge pairing
   heartbeat). The optional bridge binds only to IPv4 loopback.
-- **Two transfer routes, three scopes.** Every capture is **Component**, **Full page** or **Visible
-  area**. **Quick Copy** (Beta; 0.3.15 component paste re-verified in Figma Desktop, full-page/multi-size canvas paste still open) writes native Figma
-  `text/html` Kiwi data for one screen size without a plugin; Full page shows an upfront layer/size
-  estimate, enforces node and byte limits, and reports truncation. **Advanced Copy** sends a
-  `TO-FIGMA/1` bundle (via clipboard, popup fallback, saved file or optional localhost bridge) to
-  the companion plugin for several screen sizes, design tokens, vectors, map states and diagnostics.
+- **Two transfer routes, two capture depths, three scopes.** Scope (Component, Full page, Visible
+  area) and depth are independent choices. **Quick Copy** (Beta; 0.3.15 component paste
+  re-verified in Figma Desktop, full-page/multi-size canvas paste still open) captures only the
+  currently rendered visual state for one screen size and writes native Figma `text/html` Kiwi data
+  without a plugin; Full page shows an upfront layer/size estimate, enforces node and byte limits,
+  and reports truncation. **Copy to Figma** performs a deep structural capture
+  (`depth: "deep"`) inside the selected scope and sends a `TO-FIGMA/1` bundle (via clipboard, popup
+  fallback, saved file or optional localhost bridge) to the companion plugin for several screen
+  sizes, scroll containers, lazy content, recorded interaction states, design tokens, vectors, map
+  states and diagnostics. Neither mode silently changes scope or transfer route.
 - **A browser design toolkit, not just an export button.** Inspect computed and authored CSS, measure
   spacing, sample colours and tokens, browse assets, switch the floating dock between dark and light,
   and preview responsive viewports before capturing.
@@ -100,13 +104,18 @@ To Figma is a Manifest V3 browser extension plus a Figma Desktop development plu
 live DOM, computed CSS, geometry, text ranges, loaded assets and supported graphical surfaces of a
 page, normalises that data into a shared capture schema, and feeds two output paths from one engine:
 
-1. **Quick Copy** serialises a compact selection into Figma's Kiwi format inside `text/html`, so a
-   normal paste on a Figma canvas creates a native frame. This is designed for one element, card or
-   small subtree with no plugin or bridge running.
-2. **Advanced Copy** writes a checksummed `TO-FIGMA/1` bundle that the plugin renders with Smart
-   Auto Layout, optional multi-viewport frames, design-system generation, SVG vectors and an import
-   report. One Copy panel labels the primary action with the current route and scope, disables Quick
-   Copy with a reason when several screen sizes are selected, and keeps Component/Full page/Visible
+1. **Quick Copy** is the fast visual capture path: it serialises the currently rendered visual
+   state of a compact selection into Figma's Kiwi format inside `text/html`, so a normal paste on a
+   Figma canvas creates a native frame. It never traverses display:none menus, offscreen scrollable
+   content or extra interaction states. This is designed for one element, card or small subtree
+   with no plugin or bridge running.
+2. **Copy to Figma** is the deep capture path: it writes a checksummed `TO-FIGMA/1` bundle that the
+   plugin renders with Smart Auto Layout, optional multi-viewport frames, native scroll containers,
+   recorded interaction states, design-system generation, SVG vectors and an import report. Deep
+   capture stays inside the chosen scope: it never captures outside the selected element, never
+   invents inaccessible content, and reports traversal limits honestly in `meta.captureCompleteness`.
+   One Copy panel labels the primary action with the current route and scope, disables Quick Copy
+   with a reason when several screen sizes are selected, and keeps Component/Full page/Visible
    scope per copy while remembering only the route preference.
 
 The current build is a toolkit in active development, not a pixel-perfect screenshot converter. The
@@ -143,11 +152,13 @@ host page's CSS cannot leak in, and supports a dark and light theme.
 | <img src="docs/media/color-picker.png" alt="Colour and CSS token panel with swatches and EyeDropper control" width="520"> | <img src="docs/media/asset-browser.png" alt="Asset browser popover listing image assets found on the page" width="520"> |
 | <sub>Colour and token panel with eyedropper.</sub> | <sub>Asset browser: 80 real image assets found on the page.</sub> |
 | <img src="docs/media/first-run-coach.png" alt="First-run three-step coach marks above the compact dock on shikshagraha.org" width="520"> | <img src="docs/media/responsive-popover.png" alt="Responsive viewport popover showing Desktop, Tablet portrait and Mobile choices on the live page" width="520"> |
-| <sub>First-run coach marks: Pick what to copy, Choose Quick Copy or Advanced Copy, Paste in Figma.</sub> | <sub>Screen size selection in the compact dock.</sub> |
+| <sub>First-run coach marks: Pick what to copy, Choose Quick Copy or Copy to Figma, Paste in Figma.</sub> | <sub>Screen size selection in the compact dock.</sub> |
 | <img src="docs/media/copy-panel-quick.png" alt="Copy panel on shikshagraha.org with Component selected, Quick Copy active and the Quick Copy · Component button" width="520"> | <img src="docs/media/copy-panel-fullpage.png" alt="Copy panel with Full page selected showing the upfront Quick Copy estimate of 676 elements and about 3 MB" width="520"> |
 | <sub>Copy panel: Quick Copy × Component.</sub> | <sub>Full page Quick Copy shows the upfront estimate and limits.</sub> |
-| <img src="docs/media/copy-panel-multi-disabled.png" alt="Copy panel with three screen sizes selected, Quick Copy disabled with a one-line reason and Advanced Copy · Full page · 3 screen sizes shown" width="520"> | <img src="docs/media/copy-panel-advanced.png" alt="Copy panel with Advanced Copy active showing screen-size chips and Save as file" width="520"> |
-| <sub>Multiple screen sizes disable Quick Copy with a reason and switch the CTA to Advanced Copy.</sub> | <sub>Advanced Copy options: size chips and Save as file.</sub> |
+| <img src="docs/media/copy-panel-multi-disabled.png" alt="Copy panel with three screen sizes selected, Quick Copy disabled with a one-line reason and Copy to Figma CTA for 3 screen sizes" width="520"> | <img src="docs/media/copy-panel-copy-to-figma.png" alt="Copy panel on shikshagraha.org with Copy to Figma active, deep capture options and Record interactions controls" width="520"> |
+| <sub>Multiple screen sizes disable Quick Copy with a reason and switch the CTA to Copy to Figma.</sub> | <sub>Copy to Figma options: deep capture, size chips, Save as file and Record interactions.</sub> |
+| <img src="docs/media/record-bar.png" alt="Recording interactions bar at the bottom of a live shikshagraha.org page with Stop and keep and Discard controls" width="520"> | <img src="docs/media/record-interactions.png" alt="Copy panel after recording the Media dropdown on shikshagraha.org showing the observed Expanded · Media state" width="520"> |
+| <sub>Recording interactions: explicit Start, Stop and keep, Discard.</sub> | <sub>Observed state list after stopping: one Expanded · Media state ready to export.</sub> |
 | <img src="docs/media/warnings-details.png" alt="Capture Details and Warnings panel showing grouped Text and Readiness, Fonts and Images and Vectors notices from a live Shikshagraha full-page capture" width="520"> | <img src="docs/media/warnings-details-bottom.png" alt="Scrolled warnings panel showing the Size and Limits and Layout and Styles groups" width="520"> |
 | <sub>Grouped warnings detail from the live full-page capture (scrolled top).</sub> | <sub>Scrolled to the bottom groups of the same report.</sub> |
 
@@ -162,13 +173,75 @@ dismissed and reopen from More → **How it works**. The logo is not clickable; 
 dedicated grip. Selecting an element never starts a copy.
 
 **Copy panel (route × scope).** The chevron opens one panel with **What to copy** (Component, Full
-page, Visible area) and **How to copy** (Quick Copy or Advanced Copy). The dock's primary button
-always shows `{Route} · {Scope}`, for example `Quick Copy · Component` or `Advanced Copy · 3 screen
+page, Visible area) and **How to copy** (Quick Copy or Copy to Figma). The dock's primary button
+always shows `{Route} · {Scope}`, for example `Quick Copy · Component` or `Copy to Figma · 3 screen
 sizes`. Progress and results stay in the panel (`Capturing size 2 of 3…`, `1 of 2 sizes captured.
 Retry Mobile`, `Copied. Click the Figma canvas and press Ctrl/Cmd+V.`), and **Save as file** appears
-under Advanced Copy. The post-copy toast reports captured text layers, skipped hidden text with an
+under Copy to Figma. The post-copy toast reports captured text layers, skipped hidden text with an
 **Include hidden text** retry, truncation at the node cap, and a **View details** action that opens
 grouped warnings (Text & Readiness, Fonts, Images & Vectors, Size & Limits, Layout & Styles).
+
+## Capture scope vs capture depth
+
+Scope answers **what area** you are copying; depth answers **how much of that area's real structure**
+you collect. The two are separate controls and one is never used to silently change the other.
+
+| | Quick Copy | Copy to Figma (deep capture) |
+| --- | --- | --- |
+| What it captures | The currently rendered visual state at one screen size | The full structural state inside the chosen scope |
+| Scroll containers | Visible viewport only; offscreen scrollable content is clipped and reported | Traverses vertical, horizontal and nested scroll containers and lazy content within configured budgets, records scroll geometry, snap type, overflow axes, sticky/fixed positioning and item identities, then restores original scroll positions |
+| Hidden / interactive content | Not explored; display:none and unopened states stay absent | Optional **Record interactions** captures only states you actually open while recording; never auto-clicks the page |
+| Import route | Native Figma Kiwi `text/html`, paste directly on the canvas, no plugin | `TO-FIGMA/1` bundle through the companion plugin |
+| Screen sizes | One screen size | Up to 12 screen sizes (Quick Copy is disabled with a reason) |
+
+**Deep capture engine.** In **Copy to Figma**, section **3. Deep capture** controls horizontal
+scrollables, vertical scrollables, lazy content, interactive prototype generation and native scroll
+preservation. Traversal is bounded (`maxScrollSteps` 64, `maxScrollDurationMs` 3200,
+`maxScrollItems` 500, `maxScrollExtent` 12000); hitting a limit adds a warning, `truncation` reasons
+and `meta.captureCompleteness` instead of silently dropping content. The original scroll offset is
+restored and the result is reported (`traversal.restored`). Scope still wins: a selected component
+never walks outside its subtree, and disabled scroll axes clip and report excluded content.
+
+**Record interactions (optional, user-controlled).** Click **Record interactions**, interact with the
+page, then **Stop & keep** or **Discard**. The recorder captures click, hover and focus-driven
+states, deduplicates repeated shapes into at most 12 observed states, and never auto-clicks or
+explores on its own. Sensitive inputs, editable fields, form submissions, external navigation links
+and dangerous labels (pay, buy, delete, log in, submit) are blocked with a visible notice. Recorded
+states stay in the panel for review and individual removal before export.
+
+**Native Figma reconstruction.** The plugin turns deep captures into native editable output:
+
+- Scrollable frames become fixed-size clipping frames with an inner `· Scroll content` frame,
+  native `overflowDirection` (HORIZONTAL, VERTICAL, BOTH) and fixed/sticky children re-inserted as
+  Figma fixed children (`numberOfFixedChildren`) with corrected offsets. In Present mode the frame
+  scrolls natively.
+- Full-page deep captures can wrap the page in a viewport-height clipping frame with native
+  vertical scroll when **Generate interactive prototype** is on; turn **Preserve native scroll
+  containers** off to keep the complete captured document as a flat frame.
+- Recorded states become additional variants with a frozen scroll snapshot. Observed interactions
+  become native prototype reactions (`setReactionsAsync`) with real triggers (`ON_CLICK`, `ON_HOVER`,
+  `ON_PRESS`, `ON_DRAG`, `AFTER_TIMEOUT`) mapped from what was observed; `SCROLL` states are handled
+  by native overflow instead of a fake click.
+- When the captured scope is one component and every variant is an observed interaction state, the
+  plugin combines them into a native Figma **component set** (`State=Default`, `State=expanded`, …)
+  using `combineAsVariants` with `CHANGE_TO` reactions and a `· State preview (Present)` instance
+  frame. States are explicitly marked **observed, not inferred** in the warning report.
+
+**Real-world acceptance on shikshagraha.org (2026-12-18, Chromium + Figma Desktop 126.13.5).** On
+the same live `.nav-menu` component (851.56 × 44), Quick Copy reported **8 text layers · 9 skipped**
+(display:none menu items excluded) with no interaction states. Copy to Figma with **Record
+interactions** captured **2 variants**: `Default` (23 layers, 8 text) and observed `Expanded · Media`
+(32 layers, 12 text, adding Stories, Blogs, In the News and Toolkit), with **2 observed ON_CLICK
+transitions** (open and close), `depth: "deep"`, `recordInteractions: true`, `status: "complete"`,
+`captureCompleteness.complete: true`, and a 59,820-character bundle. Importing that real bundle in
+Figma Desktop 126.13.5 created a native component set plus **`navigation · State preview (Present)`**
+with property **State · Default, expanded**; the plugin report recorded **57 layers · 20 text ·
+19 Auto Layout**, **20 source text segments · 0 unexpected overlaps · 2 overflowing text boxes**,
+**20.00 px max local box error**, **Component states · 2 observed variants combined into a native
+component set (observed states, not inferred)** and **Prototype · 2 observed interaction reactions
+created**, status **Imported with structural defects** (real findings: text width/height differences
+in Figma after font substitution). Native scroll-container playback inside Present mode and manual
+vector editing remain unverified in Desktop; they are covered by the plugin API recorder tests.
 
 ## Quick Copy (Demo A)
 
@@ -212,11 +285,11 @@ the bridge closed**. The extension serialises the selected subtree to Figma Kiwi
   blobs. Font style candidates follow the family's naming (`Semi Bold` vs `SemiBold`), the toast lists
   fonts Figma may ask to replace, and the Copy panel offers **Fonts: Keep original / Use Inter**.
   Small inline SVG icons are rasterised per icon with a warning; complex vectors, multi-viewport
-  bundles and design system variables belong to Advanced Copy.
+  bundles and design system variables belong to Copy to Figma.
 
-## Advanced plugin import (Demo B)
+## Copy to Figma plugin import (Demo B)
 
-Advanced Copy sends a `TO-FIGMA/1` bundle to the **To Figma · Local** plugin. This is the route for
+Copy to Figma sends a `TO-FIGMA/1` bundle to the **To Figma · Local** plugin. This is the route for
 multi-viewport capture, SVG vectors, design-system tokens, map state variants, component extraction
 and detailed diagnostics.
 
@@ -331,7 +404,7 @@ Figma API recorder complement this trial, but native editing checks still includ
 
 ## Design system extraction
 
-When **Generate design system** is enabled in Advanced Copy, the plugin creates native paint and
+When **Generate design system** is enabled in Copy to Figma, the plugin creates native paint and
 text styles and a **To Figma · Tokens** variable collection from the captured CSS and computed values.
 In the recorded prior-release import, the report counted **82 styles (70 variables)** and Figma's Variables
 panel showed the collection with **70** variables. No components were created because component
@@ -427,9 +500,13 @@ the unchanged 2% gate (2.4349% on one card export), which is recorded in
 | Area | What ships in 0.3.15 | Status |
 | --- | --- | --- |
 | Compact browser dock | Closed-shadow single-row dock with text labels, separate drag grip, always-visible status line, first-run coach marks, dark/light themes, and single Copy panel | Implemented and verified live in Chromium on shikshagraha.org (0.3.15 fresh media above) and by `tests/discoverability.test.mjs` / `tests/toolkit-dock.test.mjs`; narrow widths collapse labels, dragged docks keep popovers anchored and expanded Screen Sizes rows stay readable |
-| Copy panel and route × scope | `Component` / `Full page` / `Visible area` × `Quick Copy` / `Advanced Copy`, reason when Quick Copy is disabled for multiple sizes, upfront Full-page estimate, **Save as file**, scope reset on element selection | Verified live in Chromium on shikshagraha.org (Component, Full page estimate ~676 elements / ~3.0 MB, multi-size disabled reason, Advanced Copy), table tests (`tests/copy-cta.test.mjs`) and real-dock tests; Figma Desktop acceptance pending |
+| Copy panel and route × scope | `Component` / `Full page` / `Visible area` × `Quick Copy` / `Copy to Figma` (deep capture), reason when Quick Copy is disabled for multiple sizes, upfront Full-page estimate, **Save as file**, deep capture options, Record interactions, scope reset on element selection | Verified live in Chromium on shikshagraha.org (Component, Full page estimate ~676 elements / ~3.0 MB, multi-size disabled reason, Copy to Figma), table tests (`tests/copy-cta.test.mjs`), real-dock tests and deep-capture tests (`tests/deep-capture.test.mjs`, `tests/interaction-recording.test.mjs`, `tests/plugin-deep-ui.test.mjs`); live Quick vs Deep comparison and real Figma Desktop component-state import recorded below |
+| Deep capture engine | Bounded traversal of vertical, horizontal and nested scroll containers, lazy content decoding, snap type, sticky/fixed positioning, item identities, original scroll restore, honest `captureCompleteness` / truncation reasons, disabled-axis clipping | Verified by `tests/deep-capture.test.mjs` (quick clips and reports; deep traverses, restores scroll, deduplicates items and respects budgets) and the live Shikshagraha Quick (8 text / 9 skipped) vs Deep (2 observed variants, 12 text in expanded state, 2 reactions) comparison |
+| Native scroll frames and carousel structure | Fixed-size clipping frames with inner scroll content, `overflowDirection` HORIZONTAL/VERTICAL/BOTH, sticky/fixed children via `numberOfFixedChildren`, optional viewport-height full-page scroll wrapper, frozen observed-state snapshots | Plugin API contract tests in `tests/deep-capture.test.mjs` and `tests/viewports.test.mjs` pass; manual Present-mode scroll playback and vector editing in Figma Desktop remain open |
+| Interaction recording and observed states | Explicit Start/Stop/Discard recording bar, click/hover/focus/expandable/carousel state capture, review list with per-state Remove, dedupe into at most 12 states, blocked sensitive/form/payment/delete/navigation actions | Verified by `tests/interaction-recording.test.mjs` (blocked Delete account and password input, review/remove/discard, exported bundle shape) and live Shikshagraha Media dropdown recording (`Expanded · Media`, 2 observed transitions) |
+| Prototype reactions and component states | `setReactionsAsync` with observed trigger mapping, destination validation, `CHANGE_TO` inside native variant sets, observed variant component set + Present preview instance, map-state reactions retained | Verified by `tests/deep-capture.test.mjs`, `tests/map-prototype.test.mjs`, `tests/plugin-deep-ui.test.mjs`; live Shikshagraha bundle imported in Figma Desktop 126.13.5 with 2 observed variants, 2 reactions created, component set and preview instance (57 layers · 20 text · 19 Auto Layout, 2 overflowing text boxes reported). Manual Present playback remains open |
 | Quick Copy | Native Figma Kiwi `text/html` clipboard payload + `text/html` MIME popup fallback for single-viewport selections, called **Quick Copy (Beta)** in the UI | Browser Kiwi round-trip verified in Chromium/Edge; 0.3.15 live Shikshagraha full page: **12,918,245 bytes**, 704 Kiwi nodes, **179 text nodes, 0 empty fills, 25 rich-run nodes**; 0.3.15 component paste verified in Figma Desktop 126.13.5 (1152 × 555.22 Hug frame, native layers). Full-page/multi-size Desktop paste pending |
-| Advanced Copy | `TO-FIGMA/1` bundles through clipboard, popup fallback, file or bridge with transactional renderer and diagnostics | Verified in Chromium/Edge + contract plugin on shikshagraha.org (`13.77 MB` earlier full-page bundle; 0.3.15 live component: `2,081,583` bytes, 31 layers, 6 text, 6 assets); 0.3.15 component imported in Figma Desktop 126.13.5: **31 layers · 6 text · 13 Auto Layout · 6/6 assets · 0.41 px max error**, 0 overlaps/overflow. 0.3.15 live 3-viewport saved-bundle import in Figma Desktop 126.13.5: **2,185 layers · 589 text · 852 Auto Layout · 3 SVG · 23 styles**, 95/95 assets, 8,187.22 px max error, 10 overlaps/66 overflow, status **Imported with structural defects**; Extract components on: **2,069 layers · 73 components** |
+| Copy to Figma | `TO-FIGMA/1` bundles through clipboard, popup fallback, file or bridge with transactional renderer and diagnostics | Verified in Chromium/Edge + contract plugin on shikshagraha.org (`13.77 MB` earlier full-page bundle; 0.3.15 live component: `2,081,583` bytes, 31 layers, 6 text, 6 assets); 0.3.15 component imported in Figma Desktop 126.13.5: **31 layers · 6 text · 13 Auto Layout · 6/6 assets · 0.41 px max error**, 0 overlaps/overflow. 0.3.15 live 3-viewport saved-bundle import in Figma Desktop 126.13.5: **2,185 layers · 589 text · 852 Auto Layout · 3 SVG · 23 styles**, 95/95 assets, 8,187.22 px max error, 10 overlaps/66 overflow, status **Imported with structural defects**; Extract components on: **2,069 layers · 73 components** |
 | Capture fidelity and reporting | Settle step (fonts, finite animations, scroll reveals, skeleton/loading detection), text-integrity counters, hidden-text retry, font style candidates, grouped warnings detail | Live 0.3.15 Chromium full page on shikshagraha.org: **179 of 187 visible DOM text nodes (95.7%)**, 35 skipped (24 visibility, 11 display), 0 empty fills, 25 rich-run nodes; warnings panel shows 5 groups; page still hit the settle cap warning. 0.3.15 component Desktop import: 6 text, 0 overlaps, 0 overflow; live 3-viewport Desktop import: 589 text with real structural findings (10 overlaps, 66 overflow). Full-page Quick Copy canvas paste in Desktop pending |
 | Responsive capture | Up to 12 viewports in one job, live resizes, restore in `finally`, retry/cancel, partial session recovery | Verified in Chromium/Edge tests and on the real Shikshagraha 3-viewport job; restore verified |
 | Native Auto Layout | Inferred row/column stacks, Hug/Fill/Fixed sizing, margins, wrapping, alignment | Verified in Figma Desktop edit trial (186 → 238 px Hug reflow and undo/redo) |
@@ -453,7 +530,7 @@ extension/capture.ts + shared/ schema, layout, sizing, style
         │  one shared capture tree, assets, text ranges and map states
         ├──► Quick Copy  -> extension/figma-clipboard.ts -> Figma Kiwi text/html -> Ctrl/Cmd+V
         │
-        └──► Advanced Copy -> TO-FIGMA/1 bundle (clipboard, file or loopback bridge)
+        └──► Copy to Figma -> TO-FIGMA/1 bundle (clipboard, file or loopback bridge)
                                       chosen in the Copy panel (route × Component/Full page/Visible area)
                                       │
                                       ▼
@@ -505,15 +582,18 @@ is needed.
    **Replace fonts**. Inspect the native layers and Auto Layout controls — the frame is editable
    text, frames and image fills, not a screenshot.
 
-**Advanced Copy (several screen sizes, tokens, maps, vectors):**
+**Copy to Figma (deep capture: scrollables, interaction states, several screen sizes, tokens, maps, vectors):**
 
 1. Select the element for a **Component**, or choose **Full page** / **Visible area** in the Copy
-   panel. For several sizes, open **Sizes** (or **Edit sizes…** under Advanced Copy), tick Desktop,
+   panel. For several sizes, open **Sizes** (or **Edit sizes…** under Copy to Figma), tick Desktop,
    Tablet portrait and Mobile (or keep **Current viewport**). Quick Copy is disabled with a one-line
    reason whenever more than one size is selected.
-2. In the Copy panel choose **Advanced Copy**. The route-specific size chips and **Save as file**
-   appear, and the primary button reads **Advanced Copy · ...** (including the screen-size count for
-   multiple sizes).
+2. In the Copy panel choose **Copy to Figma**. The route-specific size chips, **Save as file** and
+   **3. Deep capture** options appear (horizontal scrollables, vertical scrollables, lazy content,
+   interactive prototype, preserve scroll containers). Choose whether to record observed states in
+   **4. Record interactions**: start, interact with the page without triggering blocked sensitive
+   actions, then **Stop & keep** or **Discard** and review the state list. The primary button reads
+   **Copy to Figma · ...** (including the screen-size count for multiple sizes).
 3. Press the primary action. Follow the in-panel progress (`Capturing size 2 of 3…`); a partial run
    names any failed sizes and offers **Retry failed**. For a large bundle, click **Save as file** if
    it exceeds the 24 MiB clipboard budget.
@@ -580,7 +660,17 @@ limits in the current build:
   exposed DOM/vectors stay native. Map hover states cover real exposed tooltip/popup surfaces on
   inline SVG maps, not arbitrary app states or zoom/pan states.
 - **Manual Figma checks remain.** Prototype playback, manual vector editing, component extraction and
-  some advanced toolkit panels still require human verification in Figma Desktop.
+  some advanced toolkit panels still require human verification in Figma Desktop. Deep capture's
+  native scroll containers, fixed children and observed reactions are covered by the plugin API
+  contract tests and a real Desktop component-state import (57 layers, component set + Present
+  preview, 2 reactions created, 2 overflowing text boxes reported), but manual Present-mode scroll
+  playback, carousel reconstruction and snap/fixed-header playback remain open.
+- **Deep capture is bounded and observation-based.** Traversal limits (64 steps, 3.2 s, 500 items,
+  12,000 px extent) are reported honestly as truncation/completeness rather than claimed complete;
+  virtualized feeds stay partial, interaction recording captures only states you explicitly open
+  (never inferred states), and sensitive/form/payment/delete actions are blocked. Quick Copy never
+  explores hidden content; use Copy to Figma when offscreen scrollables, lazy content or recorded
+  states are needed.
 - **Fonts and media.** Missing fonts open Figma's replacement dialog and may change line wrapping;
   cross-origin images without CORS stay empty with a warning, and CSS gradients beyond a single
   linear gradient are omitted or approximated.
@@ -592,8 +682,17 @@ limits in the current build:
 - **Implemented and verified (automated & prior Desktop baseline):** Figma plugin contract & SES startup gates,
   packaging & archive parity verification, browser capture & popup fallback in Chromium/Edge on
   shikshagraha.org, native text ownership and Auto Layout reflow in prior Figma Desktop trials.
+- **Implemented and verified (deep capture, 0.3.15 source build):** independent Quick Copy vs Copy to
+  Figma depth with bounded scroll traversal, lazy loading, scroll restoration and honest truncation;
+  optional user-controlled Record interactions with blocked sensitive/form/payment/delete actions;
+  native scroll frames, fixed children, observed prototype reactions and observed component-state
+  sets covered by `tests/deep-capture.test.mjs`, `tests/interaction-recording.test.mjs` and
+  `tests/plugin-deep-ui.test.mjs`; live Shikshagraha Quick vs Deep comparison (Quick 8 text / 9
+  skipped; Deep 2 observed variants, 12 text in expanded state, 2 transitions) and real Figma
+  Desktop 126.13.5 import (component set + Present preview, 57 layers · 20 text · 19 Auto Layout,
+  2 reactions created). Manual Present-mode scroll playback and vector editing remain open.
 - **Implemented, verification pending (remaining 0.3.15 open items):**
-  fresh component Quick Copy and Advanced Copy imports, the live 3-viewport saved-bundle import with
+  fresh component Quick Copy and Copy to Figma imports, the live 3-viewport saved-bundle import with
   and without **Extract components** (73 components created), and **Design System Only** (zero layers
   tokens-only; 68 component masters with layout scaffolding removed) were verified in Figma Desktop
   126.13.5. Full-page/multi-size Quick Copy canvas paste, bridge URL workflow, semantic token
@@ -608,8 +707,10 @@ limits in the current build:
 | Symptom | What to check |
 | --- | --- |
 | Figma asks for missing fonts after paste | The toast lists fonts Figma may ask to replace; choose an installed face such as Inter, or switch the Copy panel to **Fonts: Use Inter** before copying. Text may wrap differently; inspect Hug frames |
-| Quick Copy paste looks wrong | Capture now settles finite animations, scroll reveals and loading placeholders with a visible timeout warning. If the toast reports skipped opacity:0 text, click **Include hidden text**. Use Advanced Copy for complex vectors or multiple viewports |
-| Quick Copy is disabled in the Copy panel | More than one screen size is selected (`Quick Copy supports one screen size. Use Advanced Copy or select 1 size.`). Select 1 size or use Advanced Copy |
+| Quick Copy paste looks wrong | Capture now settles finite animations, scroll reveals and loading placeholders with a visible timeout warning. If the toast reports skipped opacity:0 text, click **Include hidden text**. Use Copy to Figma for complex vectors, multiple viewports, offscreen scrollables, lazy content or interaction states |
+| Quick Copy omitted offscreen scroll / menu content | Expected: Quick Copy captures only the currently rendered visual state. Switch to **Copy to Figma**, keep the relevant **Deep capture** options on, and optionally use **Record interactions** to capture menus, tabs or carousel states; never expect Quick Copy to explore hidden content |
+| Deep capture ended early or warned about limits | Check the grouped warnings and `meta.captureCompleteness`; traversal is bounded (64 steps, 3.2 s, 500 items, 12,000 px extent). Increase budgets only when the source is safe to traverse, and review the honest truncation warning |
+| Quick Copy is disabled in the Copy panel | More than one screen size is selected (`Quick Copy supports one screen size. Use Copy to Figma or select 1 size.`). Select 1 size or use Copy to Figma |
 | `This window cannot be sized to …` | The display/zoom cannot fit the requested viewport. Use one viewport, a smaller custom size, or enable **Reload page in a separate frame** only if rerunning page scripts is safe |
 | `Import failed / in get_y: node with id … does not exist` | 0.3.15 fixed this **Extract components** crash in source, added a stale-child-handle regression test, and re-verified it in Figma Desktop 126.13.5 on a 20 MB 3-viewport bundle (**73 components**). Update the plugin header to 0.3.15, retry, and review the structural report; report any remaining failure with the saved bundle |
 | Bundle too large / clipboard rejected | The default budget is 24 MiB. Click **Save as file** and use **Open bundle file** in the plugin; Quick Copy Full page shows the estimate and truncation count before you paste |
@@ -652,7 +753,7 @@ fixtures exist only as labelled test inputs and are never shipped as product evi
 
 Shikshagraha ([shikshagraha.org](https://shikshagraha.org/) and
 [dashboard.shikshagraha.org](https://dashboard.shikshagraha.org/)) is credited as the real
-demonstration source for the browser captures, Quick Copy, Advanced Copy, Image Reference and map
+demonstration source for the browser captures, Quick Copy, Copy to Figma, Image Reference and map
 states. Earlier IANA Example Domains captures remain in [docs/testing.md](docs/testing.md) and
 [docs/audits/](docs/audits/). To Figma is not affiliated with or endorsed by Shikshagraha, IANA or
 Figma. The brand mark is in [docs/media/logo.svg](docs/media/logo.svg).

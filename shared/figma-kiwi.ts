@@ -508,13 +508,13 @@ export function buildFigmaClipboardPayload(
             },
           ],
         });
-        warnings.add("Inline SVG icon rasterized for direct canvas paste; use Advanced Copy for editable vectors.");
+        warnings.add("Inline SVG icon rasterized for direct canvas paste; use Copy to Figma for editable vectors.");
         return;
       }
       stats.complexSvgs += 1;
       stats.frames += 1;
       stats.nodes += 1;
-      warnings.add(`${layer.name || "SVG"} uses vector markup; use Advanced Copy for editable vector paths.`);
+      warnings.add(`${layer.name || "SVG"} uses vector markup; use Copy to Figma for editable vector paths.`);
       const nc: Record<string, unknown> = {
         ...base,
         type: "FRAME",

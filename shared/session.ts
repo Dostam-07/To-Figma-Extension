@@ -44,6 +44,14 @@ export type CaptureConfig = {
   includeScrollable: boolean;
   fullPage?: boolean;
   nestedScrollables?: boolean;
+  depth?: "quick" | "deep";
+  deepCapture?: boolean;
+  includeHorizontalScrollables?: boolean;
+  includeVerticalScrollables?: boolean;
+  loadLazyContent?: boolean;
+  maxScrollSteps?: number;
+  maxScrollDurationMs?: number;
+  maxScrollItems?: number;
   maxScrollExtent: number;
   maxNodes: number;
   allowFrame: boolean;
@@ -194,6 +202,14 @@ export function configKey(config: CaptureConfig): string {
     scroll: config.includeScrollable,
     fullPage: config.fullPage,
     nestedScrollables: config.nestedScrollables,
+    depth: config.depth,
+    deepCapture: config.deepCapture,
+    includeHorizontalScrollables: config.includeHorizontalScrollables,
+    includeVerticalScrollables: config.includeVerticalScrollables,
+    loadLazyContent: config.loadLazyContent,
+    maxScrollSteps: config.maxScrollSteps,
+    maxScrollDurationMs: config.maxScrollDurationMs,
+    maxScrollItems: config.maxScrollItems,
     maxScrollExtent: config.maxScrollExtent,
     maxNodes: config.maxNodes,
     allowFrame: config.allowFrame,

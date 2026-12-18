@@ -38,10 +38,10 @@ import {
   type CaptureHistoryEntry,
   type ShortcutConfig,
 } from "./toolkit/history";
-import { captureSelection, discoverBreakpoints } from "./capture";
+import { captureSelection, discoverBreakpoints, type CaptureOptions } from "./capture";
 import { combineCaptureVariants } from "../shared/bundle";
 import { captureViewportInIframe } from "./responsive-frame";
-import { unpack, sanitizeSourceUrl, type Capture } from "../shared/schema";
+import { unpack, sanitizeSourceUrl, type Capture, type Layer } from "../shared/schema";
 import {
   payloadBytes,
   prefix,
@@ -137,6 +137,54 @@ const extras: Element[] = [];
 const history: Element[] = [];
 const lifetime = new AbortController();
 
+type RecordingVariant = {
+  id: string;
+  label: string;
+  state: string;
+  capture: Capture;
+  layers: Map<Element, Layer>;
+  signature: string;
+};
+type RecordingTransition = {
+  fromVariant: number;
+  variant: number;
+  layerPath: number[];
+  trigger: "ON_CLICK" | "ON_HOVER" | "ON_PRESS" | "ON_FOCUS";
+  action: "NAVIGATE";
+  state?: string;
+  label: string;
+  delayMs?: number;
+};
+type RecordAction = {
+  trigger: "ON_CLICK" | "ON_HOVER" | "ON_PRESS" | "ON_FOCUS";
+  sourceVariant: number;
+  layerPath: number[] | undefined;
+  label: string;
+  target: Element;
+  delayMs?: number;
+};
+let recording = false;
+let recordingReady = false;
+let recordingBusy = false;
+let recordingTarget: Element | undefined;
+let recordingScope: ScopeMode = "element";
+let recordingBase: Capture | undefined;
+let recordingBaseLayers: Map<Element, Layer> | undefined;
+let recordingBaseSignature = "";
+let recordingVariants: RecordingVariant[] = [];
+let recordingTransitions: RecordingTransition[] = [];
+let recordingCurrent: { variant: number; capture: Capture; layers: Map<Element, Layer>; signature: string } | undefined;
+const recordingSigToVariant = new Map<string, number>();
+let recordingPrevSelectMode = true;
+let recordingSeq = 0;
+let recordingCaptureAbort: AbortController | undefined;
+let pendingClickAction: RecordAction | undefined;
+let pendingHoverAction: RecordAction | undefined;
+let clickRecordTimer: ReturnType<typeof setTimeout> | undefined;
+let hoverRecordTimer: ReturnType<typeof setTimeout> | undefined;
+let pendingAfterBusy: RecordAction | undefined;
+let safetyNoticeShown = false;
+
 const makeId = () =>
   typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
@@ -154,8 +202,16 @@ type Prefs = {
   fontMode: "original" | "inter";
   includeHiddenOpacity0: boolean;
   includeScrollable: boolean;
+  includeHorizontalScrollables: boolean;
+  includeVerticalScrollables: boolean;
+  loadLazyContent: boolean;
+  generatePrototype: boolean;
+  preserveScroll: boolean;
   maxScrollExtent: number;
   maxNodes: number;
+  maxScrollSteps: number;
+  maxScrollDurationMs: number;
+  maxScrollItems: number;
   allowFrame: boolean;
   mapStates: boolean;
   clipboardMB: number;
@@ -174,8 +230,16 @@ const prefs: Prefs = {
   fontMode: "original",
   includeHiddenOpacity0: false,
   includeScrollable: true,
+  includeHorizontalScrollables: true,
+  includeVerticalScrollables: true,
+  loadLazyContent: true,
+  generatePrototype: true,
+  preserveScroll: true,
   maxScrollExtent: 12000,
   maxNodes: 2500,
+  maxScrollSteps: 64,
+  maxScrollDurationMs: 3200,
+  maxScrollItems: 500,
   allowFrame: false,
   mapStates: false,
   clipboardMB: 24,
@@ -327,8 +391,75 @@ function scopeOf(): Scope {
   return { mode: refs.length > 1 ? "multi" : prefs.scope, targets: refs };
 }
 
+function captureDepth(): "quick" | "deep" {
+  return prefs.copyMode === "plugin" || selectedViewports().length > 1 ? "deep" : "quick";
+}
+
+function privacyOptions() {
+  return {
+    redactEmails: get<HTMLInputElement>("#priv-emails").checked,
+    redactTokens: get<HTMLInputElement>("#priv-tokens").checked,
+  };
+}
+
+function captureRootsForScope(): Element[] {
+  if (prefs.scope === "visible" || prefs.scope === "full") {
+    return [document.body || document.documentElement];
+  }
+  return [target, ...extras].filter((el): el is Element => !!el && el.isConnected);
+}
+
+function captureOptionsForScope(extra: Partial<CaptureOptions> = {}): CaptureOptions {
+  const deep = captureDepth() === "deep";
+  return {
+    includeScrollable: deep && prefs.includeScrollable,
+    fullPage: true,
+    nestedScrollables: deep && prefs.includeScrollable,
+    depth: deep ? "deep" : "quick",
+    deepCapture: deep,
+    includeHorizontalScrollables: deep && prefs.includeScrollable && prefs.includeHorizontalScrollables,
+    includeVerticalScrollables: deep && prefs.includeScrollable && prefs.includeVerticalScrollables,
+    loadLazyContent: deep && prefs.loadLazyContent,
+    maxScrollSteps: prefs.maxScrollSteps,
+    maxScrollDurationMs: prefs.maxScrollDurationMs,
+    maxScrollItems: prefs.maxScrollItems,
+    includeHiddenOpacity0: prefs.includeHiddenOpacity0,
+    maxScrollExtent: prefs.maxScrollExtent,
+    maxNodes: prefs.maxNodes,
+    visible: prefs.scope === "visible",
+    captureMapStates: deep && prefs.mapStates,
+    ...(deep ? { generatePrototype: prefs.generatePrototype, preserveScroll: prefs.preserveScroll } : {}),
+    privacy: privacyOptions(),
+    ...extra,
+  };
+}
+
+function workerCaptureOptions() {
+  const opts = captureOptionsForScope({ fullPage: true });
+  return {
+    allowFrame: prefs.allowFrame,
+    includeScrollable: opts.includeScrollable,
+    fullPage: true,
+    nestedScrollables: opts.nestedScrollables,
+    depth: opts.depth,
+    deepCapture: opts.deepCapture,
+    includeHorizontalScrollables: opts.includeHorizontalScrollables,
+    includeVerticalScrollables: opts.includeVerticalScrollables,
+    loadLazyContent: opts.loadLazyContent,
+    maxScrollSteps: opts.maxScrollSteps,
+    maxScrollDurationMs: opts.maxScrollDurationMs,
+    maxScrollItems: opts.maxScrollItems,
+    includeHiddenOpacity0: prefs.includeHiddenOpacity0,
+    maxScrollExtent: opts.maxScrollExtent,
+    maxNodes: opts.maxNodes,
+    captureMapStates: opts.captureMapStates,
+    privacy: opts.privacy,
+  };
+}
+
 function configSnapshot(sessionId = captureState?.id ?? makeId()): CaptureConfig {
   const viewports = selectedViewports();
+  const deep = captureDepth() === "deep";
   return {
     sessionId,
     sourceUrl: sanitizeSourceUrl(location.href),
@@ -336,19 +467,24 @@ function configSnapshot(sessionId = captureState?.id ?? makeId()): CaptureConfig
     documentId: ownerId,
     assetRevision,
     scope: scopeOf(),
-    includeScrollable: prefs.includeScrollable,
+    includeScrollable: deep && prefs.includeScrollable,
+    depth: deep ? "deep" : "quick",
+    deepCapture: deep,
+    includeHorizontalScrollables: deep && prefs.includeHorizontalScrollables,
+    includeVerticalScrollables: deep && prefs.includeVerticalScrollables,
+    loadLazyContent: deep && prefs.loadLazyContent,
+    maxScrollSteps: prefs.maxScrollSteps,
+    maxScrollDurationMs: prefs.maxScrollDurationMs,
+    maxScrollItems: prefs.maxScrollItems,
     maxScrollExtent: prefs.maxScrollExtent,
     maxNodes: prefs.maxNodes,
     allowFrame: prefs.allowFrame,
-    captureMapStates: prefs.mapStates,
-    privacy: {
-      redactEmails: get<HTMLInputElement>("#priv-emails").checked,
-      redactTokens: get<HTMLInputElement>("#priv-tokens").checked,
-    },
+    captureMapStates: deep && prefs.mapStates,
+    privacy: privacyOptions(),
     viewports: viewports.map((v) => ({ id: v.id, label: v.label, width: v.width, height: v.height })),
     // Capture settings
     fullPage: true,
-    nestedScrollables: prefs.includeScrollable,
+    nestedScrollables: deep && prefs.includeScrollable,
   };
 }
 const configFingerprint = () => configKey(configSnapshot());
@@ -390,12 +526,13 @@ function updateDockStatus(ctaEffectiveRoute: CopyMode) {
   const nextStep =
     ctaEffectiveRoute === "quick"
       ? "Quick Copy, then Ctrl/Cmd+V in Figma"
-      : "Advanced Copy, then paste in To Figma plugin";
+      : "Copy to Figma, then paste in To Figma plugin";
   statusEl.innerHTML = `${targetPart} · ${nextStep}`;
 }
 
 function toggleCopyChip(id: string) {
   if (running) return;
+  clearRecordedStates(true);
   const idx = prefs.selected.indexOf(id);
   if (idx >= 0) prefs.selected.splice(idx, 1);
   else prefs.selected.push(id);
@@ -424,12 +561,13 @@ function updateCopyControls() {
   });
 
   const labelSpan = copyPrimary.querySelector("span")!;
-  labelSpan.textContent = cta.primaryLabel;
+  const runningLabel = "Capturing…";
+  labelSpan.textContent = running ? runningLabel : cta.primaryLabel;
   copyPrimary.disabled = cta.primaryDisabled;
-  copyPrimary.dataset.tip = `${cta.primaryLabel} (Q)`;
+  copyPrimary.dataset.tip = `${running ? runningLabel : cta.primaryLabel} (Q)`;
 
   const panelGo = btn("copy-panel-go");
-  panelGo.textContent = cta.primaryLabel;
+  panelGo.textContent = running ? runningLabel : cta.primaryLabel;
   panelGo.disabled = cta.primaryDisabled;
 
   // Step 1: scope controls
@@ -499,6 +637,7 @@ function updateCopyControls() {
   }
 
   get("#copy-panel-status").textContent = cta.panelStatus;
+  updateRecordUi();
   updateDockStatus(cta.effectiveRoute);
 }
 
@@ -512,6 +651,9 @@ function renderViewportPopover() {
 
 function reflectViewportSelection() {
   const count = selectedViewports().length;
+  if (count > 1 && (recording || recordingVariants.length || recordingTransitions.length)) {
+    clearRecordedStates(true);
+  }
   get("#vp-summary").textContent = count === 1 ? "1 selected" : `${count} selected`;
   for (const input of shadow.querySelectorAll<HTMLInputElement>("#vp-grid [data-vp]")) {
     const row = input.closest(".vp-row");
@@ -555,6 +697,16 @@ function syncSettingsUi() {
   allowFrameInput.checked = prefs.allowFrame;
   mapStatesInput.checked = prefs.mapStates;
   hiddenOpacityInput.checked = prefs.includeHiddenOpacity0;
+  const deepH = shadow.querySelector<HTMLInputElement>("#deep-horizontal");
+  const deepV = shadow.querySelector<HTMLInputElement>("#deep-vertical");
+  const deepLazy = shadow.querySelector<HTMLInputElement>("#deep-lazy");
+  const deepProto = shadow.querySelector<HTMLInputElement>("#deep-prototype");
+  const deepPreserve = shadow.querySelector<HTMLInputElement>("#deep-preserve-scroll");
+  if (deepH) deepH.checked = prefs.includeHorizontalScrollables;
+  if (deepV) deepV.checked = prefs.includeVerticalScrollables;
+  if (deepLazy) deepLazy.checked = prefs.loadLazyContent;
+  if (deepProto) deepProto.checked = prefs.generatePrototype;
+  if (deepPreserve) deepPreserve.checked = prefs.preserveScroll;
   get<HTMLInputElement>("#clipboard-budget").value = String(prefs.clipboardMB);
   host.setAttribute("data-theme", prefs.theme);
   btn("theme-cycle").textContent = `Theme: ${prefs.theme[0].toUpperCase() + prefs.theme.slice(1)}`;
@@ -596,8 +748,19 @@ function loadPrefs() {
       if (typeof saved.includeHiddenOpacity0 === "boolean")
         prefs.includeHiddenOpacity0 = saved.includeHiddenOpacity0;
       if (typeof saved.includeScrollable === "boolean") prefs.includeScrollable = saved.includeScrollable;
+      if (typeof saved.includeHorizontalScrollables === "boolean")
+        prefs.includeHorizontalScrollables = saved.includeHorizontalScrollables;
+      if (typeof saved.includeVerticalScrollables === "boolean")
+        prefs.includeVerticalScrollables = saved.includeVerticalScrollables;
+      if (typeof saved.loadLazyContent === "boolean") prefs.loadLazyContent = saved.loadLazyContent;
+      if (typeof saved.generatePrototype === "boolean") prefs.generatePrototype = saved.generatePrototype;
+      if (typeof saved.preserveScroll === "boolean") prefs.preserveScroll = saved.preserveScroll;
       if (Number(saved.maxScrollExtent) >= 400) prefs.maxScrollExtent = Number(saved.maxScrollExtent);
       if (Number(saved.maxNodes) >= 50) prefs.maxNodes = Number(saved.maxNodes);
+      if (Number(saved.maxScrollSteps) >= 1) prefs.maxScrollSteps = Number(saved.maxScrollSteps);
+      if (Number(saved.maxScrollDurationMs) >= 100)
+        prefs.maxScrollDurationMs = Number(saved.maxScrollDurationMs);
+      if (Number(saved.maxScrollItems) >= 1) prefs.maxScrollItems = Number(saved.maxScrollItems);
       if (typeof saved.allowFrame === "boolean") prefs.allowFrame = saved.allowFrame;
       if (typeof saved.mapStates === "boolean") prefs.mapStates = saved.mapStates;
       if (saved.theme === "dark" || saved.theme === "light" || saved.theme === "system")
@@ -622,6 +785,9 @@ function notifyWorkerActive(active: boolean) {
 notifyWorkerActive(true);
 
 function stop() {
+  if (recording) finishRecording(false, true);
+  resetRecordingTimers();
+  recordingCaptureAbort?.abort();
   flushPrefsNow();
   notifyWorkerActive(false);
   lifetime.abort();
@@ -1010,15 +1176,30 @@ function beginTransferSignal(): AbortSignal {
   return ctrl.signal;
 }
 
+function switchToDeepCapture() {
+  if (prefs.copyMode !== "plugin") {
+    clearRecordedStates(true);
+    prefs.copyMode = "plugin";
+    savePrefs();
+    syncCopyModeMenu();
+  }
+  lastData = undefined;
+  lastKiwiResult = undefined;
+  payload = "";
+  quickKey = "";
+  updateCopyControls();
+  void executeTransfer("plugin");
+}
+
 function showQuickUnsupportedPrompt(summaryPrefix: string, bundleText?: string) {
   const prefixText = summaryPrefix ? `${summaryPrefix} ` : "";
   toast.show(
-    `${prefixText}Quick Copy supports single-viewport captures only. Use Advanced Copy or Save as file.`,
+    `${prefixText}Quick Copy supports single-viewport captures only. Use Copy to Figma or Save as file.`,
     {
-      actionLabel: bundleText ? "Use Advanced Copy" : undefined,
+      actionLabel: bundleText ? "Use Copy to Figma" : undefined,
       onAction: bundleText
         ? () => {
-            void transferAsPluginBundle(bundleText, summaryPrefix);
+            switchToDeepCapture();
           }
         : undefined,
       secondaryLabel: bundleText ? "Save as file" : undefined,
@@ -1099,7 +1280,7 @@ function handleTransferResult(
   const text = summaryPrefix ? `${summaryPrefix} ${res.message}` : res.message;
   if (res.status === "pending-popup") {
     lastFailedTransfer = null;
-    const label = mode === "quick" ? "Quick Copy" : "Advanced Copy";
+    const label = mode === "quick" ? "Quick Copy" : "Copy to Figma";
     toast.show(
       `${label} opened one extra confirmation window because this page cannot write this clipboard format directly. Click Copy there to finish.`,
       { durationMs: 0 },
@@ -1114,11 +1295,11 @@ function handleTransferResult(
   if (res.status === "over-budget") {
     lastFailedTransfer = null;
     toast.show(text, {
-      actionLabel: mode === "quick" && bundleText ? "Use Advanced Copy" : bundleText ? "Save as file" : undefined,
+      actionLabel: mode === "quick" && bundleText ? "Switch to Copy to Figma" : bundleText ? "Save as file" : undefined,
       onAction:
         mode === "quick" && bundleText
           ? () => {
-              void transferAsPluginBundle(bundleText, summaryPrefix);
+              switchToDeepCapture();
             }
           : bundleText
             ? () => downloadBundleText(bundleText)
@@ -1144,7 +1325,7 @@ function handleTransferResult(
 function copyWindowContext(route: CopyMode) {
   const scopeLabel = prefs.scope === "element" ? "Component" : prefs.scope === "full" ? "Full page" : "Visible area";
   return {
-    title: `${route === "quick" ? "Quick Copy" : "Advanced Copy"} · ${scopeLabel}`,
+    title: `${route === "quick" ? "Quick Copy" : "Copy to Figma"} · ${scopeLabel}`,
     route,
   };
 }
@@ -1238,6 +1419,8 @@ function startSession(mode: "start" | "retry") {
   }
 
   const state = captureState!;
+  job?.abort();
+  job = undefined;
   running = true;
   lastTransferSucceeded = false;
   activeViewportIndex = 1;
@@ -1381,20 +1564,7 @@ function startSession(mode: "start" | "retry") {
   });
 
   const sc = scopeOf();
-  const opts = {
-    allowFrame: prefs.allowFrame,
-    includeScrollable: prefs.includeScrollable,
-    fullPage: true,
-    nestedScrollables: prefs.includeScrollable,
-    includeHiddenOpacity0: prefs.includeHiddenOpacity0,
-    maxScrollExtent: prefs.maxScrollExtent,
-    maxNodes: prefs.maxNodes,
-    captureMapStates: prefs.mapStates,
-    privacy: {
-      redactEmails: get<HTMLInputElement>("#priv-emails").checked,
-      redactTokens: get<HTMLInputElement>("#priv-tokens").checked,
-    },
-  };
+  const opts = workerCaptureOptions();
   channel.postMessage(
     mode === "retry"
       ? { type: "retry", sessionId: state.id, ownerId, ids: retryIds, scope: sc, options: opts }
@@ -1431,43 +1601,30 @@ async function runCapture(retry = false): Promise<boolean> {
   draw();
   job?.abort();
   const { signal } = (job = new AbortController());
-  copyPrimary.disabled = true;
   lastTransferSucceeded = false;
   payload = "";
   lastData = undefined;
   lastKiwiResult = undefined;
   lastSurfacePending = false;
-  const allTargets = [target, ...extras.filter((n) => n !== target && n.isConnected)];
+  const roots = captureRootsForScope();
   let surfaceNeedsCapture = false;
   try {
     const data = await captureSelection(
-      prefs.scope === "visible" || prefs.scope === "full" ? [document.body] : allTargets,
+      roots,
       signal,
       () => {},
       retry,
-      {
+      captureOptionsForScope({
         suppliedFiles,
-        includeScrollable: prefs.includeScrollable,
-        fullPage: true,
-        nestedScrollables: prefs.includeScrollable,
-        includeHiddenOpacity0: prefs.includeHiddenOpacity0,
-        maxScrollExtent: prefs.maxScrollExtent,
-        maxNodes: prefs.maxNodes,
-        visible: prefs.scope === "visible",
-        captureMapStates: prefs.mapStates,
-        privacy: {
-          redactEmails: get<HTMLInputElement>("#priv-emails").checked,
-          redactTokens: get<HTMLInputElement>("#priv-tokens").checked,
-        },
         surfaceNeedsCapture: () => { surfaceNeedsCapture = true; },
-      },
+      }),
     );
     if (signal.aborted) return false;
     lastData = data;
     lastSurfacePending = surfaceNeedsCapture;
     btn("preview-btn").disabled = false;
     btn("retry").hidden = retry || !data.warnings.some((w) => w.includes("Unreadable or unloaded image"));
-    payload = surfaceNeedsCapture ? "" : prefix + JSON.stringify(data);
+    payload = surfaceNeedsCapture ? "" : prefix + JSON.stringify(attachRecordedStates(data));
     quickKey = fingerprint;
     if (payload) {
       const counts = countCaptureNodes(data);
@@ -1500,7 +1657,642 @@ async function runCapture(retry = false): Promise<boolean> {
   }
 }
 
+
+function hashText(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(36);
+}
+
+function stateSignature(root: Layer): string {
+  const parts: string[] = [];
+  const visit = (node: Layer) => {
+    if (parts.length > 6000) return;
+    const fill = node.paint ? `${node.paint.r},${node.paint.g},${node.paint.b},${node.paint.a}` : "";
+    const extra = node.kind === "text" ? node.text.value.slice(0, 80) : node.background?.asset ?? "";
+    parts.push(
+      `${node.kind}|${node.name}|${Math.round(node.box.x)},${Math.round(node.box.y)},${Math.round(node.box.w)},${Math.round(node.box.h)}|${fill}|${extra}|${
+        node.scroll ? `${Math.round(node.scroll.x)},${Math.round(node.scroll.y)}` : ""
+      }`,
+    );
+    for (const child of node.children) visit(child);
+  };
+  visit(root);
+  const joined = parts.join("\n");
+  return `${joined.length}:${hashText(joined)}`;
+}
+
+function findLayerPath(root: Layer, wanted: Layer | undefined): number[] | undefined {
+  if (!wanted) return undefined;
+  const stack: Array<{ node: Layer; path: number[] }> = [{ node: root, path: [] }];
+  while (stack.length) {
+    const current = stack.pop()!;
+    if (current.node === wanted) return current.path;
+    for (let i = current.node.children.length - 1; i >= 0; i--) {
+      stack.push({ node: current.node.children[i], path: [...current.path, i] });
+    }
+  }
+  return undefined;
+}
+
+function sourcePathForElement(
+  layers: Map<Element, Layer> | undefined,
+  root: Layer | undefined,
+  el: Element | undefined,
+): number[] | undefined {
+  if (!layers || !root || !el) return undefined;
+  let current: Element | null = el;
+  while (current) {
+    const layer = layers.get(current);
+    if (layer) {
+      const path = findLayerPath(root, layer);
+      if (path) return path;
+    }
+    current = current.parentElement;
+  }
+  return undefined;
+}
+
+function recordingScopeMatches(): boolean {
+  if (prefs.scope !== recordingScope) return false;
+  if (prefs.scope === "element" && target !== recordingTarget) return false;
+  return true;
+}
+
+function snapshotForVariant(index: number) {
+  if (!recordingBase) return undefined;
+  if (index === 0) {
+    return {
+      variant: 0,
+      capture: recordingBase,
+      layers: recordingBaseLayers ?? new Map<Element, Layer>(),
+      signature: recordingBaseSignature,
+    };
+  }
+  const variant = recordingVariants[index - 1];
+  if (!variant) return undefined;
+  return {
+    variant: index,
+    capture: variant.capture,
+    layers: variant.layers,
+    signature: variant.signature,
+  };
+}
+
+function attachRecordedStates(base: Capture): Capture {
+  if (prefs.copyMode !== "plugin") return base;
+  if (!recordingBase || selectedViewports().length > 1) return base;
+  if (!recordingScopeMatches()) return base;
+  if (!recordingVariants.length && !recordingTransitions.length) return base;
+  const captures: Array<{ label?: string; capture: Capture }> = [
+    { label: "Default", capture: base },
+    ...recordingVariants.map((variant) => ({ label: variant.label, capture: variant.capture })),
+  ];
+  const combined = combineCaptureVariants(captures, base.meta?.requestId, "first");
+  if (combined.variants) {
+    combined.variants.forEach((variant, index) => {
+      variant.kind = index === 0 ? "viewport" : "interaction";
+      variant.baseVariant = 0;
+      if (index > 0) {
+        const source = recordingVariants[index - 1];
+        variant.observed = true;
+        variant.state = source.state.slice(0, 80);
+        variant.interactionId = source.id;
+      }
+    });
+  }
+  combined.interactions = recordingTransitions.map((transition) => ({
+    variant: transition.variant,
+    fromVariant: transition.fromVariant,
+    layerPath: transition.layerPath,
+    trigger: transition.trigger,
+    action: transition.action,
+    state: transition.state,
+    label: transition.label,
+    observed: true,
+    ...(transition.delayMs ? { delayMs: transition.delayMs } : {}),
+  }));
+  combined.meta = {
+    ...combined.meta,
+    options: {
+      ...(combined.meta?.options ?? {}),
+      depth: "deep",
+      deepCapture: true,
+      recordInteractions: true,
+      generatePrototype: prefs.generatePrototype,
+      preserveScroll: prefs.preserveScroll,
+    },
+  };
+  combined.warnings = [...new Set(combined.warnings)];
+  return combined;
+}
+
+function rebuildPayloadFromLastData() {
+  if (!lastData || lastSurfacePending) return;
+  payload = prefix + JSON.stringify(attachRecordedStates(lastData));
+  quickKey = configFingerprint();
+  btn("preview-btn").disabled = false;
+}
+
+function resetRecordingTimers() {
+  if (clickRecordTimer) clearTimeout(clickRecordTimer);
+  if (hoverRecordTimer) clearTimeout(hoverRecordTimer);
+  clickRecordTimer = undefined;
+  hoverRecordTimer = undefined;
+  pendingClickAction = undefined;
+  pendingHoverAction = undefined;
+  pendingAfterBusy = undefined;
+}
+
+function finishRecording(keep: boolean, silent = false) {
+  if (!recording) return;
+  recording = false;
+  recordingReady = false;
+  recordingBusy = false;
+  resetRecordingTimers();
+  recordingCaptureAbort?.abort();
+  recordingCaptureAbort = undefined;
+  selectMode = recordingPrevSelectMode;
+  btn("tool-select").setAttribute("aria-pressed", String(selectMode));
+  if (!keep) {
+    recordingVariants = [];
+    recordingTransitions = [];
+    recordingSigToVariant.clear();
+    recordingBase = undefined;
+    recordingBaseLayers = undefined;
+    recordingBaseSignature = "";
+    recordingCurrent = undefined;
+  } else if (!recordingVariants.length && !recordingTransitions.length) {
+    recordingBase = undefined;
+    recordingBaseLayers = undefined;
+    recordingBaseSignature = "";
+    recordingCurrent = undefined;
+  } else {
+    rebuildPayloadFromLastData();
+  }
+  updateRecordUi();
+  updateCopyControls();
+  if (silent) return;
+  if (!keep) {
+    toast.show("Interaction recording discarded.");
+    return;
+  }
+  if (!recordingVariants.length && !recordingTransitions.length) {
+    toast.show("No interaction state changes were recorded.");
+    return;
+  }
+  const stateCount = recordingVariants.length;
+  const transitionCount = recordingTransitions.length;
+  toast.show(
+    `Recorded ${stateCount} state${stateCount === 1 ? "" : "s"} and ${transitionCount} transition${transitionCount === 1 ? "" : "s"}. Review or discard them in the Copy panel.`,
+  );
+  if (!get("#popover-copy").classList.contains("open")) {
+    togglePopover("#popover-copy", "copy-chevron");
+  }
+}
+
+function clearRecordedStates(notify = false) {
+  if (recording) finishRecording(false, true);
+  const had = !!recordingBase || recordingVariants.length > 0 || recordingTransitions.length > 0;
+  resetRecordingTimers();
+  recordingCaptureAbort?.abort();
+  recordingCaptureAbort = undefined;
+  recordingVariants = [];
+  recordingTransitions = [];
+  recordingSigToVariant.clear();
+  recordingBase = undefined;
+  recordingBaseLayers = undefined;
+  recordingBaseSignature = "";
+  recordingCurrent = undefined;
+  if (had) {
+    rebuildPayloadFromLastData();
+    updateRecordUi();
+  }
+  if (notify && had) toast.show("Recorded interaction states cleared after a capture setting change.");
+}
+
+function removeRecordedVariant(index: number) {
+  if (recordingBusy || index < 1 || index > recordingVariants.length) return;
+  recordingVariants.splice(index - 1, 1);
+  recordingTransitions = recordingTransitions
+    .filter((transition) => transition.variant !== index && transition.fromVariant !== index)
+    .map((transition) => ({
+      ...transition,
+      variant: transition.variant > index ? transition.variant - 1 : transition.variant,
+      fromVariant: transition.fromVariant > index ? transition.fromVariant - 1 : transition.fromVariant,
+    }));
+  recordingSigToVariant.clear();
+  recordingSigToVariant.set(recordingBaseSignature, 0);
+  recordingVariants.forEach((variant, idx) => recordingSigToVariant.set(variant.signature, idx + 1));
+  if (recordingCurrent) {
+    const next = snapshotForVariant(Math.min(recordingCurrent.variant, recordingVariants.length));
+    recordingCurrent = next;
+  }
+  rebuildPayloadFromLastData();
+  updateRecordUi();
+  updateCopyControls();
+}
+
+function updateRecordUi() {
+  const startBtn = shadow.querySelector<HTMLButtonElement>("#record-start");
+  const stopBtn = shadow.querySelector<HTMLButtonElement>("#record-stop");
+  const discardBtn = shadow.querySelector<HTMLButtonElement>("#record-discard");
+  const statusEl = shadow.querySelector<HTMLElement>("#record-status");
+  const list = shadow.querySelector<HTMLUListElement>("#record-list");
+  const bar = shadow.querySelector<HTMLElement>("#record-bar");
+  const barText = shadow.querySelector<HTMLElement>("#record-bar-text");
+  if (!startBtn || !stopBtn || !discardBtn || !statusEl || !list || !bar || !barText) return;
+  const multi = selectedViewports().length > 1;
+  const stateCount = recordingVariants.length;
+  const transitionCount = recordingTransitions.length;
+  startBtn.hidden = recording;
+  startBtn.disabled = recordingBusy || multi || prefs.copyMode !== "plugin";
+  stopBtn.hidden = !recording;
+  discardBtn.hidden = !recording && stateCount === 0 && transitionCount === 0;
+  if (recording) {
+    statusEl.textContent = recordingReady
+      ? `Recording · ${stateCount} state${stateCount === 1 ? "" : "s"}`
+      : "Preparing baseline…";
+  } else if (multi) {
+    statusEl.textContent = "Select one screen size to record.";
+  } else if (stateCount || transitionCount) {
+    statusEl.textContent = `${stateCount} state${stateCount === 1 ? "" : "s"} · ${transitionCount} transition${transitionCount === 1 ? "" : "s"}`;
+  } else {
+    statusEl.textContent = "";
+  }
+  list.replaceChildren(
+    ...recordingVariants.map((variant, idx) => {
+      const li = document.createElement("li");
+      const label = document.createElement("span");
+      label.textContent = `${idx + 1}. ${variant.label}`;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "pop-btn";
+      remove.textContent = "Remove";
+      remove.disabled = recordingBusy;
+      remove.onclick = () => removeRecordedVariant(idx + 1);
+      li.append(label, remove);
+      return li;
+    }),
+  );
+  bar.hidden = !recording;
+  if (recording) {
+    barText.textContent = recordingReady
+      ? `Recording interactions · ${stateCount} state${stateCount === 1 ? "" : "s"} · ${transitionCount} transition${transitionCount === 1 ? "" : "s"}`
+      : "Preparing baseline capture…";
+  }
+}
+
+function inferRecordStateHint(action: RecordAction): string {
+  const el = action.target;
+  if (el.closest("[disabled],[aria-disabled='true']")) return "disabled";
+  if (action.trigger === "ON_HOVER") return "hover";
+  const expanded = el.closest("[aria-expanded]")?.getAttribute("aria-expanded");
+  if (expanded === "true") return "expanded";
+  if (expanded === "false") return "collapsed";
+  if (el.closest("[aria-selected='true'],[aria-current]")) return "selected";
+  if (el.closest("[aria-pressed='true'],[aria-checked='true']")) return "selected";
+  if (document.querySelector('dialog[open],[role="dialog"]:not([hidden]),[aria-modal="true"]:not([hidden])')) return "open";
+  const details = el.closest("details");
+  if (details) return details.hasAttribute("open") ? "expanded" : "collapsed";
+  const pressed = el.getAttribute("aria-pressed") ?? el.getAttribute("aria-checked");
+  if (pressed === "true") return "selected";
+  if (/(close|dismiss|collapse)/i.test(action.label)) return "closed";
+  return "interaction";
+}
+
+function describeRecordedState(action: RecordAction, hint: string): string {
+  const base = (action.label || action.target.localName).slice(0, 52);
+  if (action.trigger === "ON_HOVER") return `Hover · ${base}`.slice(0, 80);
+  switch (hint) {
+    case "expanded":
+      return `Expanded · ${base}`.slice(0, 80);
+    case "collapsed":
+      return `Collapsed · ${base}`.slice(0, 80);
+    case "selected":
+      return `Selected · ${base}`.slice(0, 80);
+    case "open":
+      return `Open dialog · ${base}`.slice(0, 80);
+    default:
+      return `After click · ${base}`.slice(0, 80);
+  }
+}
+
+async function captureRecordedSnapshot(): Promise<{ capture: Capture; layers: Map<Element, Layer> }> {
+  const layers = new Map<Element, Layer>();
+  const ctrl = new AbortController();
+  recordingCaptureAbort = ctrl;
+  try {
+    const capture = await captureSelection(captureRootsForScope(), ctrl.signal, () => {}, false, {
+      ...captureOptionsForScope({
+        depth: "deep",
+        deepCapture: true,
+        includeScrollable: prefs.includeScrollable,
+        nestedScrollables: prefs.includeScrollable,
+        includeHorizontalScrollables: prefs.includeScrollable && prefs.includeHorizontalScrollables,
+        includeVerticalScrollables: prefs.includeScrollable && prefs.includeVerticalScrollables,
+        loadLazyContent: false,
+        captureMapStates: false,
+        settle: false,
+        elementLayers: layers,
+        maxScrollDurationMs: Math.min(prefs.maxScrollDurationMs, 700),
+      }),
+    });
+    return { capture, layers };
+  } finally {
+    if (recordingCaptureAbort === ctrl) recordingCaptureAbort = undefined;
+  }
+}
+
+async function runRecordedAction(action: RecordAction) {
+  if (!recording || !recordingReady) return;
+  const layerPath = action.layerPath;
+  if (layerPath === undefined) {
+    if (!safetyNoticeShown) {
+      safetyNoticeShown = true;
+      toast.show("Action target was outside the captured scope; that interaction was not recorded.");
+    }
+    return;
+  }
+  if (recordingBusy) {
+    pendingAfterBusy = action;
+    return;
+  }
+  if (recordingVariants.length >= 12) {
+    toast.show("Recorded state limit (12) reached. Stop recording to review the states.");
+    return;
+  }
+  recordingBusy = true;
+  updateRecordUi();
+  try {
+    const snap = await captureRecordedSnapshot();
+    if (!recording) return;
+    const signature = stateSignature(snap.capture.root);
+    let dest = recordingSigToVariant.get(signature);
+    if (dest === undefined) {
+      const id = `state-${++recordingSeq}`;
+      const hint = inferRecordStateHint(action);
+      const label = describeRecordedState(action, hint);
+      recordingVariants.push({
+        id,
+        label,
+        state: hint,
+        capture: snap.capture,
+        layers: snap.layers,
+        signature,
+      });
+      dest = recordingVariants.length;
+      recordingSigToVariant.set(signature, dest);
+    }
+    if (dest === action.sourceVariant) return;
+    const destLabel = dest === 0 ? "Default" : recordingVariants[dest - 1].label;
+    const verb = action.trigger === "ON_HOVER" ? "Hover" : "Click";
+    const duplicate = recordingTransitions.some(
+      (transition) =>
+        transition.fromVariant === action.sourceVariant &&
+        transition.variant === dest &&
+        transition.trigger === action.trigger &&
+        JSON.stringify(transition.layerPath) === JSON.stringify(layerPath),
+    );
+    if (!duplicate) {
+      recordingTransitions.push({
+        fromVariant: action.sourceVariant,
+        variant: dest,
+        layerPath,
+        trigger: action.trigger,
+        action: "NAVIGATE",
+        state: dest === 0 ? "default" : recordingVariants[dest - 1].state,
+        label: `${verb} ${action.label} → ${destLabel}`.slice(0, 160),
+        ...(action.delayMs ? { delayMs: action.delayMs } : {}),
+      });
+    }
+    const current = snapshotForVariant(dest);
+    if (current) {
+      recordingCurrent = {
+        variant: dest,
+        capture: current.capture,
+        layers: current.layers,
+        signature: current.signature,
+      };
+    }
+    rebuildPayloadFromLastData();
+  } catch (error) {
+    if (!recordingCaptureAbort?.signal.aborted && recording) {
+      toast.show("Recorded state capture failed: " + String(error).slice(0, 140));
+    }
+  } finally {
+    recordingBusy = false;
+    updateRecordUi();
+    if (pendingAfterBusy && recording) {
+      const next = pendingAfterBusy;
+      pendingAfterBusy = undefined;
+      if (recordingCurrent) {
+        next.sourceVariant = recordingCurrent.variant;
+        next.layerPath = sourcePathForElement(recordingCurrent.layers, recordingCurrent.capture.root, next.target);
+      }
+      void runRecordedAction(next);
+    }
+  }
+}
+
+function recordActionFor(
+  trigger: "ON_CLICK" | "ON_HOVER",
+  targetEl: Element,
+): RecordAction | undefined {
+  if (!recording || !recordingReady || !recordingCurrent) return undefined;
+  const layerPath = sourcePathForElement(recordingCurrent.layers, recordingCurrent.capture.root, targetEl);
+  if (layerPath === undefined) return undefined;
+  const rawText = (
+    targetEl.getAttribute("aria-label") ||
+    targetEl.getAttribute("title") ||
+    targetEl.textContent ||
+    ""
+  )
+    .replace(/\s+/g, " ")
+    .trim();
+  return {
+    trigger,
+    sourceVariant: recordingCurrent.variant,
+    layerPath,
+    label: (rawText || readableElementLabel(targetEl) || targetEl.localName).slice(0, 64),
+    target: targetEl,
+  };
+}
+
+async function startRecording() {
+  if (recording) return;
+  if (prefs.copyMode !== "plugin") return;
+  if (selectedViewports().length > 1) {
+    toast.show("Select one screen size to record interactions.");
+    return;
+  }
+  if (prefs.scope === "element" && (!target || !target.isConnected)) {
+    toast.show("Click an element on the page first.");
+    return;
+  }
+  const roots = captureRootsForScope();
+  if (!roots.length) {
+    toast.show("Choose what to copy before recording interactions.");
+    return;
+  }
+  closeAllPopovers();
+  recording = true;
+  recordingReady = false;
+  recordingBusy = false;
+  recordingTarget = prefs.scope === "element" ? target : undefined;
+  recordingScope = prefs.scope;
+  recordingVariants = [];
+  recordingTransitions = [];
+  recordingSigToVariant.clear();
+  recordingBase = undefined;
+  recordingBaseLayers = undefined;
+  recordingBaseSignature = "";
+  recordingCurrent = undefined;
+  recordingSeq = 0;
+  safetyNoticeShown = false;
+  recordingPrevSelectMode = selectMode;
+  selectMode = false;
+  btn("tool-select").setAttribute("aria-pressed", "false");
+  draw();
+  updateRecordUi();
+  updateCopyControls();
+  const layers = new Map<Element, Layer>();
+  const ctrl = new AbortController();
+  recordingCaptureAbort = ctrl;
+  try {
+    const base = await captureSelection(roots, ctrl.signal, () => {}, false, {
+      ...captureOptionsForScope({
+        depth: "deep",
+        deepCapture: true,
+        includeScrollable: prefs.includeScrollable,
+        nestedScrollables: prefs.includeScrollable,
+        includeHorizontalScrollables: prefs.includeScrollable && prefs.includeHorizontalScrollables,
+        includeVerticalScrollables: prefs.includeScrollable && prefs.includeVerticalScrollables,
+        loadLazyContent: prefs.loadLazyContent,
+        captureMapStates: false,
+        elementLayers: layers,
+      }),
+    });
+    if (!recording || ctrl.signal.aborted) return;
+    recordingBase = base;
+    recordingBaseLayers = layers;
+    recordingBaseSignature = stateSignature(base.root);
+    recordingSigToVariant.set(recordingBaseSignature, 0);
+    recordingCurrent = { variant: 0, capture: base, layers, signature: recordingBaseSignature };
+    recordingReady = true;
+    rebuildPayloadFromLastData();
+    toast.show("Recording interactions. Interact with the page, then press Stop & keep in the bar.");
+  } catch (error) {
+    if (recording) {
+      finishRecording(false, true);
+      toast.show("Could not capture recording baseline: " + String(error).slice(0, 140));
+    }
+  } finally {
+    if (recordingCaptureAbort === ctrl) recordingCaptureAbort = undefined;
+    updateRecordUi();
+    updateCopyControls();
+  }
+}
+
+const RECORD_SENSITIVE =
+  "input,textarea,select,option,[contenteditable]:not([contenteditable=false]),[role='textbox'],[type='password'],[data-private]";
+const RECORD_INTERACTIVE =
+  "a,button,summary,[role='button'],[role='tab'],[role='menuitem'],[role='option'],[role='switch'],[role='checkbox'],[aria-expanded],[aria-haspopup],[aria-controls],[data-bs-toggle],[data-toggle]";
+const RECORD_HOVER =
+  "a,button,summary,label,li,[role='button'],[role='tab'],[role='menuitem'],[aria-expanded],[aria-haspopup],[class*='hover'],[class*='dropdown'],[class*='menu'],[class*='nav'],[class*='tooltip'],[id*='hover'],[id*='menu'],[id*='dropdown']";
+const RECORD_DANGEROUS =
+  /\b(buy|purchase|pay now|checkout|place order|delete|trash|remove account|submit|send payment|confirm payment|unsubscribe|sign in|log in|login|logout|log out)\b/i;
+
+function recordNotice(message: string) {
+  if (safetyNoticeShown) return;
+  safetyNoticeShown = true;
+  toast.show(message);
+}
+
+function recordTargetBlocked(el: Element): string | null {
+  if (el.closest(RECORD_SENSITIVE)) return "Sensitive or editable fields are never recorded.";
+  const button = el.closest("button,input");
+  if (button && button.closest("form")) {
+    const type = (button.getAttribute("type") || "submit").toLowerCase();
+    if (type !== "button") return "Form submission controls are never recorded.";
+  }
+  const anchor = el.closest("a[href]");
+  if (anchor) {
+    const href = (anchor.getAttribute("href") || "").trim();
+    if (href && !href.startsWith("#") && !/^javascript:/i.test(href)) {
+      return "Page-navigation links are skipped during recording.";
+    }
+  }
+  if (RECORD_DANGEROUS.test(el.getAttribute("aria-label") || "") || RECORD_DANGEROUS.test(el.textContent || "")) {
+    return "Payment, deletion and submission actions are never recorded.";
+  }
+  return null;
+}
+
+function eventInsidePicker(event: Event): boolean {
+  if (event.target === host) return true;
+  if (typeof event.composedPath === "function" && event.composedPath().includes(host)) return true;
+  return false;
+}
+
+function handleRecordClick(event: MouseEvent) {
+  if (!recording || !recordingReady || !event.isTrusted || event.button !== 0) return;
+  if (eventInsidePicker(event) || !(event.target instanceof Element)) return;
+  if (recordingBusy) return;
+  const raw = event.target as Element;
+  const interactive = raw.closest(RECORD_INTERACTIVE) ?? raw;
+  const blocked = recordTargetBlocked(interactive);
+  if (blocked) {
+    recordNotice(blocked);
+    return;
+  }
+  const action = recordActionFor("ON_CLICK", interactive);
+  if (!action) {
+    recordNotice("Action target was outside the captured scope; that interaction was not recorded.");
+    return;
+  }
+  if (hoverRecordTimer) clearTimeout(hoverRecordTimer);
+  hoverRecordTimer = undefined;
+  pendingHoverAction = undefined;
+  if (clickRecordTimer) clearTimeout(clickRecordTimer);
+  pendingClickAction = action;
+  clickRecordTimer = setTimeout(() => {
+    clickRecordTimer = undefined;
+    const pending = pendingClickAction;
+    pendingClickAction = undefined;
+    if (pending && recording) void runRecordedAction(pending);
+  }, 220);
+}
+
+function handleRecordHover(event: PointerEvent) {
+  if (!recording || !recordingReady || !event.isTrusted) return;
+  if (eventInsidePicker(event) || !(event.target instanceof Element)) return;
+  const raw = event.target as Element;
+  const candidate = raw.closest(RECORD_HOVER);
+  if (!candidate) return;
+  const blocked = recordTargetBlocked(candidate);
+  if (blocked) return;
+  if (hoverRecordTimer) clearTimeout(hoverRecordTimer);
+  pendingHoverAction = recordActionFor("ON_HOVER", candidate);
+  hoverRecordTimer = setTimeout(() => {
+    hoverRecordTimer = undefined;
+    const pending = pendingHoverAction;
+    pendingHoverAction = undefined;
+    if (!pending || !recording || !recordingReady || recordingBusy) return;
+    if (clickRecordTimer || pendingClickAction) return;
+    if (!pending.target.isConnected || !pending.target.matches(":hover")) return;
+    const fresh = recordActionFor("ON_HOVER", pending.target) ?? pending;
+    void runRecordedAction(fresh);
+  }, 420);
+}
+
 async function select(el: Element, retry = false, isFullOrVisible = false) {
+  if ((el !== target || prefs.scope !== "element") && (recording || recordingBase || recordingVariants.length || recordingTransitions.length)) {
+    clearRecordedStates();
+  }
   target = el;
   if (!isFullOrVisible && prefs.scope !== "element") {
     prefs.scope = "element";
@@ -1634,6 +2426,7 @@ async function retryLastTransfer() {
 btn("sel-up").onclick = parentLayer;
 btn("sel-down").onclick = childLayer;
 btn("sel-full").onclick = () => {
+  clearRecordedStates();
   prefs.scope = "full";
   extras.length = 0;
   history.length = 0;
@@ -1641,6 +2434,7 @@ btn("sel-full").onclick = () => {
   void select(document.body || document.documentElement, false, true);
 };
 btn("sel-visible").onclick = () => {
+  clearRecordedStates();
   prefs.scope = "visible";
   extras.length = 0;
   history.length = 0;
@@ -1863,6 +2657,7 @@ btn("warn-switch-adv").onclick = () => {
   else void executeTransfer("plugin");
 };
 btn("scope-element").onclick = () => {
+  clearRecordedStates();
   if (!target || !target.isConnected) {
     toast.show("Click an element on the page first.");
     return;
@@ -1873,6 +2668,7 @@ btn("scope-element").onclick = () => {
   void runCapture();
 };
 btn("scope-full").onclick = () => {
+  clearRecordedStates();
   prefs.scope = "full";
   extras.length = 0;
   history.length = 0;
@@ -1881,6 +2677,7 @@ btn("scope-full").onclick = () => {
   void select(document.body || document.documentElement, false, true);
 };
 btn("scope-visible").onclick = () => {
+  clearRecordedStates();
   prefs.scope = "visible";
   extras.length = 0;
   history.length = 0;
@@ -1896,6 +2693,7 @@ btn("mode-plugin").onclick = () => {
 };
 btn("mode-quick").onclick = () => {
   if (selectedViewports().length > 1) return;
+  clearRecordedStates(true);
   prefs.copyMode = "quick";
   savePrefs();
   syncCopyModeMenu();
@@ -1912,10 +2710,7 @@ btn("quick-font-inter").onclick = () => {
   syncCopyModeMenu();
 };
 btn("quick-switch-adv").onclick = () => {
-  prefs.copyMode = "plugin";
-  savePrefs();
-  syncCopyModeMenu();
-  updateCopyControls();
+  switchToDeepCapture();
 };
 btn("copy-edit-sizes").onclick = () => {
   renderViewportPopover();
@@ -2064,14 +2859,7 @@ btn("theme-capture-btn").onclick = async (e) => {
   const ctrl = new AbortController();
   const baseCap = await captureSelection([targetEl], ctrl.signal, () => {}, false, {
     suppliedFiles,
-    includeScrollable: prefs.includeScrollable,
-    maxScrollExtent: prefs.maxScrollExtent,
-    maxNodes: prefs.maxNodes,
-    visible: prefs.scope === "visible",
-    privacy: {
-      redactEmails: get<HTMLInputElement>("#priv-emails").checked,
-      redactTokens: get<HTMLInputElement>("#priv-tokens").checked,
-    },
+    ...captureOptionsForScope({ captureMapStates: false }),
   });
   let altCap: Capture | undefined;
   let altLabel = "Alternate theme";
@@ -2084,14 +2872,7 @@ btn("theme-capture-btn").onclick = async (e) => {
     if (getComputedStyle(document.body || rootEl).backgroundColor !== origBg) {
       altCap = await captureSelection([targetEl], ctrl.signal, () => {}, false, {
         suppliedFiles,
-        includeScrollable: prefs.includeScrollable,
-        maxScrollExtent: prefs.maxScrollExtent,
-        maxNodes: prefs.maxNodes,
-        visible: prefs.scope === "visible",
-        privacy: {
-          redactEmails: get<HTMLInputElement>("#priv-emails").checked,
-          redactTokens: get<HTMLInputElement>("#priv-tokens").checked,
-        },
+        ...captureOptionsForScope({ captureMapStates: false }),
       });
     }
   } finally {
@@ -2132,11 +2913,62 @@ btn("theme-capture-btn").onclick = async (e) => {
 
 btn("exit").onclick = stop;
 btn("retry").onclick = (e) => { if (e.isTrusted && target) void runCapture(true); };
-scrollOpt.onchange = () => { prefs.includeScrollable = scrollOpt.checked; savePrefs(); updateCopyControls(); if (target) void runCapture(); };
-mapStatesInput.onchange = () => { prefs.mapStates = mapStatesInput.checked; savePrefs(); updateCopyControls(); if (target) void runCapture(); };
-hiddenOpacityInput.onchange = () => { prefs.includeHiddenOpacity0 = hiddenOpacityInput.checked; savePrefs(); if (target) void runCapture(); };
+scrollOpt.onchange = () => { clearRecordedStates(true); prefs.includeScrollable = scrollOpt.checked; savePrefs(); updateCopyControls(); if (target) void runCapture(); };
+mapStatesInput.onchange = () => { clearRecordedStates(true); prefs.mapStates = mapStatesInput.checked; savePrefs(); updateCopyControls(); if (target) void runCapture(); };
+hiddenOpacityInput.onchange = () => { clearRecordedStates(true); prefs.includeHiddenOpacity0 = hiddenOpacityInput.checked; savePrefs(); if (target) void runCapture(); };
+
+// Deep capture and recording controls
+get<HTMLButtonElement>("#record-start").onclick = () => { void startRecording(); };
+get<HTMLButtonElement>("#record-stop").onclick = () => finishRecording(true);
+get<HTMLButtonElement>("#record-discard").onclick = () => {
+  if (recording) {
+    finishRecording(false);
+    return;
+  }
+  const had = !!recordingBase || recordingVariants.length > 0 || recordingTransitions.length > 0;
+  clearRecordedStates();
+  if (had) toast.show("Recorded interaction states discarded.");
+  updateCopyControls();
+};
+get<HTMLButtonElement>("#record-bar-stop").onclick = () => finishRecording(true);
+get<HTMLButtonElement>("#record-bar-discard").onclick = () => finishRecording(false);
+for (const [id, key] of [
+  ["#deep-horizontal", "includeHorizontalScrollables"],
+  ["#deep-vertical", "includeVerticalScrollables"],
+  ["#deep-lazy", "loadLazyContent"],
+] as const) {
+  const el = shadow.querySelector<HTMLInputElement>(id);
+  if (!el) continue;
+  el.addEventListener("change", () => {
+    clearRecordedStates(true);
+    prefs[key] = el.checked;
+    savePrefs();
+    updateCopyControls();
+    if (target && prefs.copyMode === "plugin") void runCapture();
+  });
+}
+for (const [id, key] of [
+  ["#deep-prototype", "generatePrototype"],
+  ["#deep-preserve-scroll", "preserveScroll"],
+] as const) {
+  const el = shadow.querySelector<HTMLInputElement>(id);
+  if (!el) continue;
+  el.addEventListener("change", () => {
+    prefs[key] = el.checked;
+    savePrefs();
+    if (lastData) {
+      lastData.meta = {
+        ...(lastData.meta ?? {}),
+        options: { ...(lastData.meta?.options ?? {}), [key]: el.checked },
+      };
+      rebuildPayloadFromLastData();
+    }
+    updateCopyControls();
+  });
+}
 for (const privId of ["#priv-emails", "#priv-tokens"]) {
   get<HTMLInputElement>(privId).onchange = () => {
+    clearRecordedStates(true);
     quickKey = "";
     updateCopyControls();
     if (target) void runCapture();
@@ -2151,6 +2983,7 @@ get("#clipboard-budget").addEventListener("change", () => {
 });
 for (const [element, key, floor] of [[maxScrollEl, "maxScrollExtent", 400], [maxNodesEl, "maxNodes", 50]] as const) {
   element.addEventListener("change", () => {
+    clearRecordedStates(true);
     prefs[key] = Math.max(floor, Number(element.value) || floor);
     element.value = String(prefs[key]);
     savePrefs();
@@ -2349,6 +3182,7 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
 // Page pointer/keyboard handlers
 const capOpts = { capture: true, signal: lifetime.signal };
 window.addEventListener("pointermove", (e) => {
+  if (recording) return;
   if (!selectMode && !measureMode) return;
   pointerX = e.clientX;
   pointerY = e.clientY;
@@ -2361,7 +3195,7 @@ window.addEventListener("pointermove", (e) => {
 
 for (const type of ["pointerdown", "mousedown", "mouseup", "pointerup", "click"]) {
   window.addEventListener(type, (e) => {
-    if (!selectMode || running || !e.isTrusted || !(e.target instanceof Element) || e.target === host) return;
+    if (recording || !selectMode || running || !e.isTrusted || !(e.target instanceof Element) || e.target === host) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     if (type === "click" && e instanceof MouseEvent) {
@@ -2405,8 +3239,12 @@ function isEditableTarget(e: KeyboardEvent): boolean {
   return false;
 }
 
+window.addEventListener("click", handleRecordClick, true);
+window.addEventListener("pointerover", handleRecordHover, true);
+
 window.addEventListener("keydown", (e) => {
   if (!e.isTrusted) return;
+  if (recording) return;
   if (e.key === "Escape") {
     e.preventDefault();
     e.stopImmediatePropagation();

@@ -110,7 +110,7 @@ test("the extension captures desktop, tablet and mobile in one job", async (t) =
         off: ["current"],
         allowFrame: true,
       });
-      assert.match(chosen.copy, /^Advanced Copy · Component · 3 screen sizes/);
+      assert.match(chosen.copy, /^Copy to Figma · Component · 3 screen sizes/);
       assert.match(chosen.summary, /3 selected/);
       const original = panel.window;
 
@@ -232,7 +232,7 @@ test("the extension captures desktop, tablet and mobile in one job", async (t) =
       });
       const mobileOnly = await ui("panel");
       // The previous session used different settings, so it must not be reused.
-      assert.match(mobileOnly.copy, /^Advanced Copy · Full page/);
+      assert.match(mobileOnly.copy, /^Copy to Figma · Full page/);
       const single = await captureViaUi();
       assert.match(single.status, /Captured 1 screen size/);
       const singleBundle = bundleOf(await paste());
@@ -248,7 +248,7 @@ test("the extension captures desktop, tablet and mobile in one job", async (t) =
         custom: [1024, 700],
       });
       const customInfo = await ui("panel");
-      assert.match(customInfo.copy, /^Advanced Copy · Full page · 2 screen sizes/);
+      assert.match(customInfo.copy, /^Copy to Figma · Full page · 2 screen sizes/);
       await captureViaUi();
       const customBundle = bundleOf(await paste());
       assert.deepEqual(
@@ -274,7 +274,7 @@ test("the extension captures desktop, tablet and mobile in one job", async (t) =
       const picked = await ui("panel");
       assert.match(
         picked.copy,
-        /^Advanced Copy · Component · 2 screen sizes/,
+        /^Copy to Figma · Component · 2 screen sizes/,
         picked.copy,
       );
       const hiddenRun = await captureViaUi();

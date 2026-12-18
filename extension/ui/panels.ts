@@ -566,7 +566,7 @@ export function renderWarningsDetails(
     groups.push({
       title: "Images & Vectors",
       items: [...new Set(mediaItems)],
-      suggestion: "Use Advanced Copy for editable vector layers and full plugin asset handling.",
+      suggestion: "Use Copy to Figma for editable vector layers and full plugin asset handling.",
     });
   }
 
@@ -589,7 +589,7 @@ export function renderWarningsDetails(
     groups.push({
       title: "Size & Limits",
       items: [...new Set(sizeItems)],
-      suggestion: "Select a smaller component or switch to Advanced Copy for multi-section/full-page imports.",
+      suggestion: "Select a smaller component or switch to Copy to Figma for multi-section/full-page imports.",
     });
   }
 

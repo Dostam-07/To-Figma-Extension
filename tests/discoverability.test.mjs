@@ -122,7 +122,7 @@ test("first-run dock exposes labelled tools, focus tooltips, coach marks, and se
   assert.equal(initial.tipHiddenAfterBlur, true);
   assert.equal(initial.initialTipHidden, true);
   assert.equal(initial.onboardVisible, true);
-  assert.match(initial.coachText, /1.*Pick what to copy.*2.*Choose Quick Copy or Advanced Copy.*3.*Paste in Figma/);
+  assert.match(initial.coachText, /1.*Pick what to copy.*2.*Choose Quick Copy or Copy to Figma.*3.*Paste in Figma/);
   assert.deepEqual(initial.legacyBars, [false, false], "legacy capture bars stay removed");
   assert.match(initial.statusText, /Quick Copy, then Ctrl\/Cmd\+V in Figma/);
   assert.equal(initial.copyLabel, "Quick Copy · Component");
@@ -335,7 +335,7 @@ test("Copy panel exposes scope, route, budget estimate and resets scope when an 
     root.querySelector("#copy-pop-close").click();
     return state;
   `);
-  assert.equal(plugin.label, "Advanced Copy · Visible area");
+  assert.equal(plugin.label, "Copy to Figma · Visible area");
   assert.equal(plugin.quickChecked, "false");
   assert.equal(plugin.pluginChecked, "true");
   assert.equal(plugin.quickSelected, "false");
@@ -361,6 +361,6 @@ test("Copy panel exposes scope, route, budget estimate and resets scope when an 
   assert.equal(afterClick.elementChecked, "true", "selecting an element resets the copy scope to Component");
   assert.equal(afterClick.elementDisabled, false);
   assert.match(afterClick.hint, /^Component: Main \(\d+×\d+\)/);
-  assert.equal(afterClick.label, "Advanced Copy · Component");
+  assert.equal(afterClick.label, "Copy to Figma · Component");
   assert.equal(afterClick.pluginChecked, "true", "the chosen route preference is preserved");
 });

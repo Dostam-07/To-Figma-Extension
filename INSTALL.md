@@ -38,7 +38,7 @@ compiled files live in `dist/extension` (or the extracted release folder).
 3. Pin **To Figma** to the toolbar. On updates, click **Reload** in the extensions page and reopen
    the picker; the compact dock replaces the older full-width toolbar.
 4. Open any page and click the To Figma icon. A compact single-row dock appears at the bottom center
-   with three first-run coach steps (Pick what to copy, Choose Quick Copy or Advanced Copy,
+   with three first-run coach steps (Pick what to copy, Choose Quick Copy or Copy to Figma,
    Paste in Figma). Dismiss them with **Got it**; reopen from More → **How it works**.
 
 The dock supports dark and light themes through **More → Settings → Theme**. It needs only
@@ -73,7 +73,7 @@ Desktop 126.13.5 for 0.3.15; full-page and multi-size Desktop paste verification
 2. Open the Copy panel with the chevron beside the coral button. Under **What to copy** choose
    **Component** (shows the selected element name and size), **Full page**, or **Visible area**.
 3. Under **How to copy** choose **Quick Copy** (Beta). For Full page, review the upfront layer and
-   size estimate; if it exceeds the node or clipboard limit, switch to Advanced Copy. Choose
+   size estimate; if it exceeds the node or clipboard limit, switch to Copy to Figma. Choose
    **Fonts: Keep original** or **Use Inter**.
 4. Press the primary button labelled `Quick Copy · Component` (or the chosen scope). Wait for the
    confirmation toast. It names the next step and lists fonts Figma may ask to replace; **View details** opens grouped warnings and **Include hidden text** retries opacity:0 text.
@@ -85,19 +85,19 @@ Desktop 126.13.5 for 0.3.15; full-page and multi-size Desktop paste verification
    frames, text (including rich runs), rectangles and image fills, not a screenshot.
 
 Quick Copy handles small inline SVG icons by rasterising them individually with a warning. For
-complex vector sites, multiple screen sizes, design tokens or map states, use Advanced Copy.
+complex vector sites, multiple screen sizes, design tokens or map states, use Copy to Figma.
 
-## Advanced Copy: bundle, viewports and design system
+## Copy to Figma: bundle, viewports and design system
 
 1. Open the page and click the To Figma toolbar icon.
 2. Open the Copy panel with the chevron. Under **What to copy** choose **Component**, **Full page** or
    **Visible area**. Leave nested scroll enabled in More → Settings if you need scrollable content
    captured.
-3. Under **How to copy** choose **Advanced Copy**. Size chips and **Save as file** appear only for
-   Advanced Copy. Open **Edit sizes…** (or **Sizes** in the dock) and select screen sizes: **Desktop /
+3. Under **How to copy** choose **Copy to Figma**. Size chips and **Save as file** appear only for
+   Copy to Figma. Open **Edit sizes…** (or **Sizes** in the dock) and select screen sizes: **Desktop /
    Web 1440 × 900**, **Tablet portrait 768 × 1024**, **Mobile 390 × 844**, **Current viewport**,
    extra presets or custom sizes (the session layer accepts up to 12 viewports per job). Selecting more than one size disables Quick Copy with a
-   one-line reason and switches the CTA to `Advanced Copy · ... · N screen sizes`.
+   one-line reason and switches the CTA to `Copy to Figma · ... · N screen sizes`.
 4. Press the primary action. The panel reports progress per size (`Capturing size 2 of 3…`), resizes
    the real browser window for each size, captures that render, then restores window bounds, zoom
    and scroll offsets. A partial run names the failed size and offers **Retry failed**; only the route
@@ -156,7 +156,7 @@ service.
 | Extension loads the old toolbar | Reload the unpacked extension in `chrome://extensions` and reopen the picker |
 | Plugin header shows an old version | Restart Figma or re-import the current `plugin/manifest.json`; development plugins cache files |
 | Missing fonts after Quick Copy paste | The toast lists fonts Figma may ask to replace. Choose **Inter** or another installed face, or switch the Copy panel to **Fonts: Use Inter** before copying; wrapping may change |
-| Quick Copy is disabled in the Copy panel | More than one screen size is selected. Use Advanced Copy or select one size |
+| Quick Copy is disabled in the Copy panel | More than one screen size is selected. Use Copy to Figma or select one size |
 | `This window cannot be sized to …` | The display or browser zoom cannot fit that viewport. Try one size, a custom size, or enable **Reload page in a separate frame** only if safe |
 | `Import failed / in get_y: node with id … does not exist` | 0.3.15 fixed this **Extract components** crash in source and regression tests; desktop re-verification is pending. Keep Extract components off on large multi-viewport bundles |
 | Clipboard size error | Keep the bundle under 24 MiB or choose **Save as file** and use **Open bundle file** |

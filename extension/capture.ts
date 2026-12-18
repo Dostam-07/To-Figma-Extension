@@ -508,6 +508,31 @@ function composedChildren(el: Element): Node[] {
   });
 }
 
+function stableHash(value: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(36);
+}
+
+/** Stable identity for an element across scroll positions and virtualized re-mounts. */
+function elementIdentity(el: Element): string {
+  const strong = ["id", "data-testid", "data-test", "data-key", "data-id", "data-slide", "data-index", "aria-label", "name"];
+  const parts: string[] = [el.localName];
+  for (const attr of strong) {
+    const value = el.getAttribute(attr);
+    if (value) parts.push(attr + "=" + value.trim().slice(0, 80));
+  }
+  const role = el.getAttribute("role");
+  if (role) parts.push("role=" + role.slice(0, 40));
+  const text = (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+  if (text) parts.push("text=" + stableHash(text));
+  const label = parts.join("|");
+  return label.length > 150 ? label.slice(0, 141) + "#" + stableHash(label) : label;
+}
+
 function lines(
   n: Text,
   s: CSSStyleDeclaration,
@@ -608,6 +633,16 @@ function lines(
 export type CaptureOptions = {
   includeScrollable?: boolean;
   exploreScroll?: boolean;
+  /** Capture depth: quick = current rendered state only; deep = structural + interactive states. */
+  depth?: "quick" | "deep";
+  deepCapture?: boolean;
+  includeHorizontalScrollables?: boolean;
+  includeVerticalScrollables?: boolean;
+  loadLazyContent?: boolean;
+  maxScrollSteps?: number;
+  maxScrollDurationMs?: number;
+  maxScrollItems?: number;
+  elementLayers?: Map<Element, Layer>;
   /** Full page: capture the complete accessible document including below-the-fold content. */
   fullPage?: boolean;
   /** Nested scrollables: capture accessible content beyond visible boundaries of scroll containers. */
@@ -680,14 +715,26 @@ export async function captureSelection(
 ): Promise<Capture> {
   const fullPage = !options.visible && (options.fullPage ?? true);
   const nestedScrollables = !options.visible && (options.nestedScrollables ?? true);
-  // Explicit includeScrollable option takes precedence; otherwise derived from fullPage && nestedScrollables
-  const includeScrollable = options.includeScrollable !== undefined
+  const depth = options.depth ?? (options.deepCapture === false ? "quick" : "deep");
+  const deepCapture = depth !== "quick";
+  // Quick Copy never traverses or expands scroll containers: it captures the
+  // currently rendered visual state. Deep capture honors the explicit options.
+  const configuredScrollable = options.includeScrollable !== undefined
     ? options.includeScrollable
     : (fullPage && nestedScrollables);
-  const exploreScroll = fullPage && nestedScrollables && includeScrollable;
+  const includeScrollable = deepCapture && configuredScrollable;
+  const includeHorizontal = includeScrollable && (options.includeHorizontalScrollables ?? true);
+  const includeVertical = includeScrollable && (options.includeVerticalScrollables ?? true);
+  const loadLazyContent = deepCapture && (options.loadLazyContent ?? true);
+  const exploreScroll = deepCapture && fullPage && nestedScrollables && includeScrollable;
   const maxNodes = options.maxNodes ?? 2500;
   const maxScrollExtent = options.maxScrollExtent ?? 12000;
   const maxImageDimension = options.maxImageDimension ?? 4096;
+  const maxScrollSteps = Math.max(1, options.maxScrollSteps ?? 64);
+  const maxScrollDurationMs = Math.max(100, options.maxScrollDurationMs ?? 3200);
+  const maxScrollItems = Math.max(1, options.maxScrollItems ?? 500);
+  const deepScrollStats = { containers: 0, steps: 0, discovered: 0, lazyLoaded: 0, truncated: false };
+  let deepScrollDurationMs = 0;
 
   const targets = roots.filter(
     (el, i) =>
@@ -1097,46 +1144,207 @@ export async function captureSelection(
     return fonts;
   }
 
-  async function revealLazyInScroller(el: Element) {
-    const lazyImgs = Array.from(el.querySelectorAll("img")).filter(
-      (img) =>
-        !img.complete || img.naturalWidth === 0 || img.loading === "lazy",
-    );
-    if (!lazyImgs.length) return;
-    const savedX = el.scrollLeft;
-    const savedY = el.scrollTop;
-    const maxW = Math.min(el.scrollWidth, maxScrollExtent);
-    const maxH = Math.min(el.scrollHeight, maxScrollExtent);
-    const stepY = Math.max(1, el.clientHeight || 400);
-    const stepX = Math.max(1, el.clientWidth || 400);
-    const started = performance.now();
-    let steps = 0;
+  type ScrollTraversal = {
+    steps: number;
+    discovered: number;
+    durationMs: number;
+    truncated: boolean;
+    restored: boolean;
+    lazyLoaded: number;
+    itemIdentities: string[];
+  };
+
+  function scrollOffset(el: Element, isDocRoot: boolean, win: Window) {
+    return isDocRoot
+      ? { x: win.scrollX || win.pageXOffset || 0, y: win.scrollY || win.pageYOffset || 0 }
+      : { x: el.scrollLeft, y: el.scrollTop };
+  }
+
+  function setScrollOffset(el: Element, isDocRoot: boolean, win: Window, x: number, y: number) {
     try {
-      scan: for (let y = 0; y < maxH; y += stepY) {
-        for (let x = 0; x < maxW; x += stepX) {
-          signal.throwIfAborted();
-          if (++steps > 80 || performance.now() - started > 3500) {
+      if (isDocRoot) {
+        win.scrollTo({ left: x, top: y, behavior: "instant" as ScrollBehavior });
+      } else if (typeof (el as HTMLElement).scrollTo === "function") {
+        (el as HTMLElement).scrollTo({ left: x, top: y, behavior: "instant" as ScrollBehavior });
+      } else {
+        el.scrollLeft = x;
+        el.scrollTop = y;
+      }
+    } catch {
+      try {
+        el.scrollLeft = x;
+        el.scrollTop = y;
+      } catch {
+        /* Scroll restoration is best effort. */
+      }
+    }
+  }
+
+  function scrollItemElements(el: Element): Element[] {
+    const items = Array.from(
+      el.querySelectorAll(
+        ':scope > [role="listitem"], :scope > li, :scope > article, :scope > [data-index], :scope > [data-testid]',
+      ),
+    );
+    if (items.length > 1) return items;
+    const direct = Array.from(el.children);
+    if (direct.length === 1 && direct[0].children.length > 1) {
+      return Array.from(direct[0].children);
+    }
+    return direct;
+  }
+
+  async function traverseScrollable(
+    el: Element,
+    isDocRoot: boolean,
+    win: Window,
+    horizontal: boolean,
+    vertical: boolean,
+  ): Promise<ScrollTraversal> {
+    const started = performance.now();
+    const saved = scrollOffset(el, isDocRoot, win);
+    const identityOrder: string[] = [];
+    const identitySeen = new Set<string>();
+    let truncated = false;
+    let lazyLoaded = 0;
+    let steps = 0;
+
+    const collectItems = () => {
+      for (const child of scrollItemElements(el)) {
+        if (identityOrder.length >= maxScrollItems) {
+          if (!truncated) {
+            truncated = true;
             scrollClamped = true;
-            truncationReasons.add(
-              "Lazy scroll budget reached. Capture remaining content separately.",
-            );
-            warnings.add("Lazy scroll budget reached.");
-            break scan;
+            const msg = `Scroll item budget (${maxScrollItems}) reached; remaining items omitted`;
+            warnings.add(msg);
+            truncationReasons.add(msg);
           }
-          el.scrollTo({ left: x, top: y, behavior: "instant" });
-          await bounded(new Promise((r) => setTimeout(r, 40)), signal);
+          return;
+        }
+        const id = elementIdentity(child);
+        if (!identitySeen.has(id)) {
+          identitySeen.add(id);
+          identityOrder.push(id);
         }
       }
-      await bounded(
-        Promise.all(lazyImgs.map((img) => img.decode().catch(() => {}))),
-        signal,
-      ).catch(() => {
-        signal.throwIfAborted();
-        warnings.add("Some lazy images did not decode.");
-      });
+    };
+
+    const lazyImgs = Array.from(el.querySelectorAll("img")).filter(
+      (img) => !img.complete || img.naturalWidth === 0 || img.loading === "lazy",
+    );
+
+    const maxX = horizontal
+      ? Math.max(0, Math.min(el.scrollWidth, maxScrollExtent) - (isDocRoot ? win.innerWidth : el.clientWidth))
+      : 0;
+    const maxY = vertical
+      ? Math.max(0, Math.min(el.scrollHeight, maxScrollExtent) - (isDocRoot ? win.innerHeight : el.clientHeight))
+      : 0;
+    const stepX = Math.max(80, Math.round((isDocRoot ? win.innerWidth : el.clientWidth || 400) * 0.8));
+    const stepY = Math.max(80, Math.round((isDocRoot ? win.innerHeight : el.clientHeight || 400) * 0.8));
+
+    try {
+      collectItems();
+      if (loadLazyContent && (maxX > 0 || maxY > 0 || lazyImgs.length)) {
+        const durationBudget = Math.max(
+          100,
+          Math.min(maxScrollDurationMs, maxScrollDurationMs - deepScrollDurationMs),
+        );
+        const liveMax = () => ({
+          x: horizontal
+            ? Math.max(
+                0,
+                Math.min(el.scrollWidth, maxScrollExtent) -
+                  (isDocRoot ? win.innerWidth : el.clientWidth),
+              )
+            : 0,
+          y: vertical
+            ? Math.max(
+                0,
+                Math.min(el.scrollHeight, maxScrollExtent) -
+                  (isDocRoot ? win.innerHeight : el.clientHeight),
+              )
+            : 0,
+        });
+        let y = 0;
+        scan: while (true) {
+          let x = 0;
+          let currentMax = liveMax();
+          while (true) {
+            signal.throwIfAborted();
+            if (
+              steps >= maxScrollSteps ||
+              deepScrollStats.steps >= maxScrollSteps * 8 ||
+              performance.now() - started > durationBudget
+            ) {
+              truncated = true;
+              scrollClamped = true;
+              const msg = "Lazy scroll budget reached. Capture remaining content separately.";
+              truncationReasons.add(msg);
+              warnings.add("Lazy scroll budget reached.");
+              break scan;
+            }
+            steps++;
+            deepScrollStats.steps++;
+            setScrollOffset(el, isDocRoot, win, x, y);
+            const atEnd = x >= currentMax.x && y >= currentMax.y;
+            await bounded(
+              new Promise((r) =>
+                setTimeout(r, atEnd ? (lazyImgs.length ? 120 : 80) : lazyImgs.length ? 36 : 18),
+              ),
+              signal,
+            );
+            collectItems();
+            currentMax = liveMax();
+            if (x >= currentMax.x) break;
+            x = Math.min(currentMax.x, x + stepX);
+          }
+          if (y >= currentMax.y) break;
+          y = Math.min(currentMax.y, y + stepY);
+        }
+        const decoded = await bounded(
+          Promise.all(
+            lazyImgs.map(async (img) => {
+              try {
+                if (!img.complete || img.naturalWidth === 0) await img.decode();
+                return true;
+              } catch {
+                return false;
+              }
+            }),
+          ),
+          signal,
+        ).catch(() => {
+          signal.throwIfAborted();
+          warnings.add("Some lazy images did not decode.");
+          return [];
+        });
+        lazyLoaded = decoded.filter(Boolean).length;
+      } else if (!loadLazyContent) {
+        // Even without scrolling we record the mounted item identities.
+        collectItems();
+      }
     } finally {
-      el.scrollTo({ left: savedX, top: savedY, behavior: "instant" });
+      setScrollOffset(el, isDocRoot, win, saved.x, saved.y);
     }
+    const restoredOffset = scrollOffset(el, isDocRoot, win);
+    const restored =
+      Math.abs(restoredOffset.x - saved.x) <= 1 &&
+      Math.abs(restoredOffset.y - saved.y) <= 1;
+    if (!restored) warnings.add("Original scroll position could not be restored exactly.");
+    const durationMs = Math.round(performance.now() - started);
+    deepScrollDurationMs += durationMs;
+    deepScrollStats.discovered += identityOrder.length;
+    deepScrollStats.lazyLoaded += lazyLoaded;
+    if (truncated) deepScrollStats.truncated = true;
+    return {
+      steps,
+      discovered: identityOrder.length,
+      durationMs,
+      truncated,
+      restored,
+      lazyLoaded,
+      itemIdentities: identityOrder,
+    };
   }
 
   async function visit(
@@ -1348,6 +1556,10 @@ export async function captureSelection(
       widthPolicy: sizing("width"),
       heightPolicy: sizing("height"),
       role,
+      positioning: (["static", "relative", "absolute", "fixed", "sticky"].includes(s.position)
+        ? s.position
+        : "static") as "static" | "relative" | "absolute" | "fixed" | "sticky",
+      identity: elementIdentity(el),
       interactiveState,
       ...(mapInfo ? { map: mapInfo } : {}),
       ...appeared,
@@ -1499,6 +1711,7 @@ export async function captureSelection(
         s.writingMode === "horizontal-tb" ? true : undefined,
       children: [],
     };
+    options.elementLayers?.set(el, node);
     if (flex) {
       node.rowGap = px(s.rowGap);
       node.columnGap = px(s.columnGap);
@@ -1633,18 +1846,27 @@ export async function captureSelection(
     const viewH = isDocRoot ? parentWin.innerHeight : el.clientHeight;
     const rawScrollW = scrollingEl.scrollWidth;
     const rawScrollH = scrollingEl.scrollHeight;
-    const horizontal =
+    const hasHorizontal =
       rawScrollW > viewW + 1 &&
       (isDocRoot ? s.overflowX !== "hidden" : /auto|scroll/.test(s.overflowX));
-    const vertical =
+    const hasVertical =
       rawScrollH > viewH + 1 &&
       (isDocRoot ? s.overflowY !== "hidden" : /auto|scroll/.test(s.overflowY));
+    const horizontal = hasHorizontal && includeHorizontal;
+    const vertical = hasVertical && includeVertical;
+    const excludedHorizontal = hasHorizontal && !horizontal;
+    const excludedVertical = hasVertical && !vertical;
+    const originalScroll = scrollOffset(scrollingEl, isDocRoot, parentWin);
+    const hiddenOverflow =
+      ["hidden", "clip"].includes(s.overflowX) ||
+      ["hidden", "clip"].includes(s.overflowY);
+    if (includeScrollable && hiddenOverflow && !(includeScrollable && (hasHorizontal && includeHorizontal || hasVertical && includeVertical))) {
+      node.clip = true;
+    }
 
     let nextClip = clip;
     if (includeScrollable && (horizontal || vertical)) {
-      if (exploreScroll) {
-        await revealLazyInScroller(scrollingEl);
-      }
+      deepScrollStats.containers++;
       const sw = Math.min(rawScrollW, maxScrollExtent);
       const sh = Math.min(rawScrollH, maxScrollExtent);
       if (sw < rawScrollW || sh < rawScrollH) {
@@ -1653,60 +1875,124 @@ export async function captureSelection(
         warn(msg);
         truncationReasons.add(msg);
       }
+      const traversal = exploreScroll
+        ? await traverseScrollable(scrollingEl, isDocRoot, parentWin, horizontal, vertical)
+        : {
+            steps: 0,
+            discovered: scrollItemElements(scrollingEl).length,
+            durationMs: 0,
+            truncated: false,
+            restored: true,
+            lazyLoaded: 0,
+            itemIdentities: scrollItemElements(scrollingEl)
+              .slice(0, maxScrollItems)
+              .map(elementIdentity),
+          };
       if (!isDocRoot) {
         // Detect virtualized lists: scrollable containers with many similar children
-        const isVirtualized = horizontal || vertical;
         let virtualized = false;
         let mountedRange: { x: number; y: number; width: number; height: number } | undefined;
-
-        if (isVirtualized) {
-          const children = Array.from(el.children).filter((c) => c.nodeType === 1);
-          if (children.length > 20) {
-            // Many children suggests virtualization
-            const first = children[0].getBoundingClientRect();
-            const last = children[children.length - 1].getBoundingClientRect();
-            virtualized = true;
-            mountedRange = {
-              x: first.left - b.left,
-              y: first.top - b.top,
-              width: last.right - first.left,
-              height: last.bottom - first.top,
-            };
-          }
+        const children = Array.from(el.children).filter((c) => c.nodeType === 1);
+        if (children.length > 20) {
+          const first = children[0].getBoundingClientRect();
+          const last = children[children.length - 1].getBoundingClientRect();
+          virtualized = true;
+          mountedRange = {
+            x: first.left - b.left,
+            y: first.top - b.top,
+            width: last.right - first.left,
+            height: last.bottom - first.top,
+          };
         }
-
         node.scroll = {
           horizontal,
           vertical,
-          width: sw,
-          height: sh,
-          x: scrollingEl.scrollLeft,
-          y: scrollingEl.scrollTop,
+          width: horizontal ? sw : Math.min(viewW, sw),
+          height: vertical ? sh : Math.min(viewH, sh),
+          x: originalScroll.x,
+          y: originalScroll.y,
           totalWidth: rawScrollW,
           totalHeight: rawScrollH,
           virtualized,
           mountedRange,
+          overflowX: s.overflowX,
+          overflowY: s.overflowY,
+          snapType: s.scrollSnapType && s.scrollSnapType !== "none" ? s.scrollSnapType : undefined,
+          position: (["static", "relative", "absolute", "fixed", "sticky"].includes(s.position)
+            ? s.position
+            : "static") as "static" | "relative" | "absolute" | "fixed" | "sticky",
+          ...(traversal.itemIdentities.length
+            ? { itemIdentities: traversal.itemIdentities.slice(0, maxScrollItems) }
+            : {}),
+          traversal: {
+            steps: traversal.steps,
+            discovered: traversal.discovered,
+            durationMs: traversal.durationMs,
+            truncated: traversal.truncated,
+            restored: traversal.restored,
+            lazyLoaded: traversal.lazyLoaded,
+          },
         };
         warn("Mounted content only. Initial scroll resets to origin");
         if (virtualized) {
           warn("Virtualized list detected — only mounted range captured");
+          if (traversal.discovered > children.length) {
+            warn(
+              `Virtualized traversal observed ${traversal.discovered} item identities across scroll positions; only currently mounted DOM was reconstructed`,
+            );
+          }
         }
+      } else if (options.depth === "deep") {
+        // Full-page deep capture keeps the document root scroll metadata so the
+        // plugin can wrap it in a native vertically scrolling viewport frame.
+        node.scroll = {
+          horizontal,
+          vertical,
+          width: horizontal ? sw : viewW,
+          height: vertical ? sh : viewH,
+          x: originalScroll.x,
+          y: originalScroll.y,
+          totalWidth: rawScrollW,
+          totalHeight: rawScrollH,
+          overflowX: s.overflowX,
+          overflowY: s.overflowY,
+          snapType: s.scrollSnapType && s.scrollSnapType !== "none" ? s.scrollSnapType : undefined,
+          position: "static",
+          ...(traversal.itemIdentities.length
+            ? { itemIdentities: traversal.itemIdentities.slice(0, maxScrollItems) }
+            : {}),
+          traversal: {
+            steps: traversal.steps,
+            discovered: traversal.discovered,
+            durationMs: traversal.durationMs,
+            truncated: traversal.truncated,
+            restored: traversal.restored,
+            lazyLoaded: traversal.lazyLoaded,
+          },
+        };
       }
     } else if (
-      !includeScrollable &&
-      (horizontal || vertical || s.overflow === "hidden")
+      (!includeScrollable && (hasHorizontal || hasVertical || s.overflow === "hidden")) ||
+      (includeScrollable && (excludedHorizontal || excludedVertical))
     ) {
+      const clipX = !includeScrollable ? true : excludedHorizontal;
+      const clipY = !includeScrollable ? true : excludedVertical;
       node.clip = true;
       nextClip = intersectClip(clip, {
-        left: b.left,
-        top: b.top,
-        right: b.right,
-        bottom: b.bottom,
+        left: clipX ? b.left : -1e9,
+        top: clipY ? b.top : -1e9,
+        right: clipX ? b.right : 1e9,
+        bottom: clipY ? b.bottom : 1e9,
       });
-      if (horizontal || vertical) {
+      if ((hasHorizontal || hasVertical) && !includeScrollable) {
         warn("Offscreen scrollable content excluded by option");
         truncationReasons.add(
           "Offscreen scrollable content excluded by includeScrollable=false",
+        );
+      } else if ((hasHorizontal || hasVertical) && includeScrollable && (excludedHorizontal || excludedVertical)) {
+        warn("Offscreen scrollable content excluded on disabled axis");
+        truncationReasons.add(
+          "Offscreen scrollable content excluded by scroll axis option",
         );
       }
     }
@@ -1837,18 +2123,18 @@ export async function captureSelection(
       Math.abs(only.box.h - b.height) < 1 &&
       Math.abs(only.box.y) < 1
     ) {
-      return [
-        {
-          ...only,
-          role: role ?? "label",
-          widthPolicy: base.widthPolicy,
-          heightPolicy: base.heightPolicy,
-          box: node.box,
-          opacity: node.opacity,
-          grow: node.grow,
-          floating: node.floating,
-        },
-      ];
+      const flattened: Layer = {
+        ...only,
+        role: role ?? "label",
+        widthPolicy: base.widthPolicy,
+        heightPolicy: base.heightPolicy,
+        box: node.box,
+        opacity: node.opacity,
+        grow: node.grow,
+        floating: node.floating,
+      };
+      if (options.elementLayers?.get(el) === node) options.elementLayers.set(el, flattened);
+      return [flattened];
     }
     if (
       !isRoot &&
@@ -1868,18 +2154,18 @@ export async function captureSelection(
       !node.padding.some(Boolean) &&
       node.opacity === 1
     ) {
-      return [
-        {
-          ...only,
-          box: {
-            ...only.box,
-            x: only.box.x + node.box.x,
-            y: only.box.y + node.box.y,
-          },
-          grow: only.grow || node.grow,
-          floating: node.floating,
+      const flattened: Layer = {
+        ...only,
+        box: {
+          ...only.box,
+          x: only.box.x + node.box.x,
+          y: only.box.y + node.box.y,
         },
-      ];
+        grow: only.grow || node.grow,
+        floating: node.floating,
+      };
+      if (options.elementLayers?.get(el) === node) options.elementLayers.set(el, flattened);
+      return [flattened];
     }
     return [node];
   }
@@ -1976,12 +2262,25 @@ export async function captureSelection(
         fullPage,
         nestedScrollables,
         includeScrollable,
+        includeHorizontalScrollables: includeHorizontal,
+        includeVerticalScrollables: includeVertical,
+        loadLazyContent,
+        depth,
+        deepCapture,
         maxNodes,
         maxScrollExtent,
         maxImageDimension,
+        maxScrollSteps,
+        maxScrollDurationMs,
+        maxScrollItems,
       },
       theme,
       status: truncated ? "truncated" : "complete",
+      captureCompleteness: {
+        complete: !truncated,
+        ...(truncated ? { truncated: true } : {}),
+        ...(truncationReasons.size ? { reasons: [...truncationReasons].slice(0, 16) } : {}),
+      },
       ...(finalRoot ? { textIntegrity: summarizeTextIntegrity(finalRoot) } : {}),
       ...(truncated
         ? {
@@ -2032,6 +2331,7 @@ export async function captureSelection(
     }
     const [layer] = layers;
     layer.box.x = layer.box.y = 0;
+    options.elementLayers?.set(root, layer);
     const isFull = root === ownerDoc.body || root === ownerDoc.documentElement;
     if (viewportClip) {
       // Visible scope: the frame is the viewport, and anything extending past it
@@ -2170,6 +2470,9 @@ export async function captureSelection(
     signal.throwIfAborted();
   }
   if (!items.length) throw Error("Select visible, stable elements.");
+  targets.forEach((target, index) => {
+    if (items[index] && options.elementLayers) options.elementLayers.set(target, items[index]);
+  });
   const visible = options.visible
     ? Math.max(1, Math.min(maxY - minY, ownerWin.innerHeight))
     : Math.max(1, maxY - minY);

@@ -350,6 +350,20 @@ async function runSessionJob(
         routeKey: channel.key,
         scope,
         includeScrollable: options.includeScrollable !== false,
+        ...(options.depth === "quick" || options.depth === "deep" ? { depth: options.depth } : {}),
+        ...(typeof options.deepCapture === "boolean" ? { deepCapture: options.deepCapture } : {}),
+        ...(typeof options.includeHorizontalScrollables === "boolean"
+          ? { includeHorizontalScrollables: options.includeHorizontalScrollables }
+          : {}),
+        ...(typeof options.includeVerticalScrollables === "boolean"
+          ? { includeVerticalScrollables: options.includeVerticalScrollables }
+          : {}),
+        ...(typeof options.loadLazyContent === "boolean" ? { loadLazyContent: options.loadLazyContent } : {}),
+        ...(Number(options.maxScrollSteps) > 0 ? { maxScrollSteps: Number(options.maxScrollSteps) } : {}),
+        ...(Number(options.maxScrollDurationMs) > 0
+          ? { maxScrollDurationMs: Number(options.maxScrollDurationMs) }
+          : {}),
+        ...(Number(options.maxScrollItems) > 0 ? { maxScrollItems: Number(options.maxScrollItems) } : {}),
         maxScrollExtent: Math.max(
           400,
           Number(options.maxScrollExtent) || 12000,
@@ -415,6 +429,24 @@ async function runSessionJob(
         scope: session.config.scope,
         options: {
           includeScrollable: session.config.includeScrollable,
+          ...(session.config.depth ? { depth: session.config.depth } : {}),
+          ...(typeof session.config.deepCapture === "boolean"
+            ? { deepCapture: session.config.deepCapture }
+            : {}),
+          ...(typeof session.config.includeHorizontalScrollables === "boolean"
+            ? { includeHorizontalScrollables: session.config.includeHorizontalScrollables }
+            : {}),
+          ...(typeof session.config.includeVerticalScrollables === "boolean"
+            ? { includeVerticalScrollables: session.config.includeVerticalScrollables }
+            : {}),
+          ...(typeof session.config.loadLazyContent === "boolean"
+            ? { loadLazyContent: session.config.loadLazyContent }
+            : {}),
+          ...(session.config.maxScrollSteps ? { maxScrollSteps: session.config.maxScrollSteps } : {}),
+          ...(session.config.maxScrollDurationMs
+            ? { maxScrollDurationMs: session.config.maxScrollDurationMs }
+            : {}),
+          ...(session.config.maxScrollItems ? { maxScrollItems: session.config.maxScrollItems } : {}),
           maxScrollExtent: session.config.maxScrollExtent,
           maxNodes: session.config.maxNodes,
           allowFrame: session.config.allowFrame,

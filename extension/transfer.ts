@@ -188,7 +188,7 @@ export async function copyInPopup(
     message:
       format === "html"
         ? "One more click: confirm Quick Copy in the extension window."
-        : "One more click: confirm Advanced Copy in the extension window.",
+        : "One more click: confirm Copy to Figma in the extension window.",
   };
   emitResult(reporter, pending);
 

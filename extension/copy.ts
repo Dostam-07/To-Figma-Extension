@@ -17,7 +17,7 @@ try {
 const heading = document.querySelector("h1")!;
 const button = document.querySelector("button")!;
 const info = document.querySelector("p")!;
-const label = context.title || (context.route === "quick" ? "Quick Copy" : "Advanced Copy");
+const label = context.title || (context.route === "quick" ? "Quick Copy" : "Copy to Figma");
 document.title = `${label} · To Figma`;
 heading.textContent = label;
 button.textContent = "Copy now";
@@ -45,7 +45,7 @@ port.onMessage.addListener((part) => {
   }
   payload = verified.text;
   button.disabled = false;
-  const actionLabel = context.route === "quick" ? "Quick Copy" : "Advanced Copy";
+  const actionLabel = context.route === "quick" ? "Quick Copy" : "Copy to Figma";
   info.textContent =
     format === "html"
       ? `One more click: your browser needs you to confirm copying native Figma HTML for ${actionLabel}.`

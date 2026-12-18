@@ -238,8 +238,16 @@ button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px so
 .size-chip{padding:4px 8px;border:1px solid var(--ui-border);border-radius:7px;background:var(--ui-bg);color:var(--ui-ink);font-size:11.5px;font-weight:500;cursor:pointer}
 .size-chip[aria-pressed="true"]{border-color:var(--ui-accent);background:var(--ui-accent-soft);font-weight:600}
 .budget-banner{padding:7px 9px;border-radius:8px;background:var(--ui-bg);border:1px solid var(--ui-border);font-size:12px;color:var(--ui-muted);display:flex;flex-direction:column;gap:4px}
+.record-list{list-style:none;margin:2px 0 0;padding:0;display:flex;flex-direction:column;gap:4px;max-height:132px;overflow-y:auto}
+.record-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;border-radius:7px;background:var(--ui-bg);border:1px solid var(--ui-border);font-size:11.5px;color:var(--ui-ink)}
+.record-list li span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.record-list li button{height:22px;padding:0 7px;font-size:11px;flex:none}
+#record-bar{position:fixed;bottom:88px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:12px;background:var(--ui-bg);color:var(--ui-ink);border:1px solid var(--ui-warn);box-shadow:var(--ui-pop-shadow);pointer-events:auto;z-index:14;max-width:calc(100vw - 24px);font-size:12.5px;font-weight:500}
+#record-bar[hidden]{display:none}
+#record-bar-dot{width:8px;height:8px;border-radius:999px;background:var(--ui-warn);flex:none;animation:recordPulse 1.2s ease-in-out infinite}
+@keyframes recordPulse{0%,100%{opacity:1}50%{opacity:.35}}
 .budget-banner.warn{border-color:var(--ui-warn);color:var(--ui-ink)}
-.copy-panel-foot{margin-top:10px;padding-top:10px;border-top:1px solid var(--ui-border);display:flex;flex-direction:column;gap:8px}
+.copy-panel-foot{position:sticky;bottom:-16px;z-index:2;background:var(--ui-bg);margin-top:10px;padding:10px 0 16px;border-top:1px solid var(--ui-border);display:flex;flex-direction:column;gap:8px}
 .warn-group{border:1px solid var(--ui-border);border-radius:9px;background:var(--ui-elevated);padding:8px 10px;margin-bottom:8px}
 .warn-group h4{margin:0 0 4px;font-size:12.5px;font-weight:600;color:var(--ui-ink)}
 .warn-group ul{margin:0;padding-left:16px;font-size:12px;color:var(--ui-muted)}

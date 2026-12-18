@@ -1,6 +1,6 @@
 import type { CaptureMeta, Color } from "../shared/schema";
 
-type BuiltNode = FrameNode | TextNode | RectangleNode;
+type BuiltNode = FrameNode | ComponentNode | ComponentSetNode | TextNode | RectangleNode;
 
 export class ImportTransaction {
   readonly nodes: SceneNode[] = [];

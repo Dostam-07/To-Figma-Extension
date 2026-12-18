@@ -39,6 +39,14 @@ export type JobOptions = {
   fullPage?: boolean;
   nestedScrollables?: boolean;
   includeScrollable?: boolean;
+  depth?: "quick" | "deep";
+  deepCapture?: boolean;
+  includeHorizontalScrollables?: boolean;
+  includeVerticalScrollables?: boolean;
+  loadLazyContent?: boolean;
+  maxScrollSteps?: number;
+  maxScrollDurationMs?: number;
+  maxScrollItems?: number;
   maxScrollExtent?: number;
   maxNodes?: number;
   allowFrame?: boolean;

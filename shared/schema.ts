@@ -125,6 +125,10 @@ const base = z.object({
   documentFlow: z.literal(true).optional(),
   padding: edges,
   margin: margins.optional(),
+  positioning: z
+    .enum(["static", "relative", "absolute", "fixed", "sticky"])
+    .optional(),
+  identity: z.string().max(160).optional(),
   scroll: z
     .object({
       x: number,
@@ -144,6 +148,21 @@ const base = z.object({
           height: z.number(),
         })
         .optional(),
+      overflowX: z.string().max(48).optional(),
+      overflowY: z.string().max(48).optional(),
+      snapType: z.string().max(96).optional(),
+      position: z.enum(["static", "relative", "absolute", "fixed", "sticky"]).optional(),
+      itemIdentities: z.array(z.string().max(160)).max(512).optional(),
+      traversal: z
+        .object({
+          steps: size.int(),
+          discovered: size.int(),
+          durationMs: size,
+          truncated: z.boolean().optional(),
+          restored: z.boolean().optional(),
+          lazyLoaded: size.int().optional(),
+        })
+        .optional(),
     })
     .optional(),
   flexWrap: z.enum(["nowrap", "wrap", "wrap-reverse"]).optional(),
@@ -160,7 +179,21 @@ const base = z.object({
   isTable: z.boolean().optional(),
   tableRows: z.number().optional(),
   tableColumns: z.number().optional(),
-  interactiveState: z.enum(["normal", "hover", "focus", "active"]).optional(),
+  interactiveState: z
+    .enum([
+      "normal",
+      "hover",
+      "focus",
+      "active",
+      "pressed",
+      "selected",
+      "expanded",
+      "collapsed",
+      "open",
+      "closed",
+      "disabled",
+    ])
+    .optional(),
   map: z
     .object({
       provider: z.enum([
@@ -230,13 +263,37 @@ const layer: z.ZodType<Layer> = z.lazy(() =>
 
 const prototypeInteraction = z.object({
   trigger: z.object({
-    type: z.enum(["ON_CLICK", "ON_DRAG", "ON_HOVER", "ON_PRESS", "MOUSE_ENTER", "MOUSE_LEAVE", "MOUSE_DOWN", "MOUSE_UP", "AFTER_TIMEOUT"]),
+    type: z.enum([
+      "ON_CLICK",
+      "ON_DRAG",
+      "ON_HOVER",
+      "ON_PRESS",
+      "MOUSE_ENTER",
+      "MOUSE_LEAVE",
+      "MOUSE_DOWN",
+      "MOUSE_UP",
+      "AFTER_TIMEOUT",
+      "ON_FOCUS",
+      "SCROLL",
+    ]),
+    delayMs: size.max(10000).optional(),
   }),
   action: z.object({
-    type: z.enum(["SCROLL_TO", "NAVIGATE", "OPEN_OVERLAY", "CLOSE_OVERLAY", "SWAP_OVERLAY", "BACK", "CHANGE_TO"]),
+    type: z.enum([
+      "SCROLL_TO",
+      "NAVIGATE",
+      "OPEN_OVERLAY",
+      "CLOSE_OVERLAY",
+      "SWAP_OVERLAY",
+      "BACK",
+      "CHANGE_TO",
+      "STATE_CHANGE",
+    ]),
     destinationId: z.string().optional(),
-    navigation: z.enum(["NAVIGATE", "SWAP", "PUSH"]).optional(),
+    navigation: z.enum(["NAVIGATE", "SWAP", "PUSH", "OVERLAY", "SCROLL_TO", "CHANGE_TO"]).optional(),
     scrollBehavior: z.enum(["INSTANT", "AUTO"]).optional(),
+    targetLayerPath: z.array(z.number().int().min(0).max(4096)).max(64).optional(),
+    inferred: z.boolean().optional(),
   }),
 });
 export type PrototypeInteraction = z.infer<typeof prototypeInteraction>;
@@ -301,13 +358,33 @@ const meta = z
         fullPage: z.boolean().optional(),
         nestedScrollables: z.boolean().optional(),
         includeScrollable: z.boolean().optional(),
+        includeHorizontalScrollables: z.boolean().optional(),
+        includeVerticalScrollables: z.boolean().optional(),
+        loadLazyContent: z.boolean().optional(),
+        depth: z.enum(["quick", "deep"]).optional(),
+        deepCapture: z.boolean().optional(),
+        recordInteractions: z.boolean().optional(),
+        generatePrototype: z.boolean().optional(),
+        generateDesignSystem: z.boolean().optional(),
+        extractComponents: z.boolean().optional(),
+        preserveScroll: z.boolean().optional(),
         maxNodes: size.optional(),
         maxScrollExtent: size.optional(),
         maxImageDimension: size.optional(),
+        maxScrollSteps: size.optional(),
+        maxScrollDurationMs: size.optional(),
+        maxScrollItems: size.optional(),
       })
       .optional(),
     theme: z.enum(["light", "dark", "custom"]).optional(),
     status: z.enum(["complete", "partial", "truncated"]).optional(),
+    captureCompleteness: z
+      .object({
+        complete: z.boolean(),
+        truncated: z.boolean().optional(),
+        reasons: z.array(z.string().max(300)).max(32).optional(),
+      })
+      .optional(),
     truncation: truncationInfo.optional(),
     textIntegrity: textIntegrity.optional(),
     breakpoints: z.array(size).optional(),
@@ -341,14 +418,39 @@ const variant = z.object({
   viewport: z.object({ width: size, height: size }),
   root: layer,
   meta: meta.optional(),
+  kind: z.enum(["viewport", "interaction", "component-state", "map-state"]).optional(),
+  baseVariant: z.number().int().min(0).max(64).optional(),
+  state: z.string().max(80).optional(),
+  observed: z.boolean().optional(),
+  inferred: z.boolean().optional(),
+  interactionId: z.string().max(80).optional(),
 });
 
 const mapInteraction = z.object({
-  variant: z.number().int().min(1).max(32),
+  variant: z.number().int().min(0).max(64),
+  fromVariant: z.number().int().min(0).max(64).optional(),
   layerPath: z.array(z.number().int().min(0).max(4096)).max(64),
   svgPath: z.array(z.number().int().min(0).max(4096)).max(32).optional(),
-  trigger: z.enum(["ON_CLICK", "ON_HOVER"]),
-  label: z.string().max(80).optional(),
+  trigger: z.enum([
+    "ON_CLICK",
+    "ON_HOVER",
+    "ON_PRESS",
+    "ON_DRAG",
+    "MOUSE_ENTER",
+    "MOUSE_LEAVE",
+    "AFTER_TIMEOUT",
+    "ON_FOCUS",
+    "SCROLL",
+  ]),
+  action: z
+    .enum(["NAVIGATE", "STATE_CHANGE", "OPEN_OVERLAY", "CLOSE_OVERLAY", "SCROLL_TO", "CHANGE_TO"])
+    .optional(),
+  state: z.string().max(80).optional(),
+  label: z.string().max(160).optional(),
+  observed: z.boolean().optional(),
+  inferred: z.boolean().optional(),
+  delayMs: size.max(10000).optional(),
+  scrollAxis: z.enum(["x", "y"]).optional(),
 });
 
 const capture = z.object({

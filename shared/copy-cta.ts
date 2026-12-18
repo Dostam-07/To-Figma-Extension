@@ -23,7 +23,7 @@ export interface CopyCtaInput {
 
 export interface CopyCtaOutput {
   effectiveRoute: CopyRoute;
-  routeLabel: "Quick Copy" | "Advanced Copy";
+  routeLabel: "Quick Copy" | "Copy to Figma";
   scopeLabel: "Component" | "Full page" | "Visible area";
   primaryLabel: string;
   primaryDisabled: boolean;
@@ -45,13 +45,13 @@ export function formatCopyCta(input: CopyCtaInput): CopyCtaOutput {
   const multi = input.viewportCount > 1;
   const quickDisabled = multi;
   const quickDisabledReason = multi
-    ? "Quick Copy supports one screen size. Use Advanced Copy or select 1 size."
+    ? "Quick Copy supports one screen size. Use Copy to Figma or select 1 size."
     : null;
   const effectiveRoute: CopyRoute = multi ? "plugin" : input.route;
-  const routeLabel = effectiveRoute === "quick" ? "Quick Copy" : "Advanced Copy";
+  const routeLabel = effectiveRoute === "quick" ? "Quick Copy" : "Copy to Figma";
 
   const primaryLabel = multi
-    ? `Advanced Copy · ${scopeLabel} · ${input.viewportCount} screen sizes`
+    ? `Copy to Figma · ${scopeLabel} · ${input.viewportCount} screen sizes`
     : `${routeLabel} · ${scopeLabel}`;
 
   const needsElement = input.scope === "element" && !input.hasSelection;
@@ -142,9 +142,9 @@ export function estimateQuickCopyBudget(
   if (overNodeLimit && overByteLimit) {
     reason = `Full page exceeds ${maxNodes.toLocaleString()} nodes and ${(maxBytes / (1024 * 1024)).toFixed(0)} MB Quick Copy limits.`;
   } else if (overNodeLimit) {
-    reason = `Full page has ~${safeNodes.toLocaleString()} DOM elements (Quick Copy cap: ${maxNodes.toLocaleString()} nodes). Switch to Advanced Copy to avoid truncation.`;
+    reason = `Full page has ~${safeNodes.toLocaleString()} DOM elements (Quick Copy cap: ${maxNodes.toLocaleString()} nodes). Switch to Copy to Figma to avoid truncation.`;
   } else if (overByteLimit) {
-    reason = `Estimated size (~${sizeLabel}) exceeds ${(maxBytes / (1024 * 1024)).toFixed(0)} MB direct clipboard limit. Switch to Advanced Copy or save as file.`;
+    reason = `Estimated size (~${sizeLabel}) exceeds ${(maxBytes / (1024 * 1024)).toFixed(0)} MB direct clipboard limit. Switch to Copy to Figma or save as file.`;
   }
 
   return {

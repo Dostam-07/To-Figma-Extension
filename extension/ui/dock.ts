@@ -32,7 +32,7 @@ export function renderDockTemplate(): string {
 <div id="onboard-bar" role="region" aria-label="How To Figma works" hidden>
   <div class="coach-steps">
     <span class="coach-step"><span class="coach-num">1</span>Pick what to copy</span>
-    <span class="coach-step"><span class="coach-num">2</span>Choose Quick Copy or Advanced Copy</span>
+    <span class="coach-step"><span class="coach-num">2</span>Choose Quick Copy or Copy to Figma</span>
     <span class="coach-step"><span class="coach-num">3</span>Paste in Figma</span>
   </div>
   <button id="onboard-dismiss" class="pop-btn" style="height:28px;font-size:12px;flex:none">Got it</button>
@@ -72,7 +72,7 @@ export function renderDockTemplate(): string {
         </div>
         <div id="quick-budget-note" class="budget-banner" hidden>
           <span id="quick-budget-text"></span>
-          <div><button id="quick-switch-adv" class="pop-btn" style="height:26px;font-size:11.5px" hidden>Switch to Advanced Copy</button></div>
+          <div><button id="quick-switch-adv" class="pop-btn" style="height:26px;font-size:11.5px" hidden>Switch to Copy to Figma</button></div>
         </div>
       </div>
     </div>
@@ -80,8 +80,8 @@ export function renderDockTemplate(): string {
     <div id="route-card-plugin" class="route-card" data-selected="false">
       <button id="mode-plugin" class="route-trigger" role="radio" aria-checked="false">
         <span>
-          <span class="route-head">Advanced Copy</span>
-          <span class="route-desc">Several screen sizes, vectors, design tokens. Needs the To Figma plugin.</span>
+          <span class="route-head">Copy to Figma</span>
+          <span class="route-desc">Deep capture: scrollables, lazy content, interaction states, vectors and design tokens. Needs the To Figma plugin.</span>
         </span>
       </button>
       <div id="adv-sub" class="route-sub" hidden>
@@ -90,6 +90,25 @@ export function renderDockTemplate(): string {
           <button id="copy-edit-sizes" class="pop-btn" style="height:28px;font-size:12px">Edit sizes…</button>
           <button id="download" class="pop-btn" style="height:28px;font-size:12px">${icon20("download", 14)} Save as file</button>
         </div>
+        <div class="copy-step-label" style="margin-top:4px">3. Deep capture</div>
+        <div class="row-wrap" style="gap:6px 12px">
+          <label class="pop-sub"><input type="checkbox" id="deep-horizontal" checked> Horizontal scrollables</label>
+          <label class="pop-sub"><input type="checkbox" id="deep-vertical" checked> Vertical scrollables</label>
+          <label class="pop-sub"><input type="checkbox" id="deep-lazy" checked> Load lazy content</label>
+        </div>
+        <div class="row-wrap" style="gap:6px 12px">
+          <label class="pop-sub"><input type="checkbox" id="deep-prototype" checked> Interactive prototype</label>
+          <label class="pop-sub"><input type="checkbox" id="deep-preserve-scroll" checked> Preserve scroll containers</label>
+        </div>
+        <div class="copy-step-label" style="margin-top:4px">4. Record interactions</div>
+        <div class="row-wrap">
+          <button id="record-start" class="pop-btn" style="height:28px;font-size:12px">Record interactions</button>
+          <button id="record-stop" class="pop-btn primary" style="height:28px;font-size:12px" hidden>Stop &amp; keep</button>
+          <button id="record-discard" class="pop-btn" style="height:28px;font-size:12px" hidden>Discard</button>
+          <span id="record-status" class="pop-sub" role="status"></span>
+        </div>
+        <div id="record-note" class="pop-sub" style="font-size:11.5px">Interact with the page to capture menus, tabs, dialogs, expandables and carousel arrows. Sensitive inputs, payments, deletions and form submissions are ignored. Scroll containers play natively in Present mode.</div>
+        <ul id="record-list" class="record-list" aria-label="Recorded interaction states"></ul>
       </div>
     </div>
   </div>
@@ -104,6 +123,13 @@ export function renderDockTemplate(): string {
       <button id="discard" class="pop-btn" hidden>Discard</button>
     </div>
   </div>
+</div>
+
+<div id="record-bar" role="status" aria-live="polite" hidden>
+  <span id="record-bar-dot" aria-hidden="true"></span>
+  <span id="record-bar-text">Recording interactions…</span>
+  <button id="record-bar-stop" class="pop-btn primary" style="height:28px;font-size:12px">Stop &amp; keep</button>
+  <button id="record-bar-discard" class="pop-btn" style="height:28px;font-size:12px">Discard</button>
 </div>
 
 <div id="popover-responsive" class="popover" role="dialog" aria-label="Screen sizes">
@@ -146,7 +172,7 @@ export function renderDockTemplate(): string {
   <div id="warn-groups"></div>
   <div class="row-wrap" style="margin-top:8px">
     <button id="warn-retry-hidden" class="pop-btn" hidden>Include hidden text &amp; copy again</button>
-    <button id="warn-switch-adv" class="pop-btn primary" hidden>Use Advanced Copy</button>
+    <button id="warn-switch-adv" class="pop-btn primary" hidden>Use Copy to Figma</button>
   </div>
 </div>
 

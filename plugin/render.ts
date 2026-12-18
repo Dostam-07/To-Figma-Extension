@@ -84,10 +84,10 @@ function clampDim(v: number, warn?: (msg: string) => void) {
 function clampCoord(v: number) {
   return Number.isFinite(v) ? Math.max(-MAX_COORD, Math.min(MAX_COORD, v)) : 0;
 }
-type Output = FrameNode | TextNode | RectangleNode;
+type Output = FrameNode | ComponentNode | ComponentSetNode | TextNode | RectangleNode;
 
 function decorate(
-  n: FrameNode | RectangleNode,
+  n: FrameNode | ComponentNode | RectangleNode,
   d: Layer,
   warn?: (msg: string) => void,
 ) {
@@ -152,6 +152,9 @@ export type RenderOptions = {
   cancel?: () => boolean;
   selectedViewportIndices?: number[];
   designSystemOnly?: boolean; // import tokens/styles/components without layout frames
+  preserveScroll?: boolean;
+  generatePrototype?: boolean;
+  wrapFullPageViewport?: boolean;
   fallbackFont?: string;
   fontSubstitutions?: Record<string, string>;
 };
@@ -212,6 +215,23 @@ function collectMaps(root: Layer): MapCounts[] {
   };
   visit(root);
   return result;
+}
+
+function freezeScrollTree(layer: Layer, dx = 0, dy = 0): Layer {
+  const shifted =
+    dx || dy
+      ? { ...layer, box: { ...layer.box, x: layer.box.x + dx, y: layer.box.y + dy } }
+      : layer;
+  const scroll = shifted.scroll;
+  let children = shifted.children.map((child) => freezeScrollTree(child));
+  if (scroll && (Math.abs(scroll.x) > 0.5 || Math.abs(scroll.y) > 0.5)) {
+    children = shifted.children.map((child) => freezeScrollTree(child, -scroll.x, -scroll.y));
+    return { ...shifted, scroll: undefined, clip: true, children };
+  }
+  if (children.some((child, index) => child !== shifted.children[index])) {
+    return { ...shifted, children };
+  }
+  return shifted;
 }
 
 export async function render(
@@ -331,7 +351,7 @@ export async function render(
     }
   }
 
-  async function build(d: Layer, parent?: FrameNode): Promise<Output> {
+  async function build(d: Layer, parent?: FrameNode | ComponentNode, asComponent = false): Promise<Output> {
     if (options.cancel?.()) throw Error("Import cancelled.");
     if (figma.currentPage.id !== page.id) {
       throw Error("Page changed while importing.");
@@ -367,12 +387,16 @@ export async function render(
       return n;
     }
 
-    const n =
+    const n: Output =
       d.kind === "text"
         ? figma.createText()
         : d.kind === "image"
           ? figma.createRectangle()
-          : figma.createFrame();
+          : asComponent &&
+              typeof figma.createComponent === "function" &&
+              typeof figma.combineAsVariants === "function"
+            ? figma.createComponent()
+            : figma.createFrame();
     tx.nodes.push(n);
     activeMade.push(n);
     const mapping: Mapping = {
@@ -491,10 +515,11 @@ export async function render(
       }));
     }
 
-    if (n.type === "FRAME") {
+    if (n.type === "FRAME" || n.type === "COMPONENT") {
       n.clipsContent = d.clip;
       let content = n;
-      if (d.scroll) {
+      const scrollActive = !!d.scroll && options.preserveScroll !== false;
+      if (scrollActive && d.scroll) {
         content = figma.createFrame();
         tx.nodes.push(content);
         activeMade.push(content);
@@ -535,11 +560,53 @@ export async function render(
             // Prototype API may not be available in all environments
           }
         }
+      } else if (d.scroll) {
+        n.clipsContent = true;
+      }
+      const fixedSources = scrollActive && d.scroll
+        ? d.children.filter((child) => child.positioning === "fixed" || child.positioning === "sticky")
+        : [];
+      const fixedSet = new Set(fixedSources);
+      const fixedNodes: SceneNode[] = [];
+      for (const source of fixedSources) {
+        if (!d.scroll) continue;
+        const adjusted: Layer = {
+          ...source,
+          box: {
+            ...source.box,
+            x: source.box.x - d.scroll.x,
+            y: source.box.y - d.scroll.y,
+          },
+        };
+        const fixedNode = await build(adjusted, mapping.grid ? undefined : n);
+        // Keep the mapping addressable by the original capture layer while
+        // measuring drift against the viewport-relative geometry.
+        const fixedMapping = activeMappings.get(adjusted);
+        if (fixedMapping) {
+          activeMappings.delete(adjusted);
+          activeMappings.set(source, fixedMapping);
+          fixedMapping.source = adjusted;
+        }
+        fixedNodes.push(fixedNode);
       }
       for (const source of d.children) {
+        if (fixedSet.has(source)) continue;
         await build(source, mapping.grid ? undefined : content);
       }
-      if (d.scroll) {
+      if (scrollActive && fixedNodes.length) {
+        try {
+          for (let i = 0; i < fixedNodes.length; i++) {
+            const fixedNode = fixedNodes[i];
+            if (fixedNode.removed) continue;
+            if (typeof n.insertChild === "function") n.insertChild(i, fixedNode);
+          }
+          const fixedFrame = n as FrameNode & { numberOfFixedChildren?: number };
+          fixedFrame.numberOfFixedChildren = fixedNodes.length;
+        } catch (error) {
+          warnings.add(d.name + " · Fixed or sticky children were not marked fixed: " + String(error).slice(0, 100));
+        }
+      }
+      if (scrollActive && d.scroll) {
         const { horizontal, vertical } = d.scroll;
         n.overflowDirection =
           horizontal && vertical
@@ -718,21 +785,58 @@ export async function render(
       return { roots: [], summary, report, jobState: "completed" };
     }
 
-    // Filter variants if specific viewport indices are selected
+    // Filter variants if specific viewport indices are selected. Observed
+    // interaction states attached to a selected base viewport stay in the
+    // import so prototype reactions keep valid destinations.
     let variantsToImport: typeof data.variants = data.variants;
     if (options.selectedViewportIndices && options.selectedViewportIndices.length > 0) {
-      variantsToImport = options.selectedViewportIndices
+      const chosen = [...options.selectedViewportIndices];
+      if (data.variants) {
+        data.variants.forEach((variant, idx) => {
+          const kind = variant.kind;
+          if (
+            (kind === "interaction" || kind === "component-state" || kind === "map-state") &&
+            !chosen.includes(idx) &&
+            chosen.includes(variant.baseVariant ?? 0)
+          ) {
+            chosen.push(idx);
+          }
+        });
+      }
+      variantsToImport = chosen
         .map((idx) => data.variants?.[idx])
         .filter((v): v is NonNullable<typeof data.variants>[0] => !!v);
     }
     const selectedIndices = options.selectedViewportIndices ?? [];
+    const filteredIndices =
+      selectedIndices.length > 0 && data.variants
+        ? (() => {
+            const chosen = [...selectedIndices];
+            data.variants.forEach((variant, idx) => {
+              const kind = variant.kind;
+              if (
+                (kind === "interaction" || kind === "component-state" || kind === "map-state") &&
+                !chosen.includes(idx) &&
+                chosen.includes(variant.baseVariant ?? 0)
+              ) {
+                chosen.push(idx);
+              }
+            });
+            return chosen;
+          })()
+        : [];
     const entries =
       variantsToImport && variantsToImport.length > 0
         ? variantsToImport.map((v, i) => ({
             layer: v.root,
-            name: `${v.label} (${v.viewport.width}×${v.viewport.height})`,
+            name:
+              v.kind === "interaction" || v.kind === "component-state"
+                ? `${v.label} · Observed state (${v.viewport.width}×${v.viewport.height})`
+                : `${v.label} (${v.viewport.width}×${v.viewport.height})`,
             vpTag: `${v.viewport.width}×${v.viewport.height}`,
-            variantIndex: selectedIndices.length > 0 ? selectedIndices[i] : i,
+            variantIndex: filteredIndices.length > 0 ? filteredIndices[i] : i,
+            kind: v.kind,
+            viewport: v.viewport,
           }))
         : [
             {
@@ -740,9 +844,19 @@ export async function render(
               name: data.root.name,
               vpTag: `${data.meta?.viewport?.width ?? Math.round(data.root.box.w)}×${data.meta?.viewport?.height ?? Math.round(data.root.box.h)}`,
               variantIndex: 0,
+              kind: "viewport" as const,
+              viewport: data.meta?.viewport ?? { width: Math.round(data.root.box.w), height: Math.round(data.root.box.h) },
             },
           ];
 
+    const componentStates =
+      data.meta?.scope === "selection" &&
+      entries.length > 1 &&
+      entries.every((entry, index) => index === 0 || entry.kind === "interaction" || entry.kind === "component-state") &&
+      entries.every((entry) => entry.layer.kind === "frame") &&
+      (data.interactions ?? []).some((interaction) => interaction.observed) &&
+      typeof figma.createComponent === "function" &&
+      typeof figma.combineAsVariants === "function";
     const requestedViewports = entries.map((e) => e.vpTag);
     const succeededViewports: string[] = [];
     const failedViewports: string[] = [];
@@ -754,6 +868,7 @@ export async function render(
       (typeof entries)[number],
       Map<Layer, Mapping>
     >();
+    const entryPreparedLayers = new Map<(typeof entries)[number], Layer>();
 
     for (let idx = 0; idx < entries.length; idx++) {
       const entry = entries[idx];
@@ -776,7 +891,77 @@ export async function render(
       activeMade = [];
       activeMappings = new Map();
       try {
-        const source = smart ? prepareDocumentFlow(entry.layer) : entry.layer;
+        let sourceLayer = entry.layer;
+        const viewportForRoot = entry.viewport ?? data.meta?.viewport;
+        const deepRoot = data.meta?.options?.depth === "deep" || data.meta?.options?.deepCapture === true;
+        if (entry.kind === "interaction" || entry.kind === "component-state") {
+          const rootScroll = sourceLayer.scroll;
+          if (
+            deepRoot &&
+            rootScroll &&
+            rootScroll.vertical &&
+            viewportForRoot &&
+            sourceLayer.box.h > viewportForRoot.height + 1 &&
+            sourceLayer.box.w <= viewportForRoot.width + 2 &&
+            sourceLayer.box.h >= rootScroll.height - 2
+          ) {
+            // Full-page observed state: snapshot the viewport at the observed
+            // scroll position so the state frame matches what the user saw.
+            const frozenRoot: Layer = {
+              ...sourceLayer,
+              box: {
+                ...sourceLayer.box,
+                w: viewportForRoot.width,
+                h: viewportForRoot.height,
+              },
+              scroll: undefined,
+              clip: true,
+              children: sourceLayer.children.map((child) =>
+                freezeScrollTree(child, -(rootScroll.x || 0), -(rootScroll.y || 0)),
+              ),
+            };
+            sourceLayer = frozenRoot;
+            entry.layer = frozenRoot;
+          } else {
+            const frozen = freezeScrollTree(sourceLayer);
+            if (frozen !== sourceLayer) {
+              sourceLayer = frozen;
+              entry.layer = frozen;
+            }
+          }
+        }
+        if (
+          deepRoot &&
+          options.wrapFullPageViewport === true &&
+          options.preserveScroll !== false &&
+          viewportForRoot &&
+          !options.designSystemOnly &&
+          sourceLayer.scroll &&
+          sourceLayer.scroll.vertical &&
+          sourceLayer.box.h > viewportForRoot.height + 1 &&
+          sourceLayer.box.w <= viewportForRoot.width + 2 &&
+          sourceLayer.box.h >= sourceLayer.scroll.height - 2
+        ) {
+          // Full-page deep capture: wrap the whole document in a fixed-size
+          // viewport frame with native vertical scrolling and an editable
+          // inner content frame sized to the document.
+          const viewportHeight = Math.max(1, Math.min(sourceLayer.box.h, viewportForRoot.height));
+          sourceLayer = {
+            ...sourceLayer,
+            box: { x: 0, y: 0, w: sourceLayer.box.w, h: viewportHeight },
+            clip: true,
+            scroll: {
+              ...sourceLayer.scroll,
+              width: sourceLayer.scroll.horizontal
+                ? Math.max(sourceLayer.scroll.width, sourceLayer.box.w)
+                : sourceLayer.box.w,
+              height: Math.max(sourceLayer.box.h, sourceLayer.scroll.height),
+              vertical: true,
+            },
+          };
+        }
+        const source = smart ? prepareDocumentFlow(sourceLayer) : sourceLayer;
+        entryPreparedLayers.set(entry, source);
         const pending = [source];
         while (pending.length) {
           const layer = pending.pop()!;
@@ -786,7 +971,7 @@ export async function render(
           }
           pending.push(...layer.children);
         }
-        const builtRoot = await build(source);
+        const builtRoot = await build(source, undefined, componentStates);
         builtRoot.name =
           entry.name === entry.layer.name ? semanticLayerName(entry.layer) : entry.name;
         measureTypography(activeMappings, source, smart);
@@ -857,7 +1042,7 @@ export async function render(
       variablesCreated = ds.variablesCreated;
     }
 
-    if (options.components) {
+    if (options.components && !componentStates) {
       progress("Extracting reusable components…");
       const frameRoots = roots.filter((r): r is FrameNode => !r.removed && r.type === "FRAME");
       if (frameRoots.length > 0) {
@@ -901,6 +1086,85 @@ export async function render(
         warnings.add("Post-extraction layout pass stopped: " + String(error).slice(0, 160));
       }
     }
+    let componentStateSet: ComponentSetNode | undefined;
+    let componentPreviewFrame: FrameNode | undefined;
+    if (componentStates) {
+      progress("Combining observed component states into native variants…");
+      try {
+        const seenStates = new Set<string>();
+        const components: ComponentNode[] = [];
+        for (const entry of entries) {
+          const rootNode = entryRoots.get(entry);
+          if (!rootNode || rootNode.removed || rootNode.type !== "COMPONENT") continue;
+          const rawState =
+            entry.kind === "viewport"
+              ? "Default"
+              : String(
+                  data.variants?.[entry.variantIndex]?.state ||
+                    data.variants?.[entry.variantIndex]?.label ||
+                    "State",
+                );
+          let stateName = rawState.replace(/[=,\n]/g, " ").trim().slice(0, 48) || "State";
+          if (seenStates.has(stateName)) {
+            let suffix = 2;
+            while (seenStates.has(`${stateName} ${suffix}`)) suffix++;
+            stateName = `${stateName} ${suffix}`;
+          }
+          seenStates.add(stateName);
+          rootNode.name = `State=${stateName}`;
+          components.push(rootNode);
+        }
+        if (components.length > 1) {
+          componentStateSet = figma.combineAsVariants(components, page);
+          componentStateSet.name = `${data.root.name} · Component states (observed)`;
+          warnings.add(
+            `Component states · ${components.length} observed variant${components.length === 1 ? "" : "s"} combined into a native component set (observed states, not inferred)`,
+          );
+          componentStateSet.x = Math.round(figma.viewport.center.x - componentStateSet.width / 2);
+          componentStateSet.y = Math.round(figma.viewport.center.y - componentStateSet.height / 2);
+          try {
+            if (typeof componentStateSet.setPluginData === "function") {
+              componentStateSet.setPluginData(
+                "to-figma:component-states",
+                JSON.stringify({
+                  v: 1,
+                  source: "observed",
+                  states: [...seenStates],
+                }),
+              );
+            }
+          } catch {
+            /* metadata is best effort */
+          }
+          const defaultComponent = components[0];
+          if (typeof defaultComponent.createInstance === "function") {
+            componentPreviewFrame = figma.createFrame();
+            componentPreviewFrame.name = `${data.root.name} · State preview (Present)`;
+            componentPreviewFrame.resize(
+              Math.max(1, defaultComponent.width),
+              Math.max(1, defaultComponent.height),
+            );
+            componentPreviewFrame.fills = defaultComponent.fills;
+            componentPreviewFrame.clipsContent = defaultComponent.clipsContent;
+            const instance = defaultComponent.createInstance();
+            componentPreviewFrame.appendChild(instance);
+            instance.x = 0;
+            instance.y = 0;
+          }
+          survivingMade.push(componentStateSet);
+          if (componentPreviewFrame) survivingMade.push(componentPreviewFrame);
+          roots.length = 0;
+          roots.push(componentStateSet);
+          if (componentPreviewFrame) roots.push(componentPreviewFrame);
+        }
+      } catch (error) {
+        warnings.add(
+          "Component state variants could not be combined; kept standalone state frames: " +
+            String(error).slice(0, 140),
+        );
+        componentStateSet = undefined;
+      }
+    }
     const maps = entries.flatMap((entry) => collectMaps(entry.layer));
     for (const { node, source } of survivingMappings.values()) {
       if (source.map?.role !== "container") continue;
@@ -917,11 +1181,12 @@ export async function render(
       created: 0,
       failed: 0,
     };
-    if (data.interactions?.length && entries.length > 1) {
+    let observedReactionsCreated = 0;
+    let mapReactionsCreated = 0;
+    if (data.interactions?.length && entries.length > 1 && options.generatePrototype !== false) {
       const byVariant = new Map(entries.map((entry) => [entry.variantIndex, entry]));
       const defaultEntry = byVariant.get(0);
       const defaultRoot = defaultEntry ? entryRoots.get(defaultEntry) : undefined;
-      const defaultMappings = defaultEntry ? entryMappings.get(defaultEntry) : undefined;
       const returned = new Set<Output>();
       const setReactions = async (node: SceneNode, reactions: Reaction[]) => {
         const target = node as unknown as {
@@ -931,10 +1196,41 @@ export async function render(
           throw Error("setReactionsAsync is unavailable");
         await target.setReactionsAsync(reactions);
       };
+      const triggerFor = (interaction: NonNullable<Capture["interactions"]>[number]): Reaction["trigger"] => {
+        if (!interaction.observed) return { type: "ON_CLICK" };
+        switch (interaction.trigger) {
+          case "ON_HOVER":
+          case "MOUSE_ENTER":
+          case "ON_FOCUS":
+            return { type: "ON_HOVER" };
+          case "MOUSE_LEAVE":
+            return { type: "MOUSE_LEAVE", delay: 0, deprecatedVersion: false };
+          case "ON_PRESS":
+            return { type: "ON_PRESS" };
+          case "ON_DRAG":
+          case "SCROLL":
+            return { type: "ON_DRAG" };
+          case "AFTER_TIMEOUT":
+            return { type: "AFTER_TIMEOUT", timeout: Math.max(1, interaction.delayMs ?? 300) };
+          default:
+            return { type: "ON_CLICK" };
+        }
+      };
       for (const interaction of data.interactions) {
+        if (interaction.trigger === "SCROLL" && interaction.observed) {
+          // Scroll transitions are represented by native Figma overflow
+          // scrolling on the reconstructed scroll frame rather than a click.
+          warnings.add(
+            `Prototype · ${interaction.label ?? "scroll state"} is handled by native scroll overflow; no click reaction added`,
+          );
+          continue;
+        }
+        const fromEntry = byVariant.get(interaction.fromVariant ?? 0) ?? defaultEntry;
+        const fromRoot = fromEntry ? entryRoots.get(fromEntry) : undefined;
+        const fromMappings = fromEntry ? entryMappings.get(fromEntry) : undefined;
         const destinationEntry = byVariant.get(interaction.variant);
         const destinationRoot = destinationEntry ? entryRoots.get(destinationEntry) : undefined;
-        if (!defaultEntry || !defaultRoot || !defaultMappings || !destinationRoot) {
+        if (!fromEntry || !fromRoot || !fromMappings || !destinationRoot) {
           reactionReport.failed++;
           warnings.add(
             `Prototype reaction skipped for ${interaction.label ?? "captured state"}: its frame was not imported`,
@@ -942,14 +1238,37 @@ export async function render(
           continue;
         }
         try {
-          let source: Layer | undefined = defaultEntry.layer;
-          for (const index of interaction.layerPath) {
-            source = source?.children[index];
-            if (!source) break;
+          const pathSource = (rootLayer: Layer | undefined, path: number[]) => {
+            let current: Layer | undefined = rootLayer;
+            for (const index of path) {
+              current = current?.children[index];
+              if (!current) break;
+            }
+            return current;
+          };
+          const originalSource = pathSource(fromEntry.layer, interaction.layerPath);
+          let source = pathSource(entryPreparedLayers.get(fromEntry) ?? fromEntry.layer, interaction.layerPath);
+          let mapping = source ? fromMappings.get(source) : undefined;
+          if (!mapping && originalSource) {
+            mapping = fromMappings.get(originalSource);
+            if (!mapping) {
+              for (const candidate of fromMappings.values()) {
+                if (
+                  candidate.source.kind === originalSource.kind &&
+                  candidate.source.name === originalSource.name &&
+                  Math.abs(candidate.source.box.x - originalSource.box.x) < 2 &&
+                  Math.abs(candidate.source.box.y - originalSource.box.y) < 2 &&
+                  Math.abs(candidate.source.box.w - originalSource.box.w) < 2 &&
+                  Math.abs(candidate.source.box.h - originalSource.box.h) < 2
+                ) {
+                  mapping = candidate;
+                  break;
+                }
+              }
+            }
           }
-          let mapping = source ? defaultMappings.get(source) : undefined;
           if (!mapping && source?.kind === "svg") {
-            for (const candidate of defaultMappings.values()) {
+            for (const candidate of fromMappings.values()) {
               if (
                 candidate.source.kind === "svg" &&
                 candidate.source.name === source.name &&
@@ -993,27 +1312,37 @@ export async function render(
                 `Prototype reaction for ${interaction.label ?? "captured state"} attached to the map vector; the individual path was not addressable`,
               );
           }
+          const navigation =
+            componentStates && interaction.observed
+              ? "CHANGE_TO"
+              : interaction.action === "OPEN_OVERLAY"
+                ? "OVERLAY"
+                : interaction.action === "CHANGE_TO"
+                  ? "CHANGE_TO"
+                  : interaction.action === "SCROLL_TO"
+                    ? "SCROLL_TO"
+                    : "NAVIGATE";
           await setReactions(targetNode, [
             {
-              trigger: { type: "ON_CLICK" },
+              trigger: triggerFor(interaction),
               actions: [
                 {
                   type: "NODE",
                   destinationId: destinationRoot.id,
-                  navigation: "NAVIGATE",
+                  navigation,
                   transition: null,
                 },
               ],
             },
           ]);
-          if (!returned.has(destinationRoot)) {
+          if (!interaction.observed && !returned.has(destinationRoot)) {
             await setReactions(destinationRoot, [
               {
                 trigger: { type: "ON_CLICK" },
                 actions: [
                   {
                     type: "NODE",
-                    destinationId: defaultRoot.id,
+                    destinationId: fromRoot.id,
                     navigation: "NAVIGATE",
                     transition: null,
                   },
@@ -1023,6 +1352,8 @@ export async function render(
             returned.add(destinationRoot);
           }
           reactionReport.created++;
+          if (interaction.observed) observedReactionsCreated++;
+          else mapReactionsCreated++;
         } catch (error) {
           reactionReport.failed++;
           warnings.add(
@@ -1031,9 +1362,13 @@ export async function render(
         }
       }
     }
-    if (reactionReport.created > 0)
+    if (mapReactionsCreated > 0)
       warnings.add(
-        `Prototype · ${reactionReport.created} map state reaction${reactionReport.created === 1 ? "" : "s"} created (click the map region to open the captured state; click the state frame to return)`,
+        `Prototype · ${mapReactionsCreated} map state reaction${mapReactionsCreated === 1 ? "" : "s"} created (click the map region to open the captured state; click the state frame to return)`,
+      );
+    if (observedReactionsCreated > 0)
+      warnings.add(
+        `Prototype · ${observedReactionsCreated} observed interaction reaction${observedReactionsCreated === 1 ? "" : "s"} created`,
       );
     let integrity;
     try {

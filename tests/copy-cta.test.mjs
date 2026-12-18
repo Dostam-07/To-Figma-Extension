@@ -37,15 +37,15 @@ test("copy CTA table covers route and scope labels", async () => {
     [{ route: "quick", scope: "element" }, "Quick Copy · Component", "quick", "Paste straight into Figma with Ctrl/Cmd+V. No plugin needed."],
     [{ route: "quick", scope: "full" }, "Quick Copy · Full page", "quick", "Paste straight into Figma with Ctrl/Cmd+V. No plugin needed."],
     [{ route: "quick", scope: "visible" }, "Quick Copy · Visible area", "quick", "Paste straight into Figma with Ctrl/Cmd+V. No plugin needed."],
-    [{ route: "plugin", scope: "element" }, "Advanced Copy · Component", "plugin", "Creates a structured bundle for the To Figma plugin."],
-    [{ route: "plugin", scope: "full" }, "Advanced Copy · Full page", "plugin", "Creates a structured bundle for the To Figma plugin."],
-    [{ route: "plugin", scope: "visible" }, "Advanced Copy · Visible area", "plugin", "Creates a structured bundle for the To Figma plugin."],
+    [{ route: "plugin", scope: "element" }, "Copy to Figma · Component", "plugin", "Creates a structured bundle for the To Figma plugin."],
+    [{ route: "plugin", scope: "full" }, "Copy to Figma · Full page", "plugin", "Creates a structured bundle for the To Figma plugin."],
+    [{ route: "plugin", scope: "visible" }, "Copy to Figma · Visible area", "plugin", "Creates a structured bundle for the To Figma plugin."],
   ];
   for (const [input, label, effectiveRoute, panelStatus] of cases) {
     const out = formatCopyCta({ ...base, ...input });
     assert.equal(out.primaryLabel, label);
     assert.equal(out.effectiveRoute, effectiveRoute);
-    assert.equal(out.routeLabel, effectiveRoute === "quick" ? "Quick Copy" : "Advanced Copy");
+    assert.equal(out.routeLabel, effectiveRoute === "quick" ? "Quick Copy" : "Copy to Figma");
     assert.equal(out.primaryDisabled, false);
     assert.equal(out.quickDisabled, false);
     assert.equal(out.quickDisabledReason, null);
@@ -77,15 +77,15 @@ test("copy CTA table disables Component without selection and Viewport-less sele
   assert.equal(capturingMulti.panelStatus, "Capturing size 2 of 3…");
 });
 
-test("copy CTA table forces Advanced Copy for multiple screen sizes and explains why", async () => {
+test("copy CTA table forces Copy to Figma for multiple screen sizes and explains why", async () => {
   const { formatCopyCta } = await loadCopyCta();
   for (const scope of ["element", "full", "visible"]) {
     const out = formatCopyCta({ ...base, route: "quick", scope, viewportCount: 2 });
     assert.equal(out.effectiveRoute, "plugin");
-    assert.equal(out.routeLabel, "Advanced Copy");
-    assert.equal(out.primaryLabel, `Advanced Copy · ${out.scopeLabel} · 2 screen sizes`);
+    assert.equal(out.routeLabel, "Copy to Figma");
+    assert.equal(out.primaryLabel, `Copy to Figma · ${out.scopeLabel} · 2 screen sizes`);
     assert.equal(out.quickDisabled, true);
-    assert.equal(out.quickDisabledReason, "Quick Copy supports one screen size. Use Advanced Copy or select 1 size.");
+    assert.equal(out.quickDisabledReason, "Quick Copy supports one screen size. Use Copy to Figma or select 1 size.");
     assert.equal(out.panelStatus, "Captures 2 screen sizes for the To Figma plugin.");
     assert.equal(out.saveFileVisible, true);
     assert.equal(out.sizeChipsVisible, true);
@@ -93,7 +93,7 @@ test("copy CTA table forces Advanced Copy for multiple screen sizes and explains
   }
   const pluginMulti = formatCopyCta({ ...base, route: "plugin", scope: "full", viewportCount: 3 });
   assert.equal(pluginMulti.effectiveRoute, "plugin");
-  assert.equal(pluginMulti.primaryLabel, "Advanced Copy · Full page · 3 screen sizes");
+  assert.equal(pluginMulti.primaryLabel, "Copy to Figma · Full page · 3 screen sizes");
   assert.equal(pluginMulti.quickDisabled, true);
 });
 
@@ -160,7 +160,7 @@ test("Quick Copy full-page estimate reports node and byte limits with actionable
   const nodeOnly = estimateQuickCopyBudget(2500, 1024 * 1024, 2500, 24 * 1024 * 1024);
   assert.equal(nodeOnly.exceeds, true);
   assert.equal(nodeOnly.overNodeLimit, true);
-  assert.match(nodeOnly.reason, /2,500 DOM elements \(Quick Copy cap: 2,500 nodes\)\. Switch to Advanced Copy to avoid truncation\./);
+  assert.match(nodeOnly.reason, /2,500 DOM elements \(Quick Copy cap: 2,500 nodes\)\. Switch to Copy to Figma to avoid truncation\./);
 
   const byteOnly = estimateQuickCopyBudget(10, 30 * 1024 * 1024, 2500, 24 * 1024 * 1024);
   assert.equal(byteOnly.exceeds, true);

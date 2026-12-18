@@ -89,7 +89,7 @@ export async function copyDirectFigmaPaste(
       unsupported: true,
       bytes: 0,
       message:
-        "Quick Copy supports single-viewport captures only. Use Advanced Copy or Save as file.",
+        "Quick Copy supports single-viewport captures only. Use Copy to Figma or Save as file.",
     };
   }
 
@@ -112,7 +112,7 @@ export async function copyDirectFigmaPaste(
       ok: false,
       bytes: 0,
       error: errMsg,
-      message: `Native Figma serialization failed (${errMsg}). Use Advanced Copy or Save as file.`,
+      message: `Native Figma serialization failed (${errMsg}). Use Copy to Figma or Save as file.`,
     };
   }
 
@@ -124,7 +124,7 @@ export async function copyDirectFigmaPaste(
       overBudget: true,
       bytes: byteSize,
       result,
-      message: `Selection exceeds ${(budget / (1024 * 1024)).toFixed(0)} MiB direct clipboard limit (${(byteSize / (1024 * 1024)).toFixed(1)} MiB). Use Advanced Copy or Save as file.`,
+      message: `Selection exceeds ${(budget / (1024 * 1024)).toFixed(0)} MiB direct clipboard limit (${(byteSize / (1024 * 1024)).toFixed(1)} MiB). Use Copy to Figma or Save as file.`,
     };
   }
 
@@ -164,6 +164,6 @@ export async function copyDirectFigmaPaste(
     result,
     error: clipboardError,
     message:
-      `Direct clipboard HTML write failed (${clipboardError}). Use the extension copy window, Advanced Copy, or Save as file.`,
+      `Direct clipboard HTML write failed (${clipboardError}). Use the extension copy window, Copy to Figma, or Save as file.`,
   };
 }

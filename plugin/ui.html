@@ -555,7 +555,7 @@
   </div>
   <div id="clip-error" class="guide err" hidden></div>
   <div id="clip-summary" class="summary-grid" aria-live="polite">
-    <div class="summary-span"><strong>Source:</strong> Waiting for an Advanced Copy capture (Ctrl/Cmd+V) or saved bundle file</div>
+    <div class="summary-span"><strong>Source:</strong> Waiting for a Copy to Figma capture (Ctrl/Cmd+V) or saved bundle file</div>
   </div>
   <div id="clip-viewports" hidden>
     <span class="group-label">Captured viewports</span>
@@ -612,6 +612,8 @@
     <label class="chk" title="Reload the page in a separate frame when the browser window cannot fit a requested size; may reset unsaved page state."><input type="checkbox" id="opt-frame" /> Reload page in a separate frame (may reset unsaved state)</label>
     <label class="chk"><input type="checkbox" id="opt-full" checked /> Full page</label>
     <label class="chk"><input type="checkbox" id="opt-scroll" checked /> Nested scrollables</label>
+    <label class="chk"><input type="checkbox" id="opt-preserve-scroll" checked /> Preserve native scroll containers</label>
+    <label class="chk"><input type="checkbox" id="opt-prototype" checked /> Generate interactive prototype</label>
     <label class="chk"><input type="checkbox" id="opt-al" checked /> Intelligent Auto Layout</label>
     <label class="chk"><input type="checkbox" id="opt-ds" /> Generate design system</label>
     <label class="chk"><input type="checkbox" id="opt-comp" /> Extract components</label>
@@ -757,6 +759,8 @@
     optFrame = document.querySelector("#opt-frame"),
     optFull = document.querySelector("#opt-full"),
     optScroll = document.querySelector("#opt-scroll"),
+    optPreserveScroll = document.querySelector("#opt-preserve-scroll"),
+    optPrototype = document.querySelector("#opt-prototype"),
     optAl = document.querySelector("#opt-al"),
     optDs = document.querySelector("#opt-ds"),
     optComp = document.querySelector("#opt-comp"),
@@ -1521,6 +1525,10 @@
             error: "Missing viewport data: one or more variants lack valid dimensions or layout tree.",
           };
         }
+        const kind = v.kind || "viewport";
+        if (kind === "interaction" || kind === "component-state" || kind === "map-state") {
+          continue;
+        }
         capturedViewports.push({
           index: i,
           label: v.label,
@@ -1529,6 +1537,12 @@
           captureType: v.meta?.captureType || meta.captureType || "live-tab",
           layerCount: countLayersRecursive(v.root),
         });
+      }
+      if (!capturedViewports.length) {
+        return {
+          missingViewportData: true,
+          error: "Missing viewport data: capture contains only interaction states.",
+        };
       }
     } else {
       const w = Math.round(
@@ -1594,7 +1608,7 @@
     strong.textContent = "Source: ";
     row.append(
       strong,
-      "Waiting for an Advanced Copy capture (Ctrl/Cmd+V) or saved bundle file",
+      "Waiting for a Copy to Figma capture (Ctrl/Cmd+V) or saved bundle file",
     );
     clipSummary.append(row);
   }
@@ -1615,10 +1629,22 @@
           ? "Selected element"
           : "Full page";
     const scrollText =
+      meta.options?.depth === "quick" ||
       meta.options?.includeScrollable === false ||
       meta.options?.nestedScrollables === false
-        ? "Excluded"
-        : "Included";
+        ? "Current visual state only"
+        : "Included (deep)";
+    const stateVariants = (doc.variants || []).filter(
+      (v) => v.kind === "interaction" || v.kind === "component-state",
+    );
+    const stateSummary = stateVariants.length
+      ? `${stateVariants.length} state${stateVariants.length > 1 ? "s" : ""}: ${stateVariants
+          .slice(0, 6)
+          .map((v) => v.label)
+          .join(", ")}${stateVariants.length > 6 ? "…" : ""}`
+      : (doc.interactions?.length || 0) > 0
+        ? `${doc.interactions.length} recorded transition${doc.interactions.length > 1 ? "s" : ""}`
+        : "None";
     const reloadCount = capturedViewports.filter(
       (v) => v.captureType === "live-iframe",
     ).length;
@@ -1644,6 +1670,8 @@
         false,
       ],
       ["Nested scrollables", scrollText, false],
+      ["Capture depth", meta.options?.depth === "quick" ? "Quick Copy (visual state)" : "Deep capture", false],
+      ["Interaction states", stateSummary, false],
     ];
     for (const [label, value, span] of entries) {
       const div = document.createElement("div");
@@ -1732,7 +1760,7 @@
           .map((v) => `${v.label} (${v.width}×${v.height})`)
           .join(", ");
         parts.push(
-          `Requested ${missingList} is not in this bundle. To Figma never resizes a desktop capture to fake another viewport. Open the page in Chrome or Edge, select those viewports in the extension (no localhost bridge needed for published websites), recapture with Advanced Copy, and paste or open the updated bundle.`,
+          `Requested ${missingList} is not in this bundle. To Figma never resizes a desktop capture to fake another viewport. Open the page in Chrome or Edge, select those viewports in the extension (no localhost bridge needed for published websites), recapture with Copy to Figma, and paste or open the updated bundle.`,
         );
       }
       if (optionDiffs.length > 0) {
@@ -1829,9 +1857,18 @@
       clipVpList.appendChild(label);
     }
 
+    if (typeof stagedCapture.meta?.options?.preserveScroll === "boolean") {
+      optPreserveScroll.checked = stagedCapture.meta.options.preserveScroll;
+    }
+    if (typeof stagedCapture.meta?.options?.generatePrototype === "boolean") {
+      optPrototype.checked = stagedCapture.meta.options.generatePrototype;
+    }
     updateClipboardComparison();
+    const recordedStates = (stagedCapture.variants || []).filter(
+      (v) => v.kind === "interaction" || v.kind === "component-state",
+    ).length;
     info.textContent =
-      `Capture ready (${stagedCapture.capturedViewports.length} viewport${stagedCapture.capturedViewports.length > 1 ? "s" : ""}). Review settings and click Import.`;
+      `Capture ready (${stagedCapture.capturedViewports.length} viewport${stagedCapture.capturedViewports.length > 1 ? "s" : ""}${recordedStates ? `, ${recordedStates} observed state${recordedStates > 1 ? "s" : ""}` : ""}). Review settings and click Import.`;
     syncCancelButtons();
   }
 
@@ -1871,6 +1908,8 @@
       mode: layoutMode,
       designSystem: optDs.checked,
       components: optComp.checked,
+      preserveScroll: optPreserveScroll.checked,
+      generatePrototype: optPrototype.checked,
       fallbackFont: optFallbackFont.value.trim() || "Inter",
       placeAfter: !!(queue && queue.done > 0),
       confirmed: false,
@@ -1915,6 +1954,8 @@
       mode: layoutMode,
       designSystem: optDs.checked,
       components: optComp.checked,
+      preserveScroll: optPreserveScroll.checked,
+      generatePrototype: optPrototype.checked,
       fallbackFont: optFallbackFont.value.trim() || "Inter",
       placeAfter: false,
       confirmed: false,
@@ -1941,6 +1982,8 @@
     optFrame.checked = false;
     optFull.checked = true;
     optScroll.checked = true;
+    if (optPreserveScroll) optPreserveScroll.checked = true;
+    if (optPrototype) optPrototype.checked = true;
     optDs.checked = false;
     optComp.checked = false;
     setLayoutMode("smart");
@@ -2357,18 +2400,18 @@
         clearStagedCapture("Invalid capture format", "warn");
         showClipError(
           "Quick Copy payload detected",
-          "Quick Copy puts native Figma HTML directly on your clipboard. Press Ctrl/Cmd+V directly onto the Figma canvas (not inside this plugin), or use Advanced Copy in Chrome/Edge to configure Auto Layout, Design System, and Components here.",
+          "Quick Copy puts native Figma HTML directly on your clipboard. Press Ctrl/Cmd+V directly onto the Figma canvas (not inside this plugin), or use Copy to Figma in Chrome/Edge for deep capture, Auto Layout, Design System, Components, and observed interaction states here.",
         );
       }
       setStatusBadge("Invalid capture format", "warn");
       info.textContent =
-        "Quick Copy native payload detected: paste directly onto the Figma canvas with Ctrl/Cmd+V, or use Advanced Copy in the browser extension.";
+        "Quick Copy native payload detected: paste directly onto the Figma canvas with Ctrl/Cmd+V, or use Copy to Figma in the browser extension for deep capture and editable layers.";
       return;
     }
 
     if (!text) {
       const msg =
-        "Clipboard has no To Figma text capture. Copy from Chrome/Edge using Advanced Copy or open a saved bundle file.";
+        "Clipboard has no To Figma text capture. Copy from Chrome/Edge using Copy to Figma or open a saved bundle file.";
       if (!queue && activeTab !== "ds") {
         if (activeTab !== "clip") switchTab("clip");
         clearStagedCapture("Invalid capture format", "err");
@@ -2381,7 +2424,7 @@
 
     if (!text.startsWith("TO-FIGMA/1 ")) {
       const msg =
-        "Unsupported clipboard format. Paste a valid TO-FIGMA/1 bundle copied via Advanced Copy, or open a saved bundle file.";
+        "Unsupported clipboard format. Paste a valid TO-FIGMA/1 bundle copied via Copy to Figma, or open a saved bundle file.";
       if (!queue && activeTab !== "ds") {
         if (activeTab !== "clip") switchTab("clip");
         clearStagedCapture("Invalid capture format", "err");

@@ -258,6 +258,9 @@ figma.ui.onmessage = async (message) => {
       components: !!message.components,
       cancel: () => cancelled,
       selectedViewportIndices: message.selectedViewportIndices,
+      preserveScroll: message.preserveScroll !== false,
+      generatePrototype: message.generatePrototype !== false,
+      wrapFullPageViewport: message.preserveScroll === true && message.generatePrototype === true,
       fallbackFont: typeof message.fallbackFont === "string" ? message.fallbackFont : undefined,
     });
     const targets =

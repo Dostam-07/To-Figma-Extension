@@ -6,7 +6,7 @@ import { activate, args } from "./toolbar.mjs";
  * user does happens through the real toolbar action, the real closed shadow
  * overlay and real mouse clicks.
  */
-export async function openPicker(channel, url, { realWindow = false, viewport = { width: 1280, height: 800 } } = {}) {
+export async function openPicker(channel, url, { realWindow = false, viewport = { width: 1280, height: 800 }, gotoTimeout } = {}) {
   const ctx = await chromium.launchPersistentContext("", {
     channel,
     headless: !realWindow && !process.env.VIEWPORT_HEADED,
@@ -19,7 +19,7 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
     (await ctx.waitForEvent("serviceworker", { timeout: 25000 }));
   const page = ctx.pages()[0] || (await ctx.newPage());
   page.setDefaultTimeout(15000);
-  await page.goto(url);
+  await page.goto(url, gotoTimeout ? { timeout: gotoTimeout } : undefined);
   await page.waitForFunction(() => document.readyState === "complete");
   const tabId = await activate(ctx, worker, page);
 
@@ -48,6 +48,46 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
                 m.textContent = "";
                 m.title = "";
               }
+              return true;
+            }
+            if (action === "click-id") {
+              const el = pick(payload.id);
+              if (!el) return false;
+              el.click();
+              return true;
+            }
+            if (action === "picker-state") {
+              const box = pick("box");
+              const r = box.getBoundingClientRect();
+              return {
+                copy: pick("copy-primary").textContent,
+                scopeHint: pick("copy-scope-hint")?.textContent || "",
+                dockStatus: pick("dock-status")?.textContent || "",
+                targetRect: { x: r.left, y: r.top, w: r.width, h: r.height },
+                toast: pick("toast-msg")?.title || pick("toast-msg")?.textContent || "",
+              };
+            }
+            if (action === "record-info") {
+              const bar = pick("record-bar");
+              return {
+                recording: !!bar && !bar.hidden,
+                barText: pick("record-bar-text")?.textContent || "",
+                status: pick("record-status")?.textContent || "",
+                list: Array.from(overlay.querySelectorAll("#record-list li span")).map(
+                  (n) => n.textContent,
+                ),
+                startHidden: pick("record-start")?.hidden,
+                startDisabled: pick("record-start")?.disabled,
+                stopHidden: pick("record-stop")?.hidden,
+                panelOpen: pick("popover-copy").classList.contains("open"),
+                copy: pick("copy-primary").textContent,
+              };
+            }
+            if (action === "record-remove") {
+              const buttons = Array.from(overlay.querySelectorAll("#record-list li button"));
+              const button = buttons[payload.index ?? 0];
+              if (!button) return false;
+              button.click();
               return true;
             }
             if (action === "open-copy") {

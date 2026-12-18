@@ -167,10 +167,10 @@ test("popup disconnect before copy confirmation reports failure instead of silen
     new AbortController().signal,
     { onResult: (r) => results.push(r) },
     "bundle",
-    { title: "Advanced Copy · Full page", route: "plugin" },
+    { title: "Copy to Figma · Full page", route: "plugin" },
   );
   assert.equal(initial.status, "pending-popup");
-  assert.match(initial.message, /confirm Advanced Copy/);
+  assert.match(initial.message, /confirm Copy to Figma/);
   assert.equal(portDisconnectListeners.size, 1);
   for (const cb of portDisconnectListeners) cb();
   assert.equal(results.at(-1).status, "failed");
@@ -272,7 +272,7 @@ test("multi-viewport Quick Copy routing guard, mode preservation, privacy invali
   const { ui, page, worker, tabId, captureViaUi, paste } = host;
 
   // 1. Switch to Quick Copy mode, then select 2 screen sizes. The Copy panel must
-  // disable Quick Copy with a reason, switch the effective route to Advanced Copy,
+  // disable Quick Copy with a reason, switch the effective route to Copy to Figma,
   // and keep the stored Quick Copy preference once a single size is selected again.
   await worker.evaluate(async (id) => {
     await chrome.scripting.executeScript({
@@ -304,18 +304,18 @@ test("multi-viewport Quick Copy routing guard, mode preservation, privacy invali
     });
     return out.result;
   }, tabId);
-  assert.match(multiState.label, /^Advanced Copy · Full page · 2 screen sizes/);
+  assert.match(multiState.label, /^Copy to Figma · Full page · 2 screen sizes/);
   assert.equal(multiState.quickDisabled, true);
-  assert.equal(multiState.quickChecked, "false", "multi-viewport selection uses Advanced Copy even when Quick Copy is preferred");
-  assert.match(multiState.reason, /Quick Copy supports one screen size\. Use Advanced Copy or select 1 size\./);
+  assert.equal(multiState.quickChecked, "false", "multi-viewport selection uses Copy to Figma even when Quick Copy is preferred");
+  assert.match(multiState.reason, /Quick Copy supports one screen size\. Use Copy to Figma or select 1 size\./);
   assert.equal(multiState.quickSubHidden, true);
   assert.equal(multiState.advSubHidden, false);
-  assert.equal(multiState.saveVisible, true, "Advanced Copy exposes Save as file");
+  assert.equal(multiState.saveVisible, true, "Copy to Figma exposes Save as file");
 
   const firstRun = await captureViaUi({ route: "keep" });
   assert.match(firstRun.status, /Copied|Captured \d|Ready to save|Saved/);
   const pasted = await paste();
-  assert.ok(pasted.startsWith("TO-FIGMA/1 "), "multi-viewport capture transfers an Advanced Copy bundle without a mode-switch toast");
+  assert.ok(pasted.startsWith("TO-FIGMA/1 "), "multi-viewport capture transfers an Copy to Figma bundle without a mode-switch toast");
 
   await ui("select", { on: ["current"], off: ["desktop", "mobile"], scope: "visible" });
   const singleState = await worker.evaluate(async (id) => {
