@@ -156,7 +156,11 @@ test("changing the settings starts a new capture instead of reusing the bundle",
     // Scope change invalidates the cache key even though the sizes are the same.
     await ui("select", { scope: "visible" });
     const stale = await ui("panel");
-    assert.match(stale.copy, /^Copy to Figma · Visible area · 2 screen sizes/, stale.copy);
+    assert.match(
+      stale.copy,
+      /^Copy to Figma · Visible area · 2 screen sizes/,
+      stale.copy,
+    );
 
     // A different viewport set does too.
     await ui("select", {
@@ -226,6 +230,8 @@ test("a second capture cannot take over the window of a running job", async (t) 
         scope: "full",
         allowFrame: true,
       });
+    for (const host of [first, second])
+      await host.ui("set-route", { route: "plugin" });
     const startPoint = (await first.ui("panel")).point;
     await first.page.bringToFront();
     await first.page.mouse.click(startPoint.x, startPoint.y);

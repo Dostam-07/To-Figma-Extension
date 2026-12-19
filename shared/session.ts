@@ -34,7 +34,7 @@ export type ViewportSpec = {
   height: number;
 };
 
-export type CaptureConfig = {
+export type CaptureConfig = Readonly<{
   sessionId: string;
   documentId?: string;
   assetRevision?: number;
@@ -42,6 +42,7 @@ export type CaptureConfig = {
   routeKey: string;
   scope: Scope;
   includeScrollable: boolean;
+  includeHiddenOpacity0?: boolean;
   fullPage?: boolean;
   nestedScrollables?: boolean;
   depth?: "quick" | "deep";
@@ -62,7 +63,34 @@ export type CaptureConfig = {
   privacy?: { redactEmails?: boolean; redactTokens?: boolean };
   viewports: ViewportSpec[];
   multiPage?: MultiPageConfig;
-};
+}>;
+
+export type RequestOptions = Omit<
+  CaptureConfig,
+  | "sessionId"
+  | "documentId"
+  | "assetRevision"
+  | "sourceUrl"
+  | "routeKey"
+  | "scope"
+  | "viewports"
+  | "multiPage"
+>;
+
+export function requestOptions(config: CaptureConfig): RequestOptions {
+  const {
+    sessionId,
+    documentId,
+    assetRevision,
+    sourceUrl,
+    routeKey,
+    scope,
+    viewports,
+    multiPage,
+    ...options
+  } = config;
+  return Object.freeze(options);
+}
 
 export type MultiPageConfig = {
   urls: string[];
@@ -72,7 +100,13 @@ export type MultiPageConfig = {
 
 export type CaptureMethod = "live-tab" | "live-iframe";
 export type ViewportState =
-  "pending" | "capturing" | "captured" | "failed" | "cancelled";
+  | "pending"
+  | "capturing"
+  | "captured"
+  | "partial"
+  | "truncated"
+  | "failed"
+  | "cancelled";
 
 export type ViewportResult = {
   capture: Capture;
@@ -177,7 +211,7 @@ export function newSession(
   current: { width: number; height: number },
 ): CaptureSession {
   return {
-    config: structuredClone(config),
+    config: Object.freeze(structuredClone(config)),
     viewports: resolveViewports(config.viewports, current),
     results: {},
     restoration: "",
@@ -201,25 +235,8 @@ export function configKey(config: CaptureConfig): string {
       t.name,
       t.stable,
     ]),
-    scroll: config.includeScrollable,
-    fullPage: config.fullPage,
-    nestedScrollables: config.nestedScrollables,
-    depth: config.depth,
-    deepCapture: config.deepCapture,
-    includeHorizontalScrollables: config.includeHorizontalScrollables,
-    includeVerticalScrollables: config.includeVerticalScrollables,
-    loadLazyContent: config.loadLazyContent,
-    generatePrototype: config.generatePrototype,
-    preserveScroll: config.preserveScroll,
-    maxScrollSteps: config.maxScrollSteps,
-    maxScrollDurationMs: config.maxScrollDurationMs,
-    maxScrollItems: config.maxScrollItems,
-    maxScrollExtent: config.maxScrollExtent,
-    maxNodes: config.maxNodes,
-    allowFrame: config.allowFrame,
-    mapStates: !!config.captureMapStates,
-    redactEmails: !!config.privacy?.redactEmails,
-    redactTokens: !!config.privacy?.redactTokens,
+    options: requestOptions(config),
+    multiPage: config.multiPage,
     viewports: config.viewports.map((v) => [v.id, v.width, v.height]),
   });
 }
@@ -246,12 +263,30 @@ export function applyResults(
   for (const viewport of next.viewports) {
     if (results[viewport.id]) {
       next.results[viewport.id] = results[viewport.id];
-      viewport.state = "captured";
+      const { meta, variants } = results[viewport.id].capture;
+      const all = [meta, ...(variants ?? []).map((v) => v.meta)];
+      viewport.state = all.some(
+        (m) =>
+          m?.status === "truncated" ||
+          m?.captureCompleteness?.truncated ||
+          m?.truncation,
+      )
+        ? "truncated"
+        : all.some(
+              (m) =>
+                m?.status === "partial" ||
+                m?.captureCompleteness?.complete === false ||
+                m?.textIntegrity?.settledTimedOut,
+            )
+          ? "partial"
+          : "captured";
       viewport.measured = results[viewport.id].measured;
       viewport.method = results[viewport.id].method;
       delete viewport.reason;
       continue;
     }
+    if (failures[viewport.id] || cancelled.includes(viewport.id))
+      delete next.results[viewport.id];
     if (failures[viewport.id]) {
       viewport.state = "failed";
       viewport.reason = failures[viewport.id];
@@ -263,7 +298,9 @@ export function applyResults(
 }
 
 export function capturedCount(session: CaptureSession): number {
-  return session.viewports.filter((v) => session.results[v.id]).length;
+  return session.viewports.filter(
+    (v) => v.state === "captured" && session.results[v.id],
+  ).length;
 }
 
 export function failedViewports(session: CaptureSession): SessionViewport[] {
@@ -288,7 +325,25 @@ export function sessionBundle(session: CaptureSession): string | null {
     })),
     session.config.sessionId,
   );
-  return raw;
+  const missing = session.viewports.length - ordered.length;
+  if (!missing) return raw;
+  const bundle = JSON.parse(raw.slice(prefix.length)) as Capture;
+  const reason = `${missing} requested viewport(s) unavailable.`;
+  bundle.warnings.push(reason);
+  const truncated = bundle.meta?.status === "truncated";
+  bundle.meta = {
+    ...bundle.meta,
+    status: truncated ? "truncated" : "partial",
+    captureCompleteness: {
+      complete: false,
+      truncated,
+      reasons: [
+        reason,
+        ...(bundle.meta?.captureCompleteness?.reasons ?? []),
+      ].slice(0, 32),
+    },
+  };
+  return prefix + JSON.stringify(bundle);
 }
 
 /** Human-readable state list, used by the picker and by job reports. */

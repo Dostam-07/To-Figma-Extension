@@ -6,10 +6,20 @@ import { activate, args } from "./toolbar.mjs";
  * user does happens through the real toolbar action, the real closed shadow
  * overlay and real mouse clicks.
  */
-export async function openPicker(channel, url, { realWindow = false, viewport = { width: 1280, height: 800 }, gotoTimeout } = {}) {
+export async function openPicker(
+  channel,
+  url,
+  {
+    realWindow = false,
+    viewport = { width: 1280, height: 800 },
+    gotoTimeout,
+    domReady = false,
+    headed = Boolean(process.env.VIEWPORT_HEADED),
+  } = {},
+) {
   const ctx = await chromium.launchPersistentContext("", {
     channel,
-    headless: !realWindow && !process.env.VIEWPORT_HEADED,
+    headless: !realWindow && !headed,
     viewport: realWindow ? null : viewport,
     deviceScaleFactor: realWindow ? undefined : 1,
     args: ["--force-device-scale-factor=1", ...args],
@@ -19,9 +29,23 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
     (await ctx.waitForEvent("serviceworker", { timeout: 25000 }));
   const page = ctx.pages()[0] || (await ctx.newPage());
   page.setDefaultTimeout(15000);
-  await page.goto(url, gotoTimeout ? { timeout: gotoTimeout } : undefined);
-  await page.waitForFunction(() => document.readyState === "complete");
-  const tabId = await activate(ctx, worker, page);
+  try {
+    const response = await page.goto(url, {
+      timeout: gotoTimeout,
+      waitUntil: domReady ? "domcontentloaded" : "load",
+    });
+    if (domReady && !response?.ok())
+      throw Error("Public site HTTP " + response?.status());
+    if (!domReady)
+      await page.waitForFunction(() => document.readyState === "complete");
+  } catch (e) {
+    await ctx.close();
+    throw e;
+  }
+  const tabId = await activate(ctx, worker, page).catch(async (e) => {
+    await ctx.close();
+    throw e;
+  });
 
   /** Runs inside the page through chrome.scripting, so the closed overlay is reachable. */
   const uiOn = (targetTab, action, payload = {}) =>
@@ -64,7 +88,10 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
                 scopeHint: pick("copy-scope-hint")?.textContent || "",
                 dockStatus: pick("dock-status")?.textContent || "",
                 targetRect: { x: r.left, y: r.top, w: r.width, h: r.height },
-                toast: pick("toast-msg")?.title || pick("toast-msg")?.textContent || "",
+                toast:
+                  pick("toast-msg")?.title ||
+                  pick("toast-msg")?.textContent ||
+                  "",
               };
             }
             if (action === "record-info") {
@@ -73,9 +100,9 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
                 recording: !!bar && !bar.hidden,
                 barText: pick("record-bar-text")?.textContent || "",
                 status: pick("record-status")?.textContent || "",
-                list: Array.from(overlay.querySelectorAll("#record-list li span")).map(
-                  (n) => n.textContent,
-                ),
+                list: Array.from(
+                  overlay.querySelectorAll("#record-list li span"),
+                ).map((n) => n.textContent),
                 startHidden: pick("record-start")?.hidden,
                 startDisabled: pick("record-start")?.disabled,
                 stopHidden: pick("record-stop")?.hidden,
@@ -84,7 +111,9 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
               };
             }
             if (action === "record-remove") {
-              const buttons = Array.from(overlay.querySelectorAll("#record-list li button"));
+              const buttons = Array.from(
+                overlay.querySelectorAll("#record-list li button"),
+              );
               const button = buttons[payload.index ?? 0];
               if (!button) return false;
               button.click();
@@ -92,12 +121,14 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
             }
             if (action === "open-copy") {
               const pop = pick("popover-copy");
-              if (pop && !pop.classList.contains("open")) pick("copy-chevron").click();
+              if (pop && !pop.classList.contains("open"))
+                pick("copy-chevron").click();
               return !!pop?.classList.contains("open");
             }
             if (action === "open-responsive") {
               const pop = pick("popover-responsive");
-              if (pop && !pop.classList.contains("open")) pick("tool-responsive").click();
+              if (pop && !pop.classList.contains("open"))
+                pick("tool-responsive").click();
               return !!pop?.classList.contains("open");
             }
             if (action === "close-responsive") {
@@ -107,17 +138,23 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
             }
             if (action === "more") {
               const pop = pick("popover-responsive");
-              if (pop && !pop.classList.contains("open")) pick("tool-responsive").click();
+              if (pop && !pop.classList.contains("open"))
+                pick("tool-responsive").click();
               pick("vp-more").click();
               return Array.from(overlay.querySelectorAll("#vp-grid .name")).map(
                 (n) => n.textContent,
               );
             }
+            if (action === "diagnostics")
+              return pick("diagnostics-report")?.textContent;
             if (action === "panel") {
               const toastAction = pick("toast-action");
               const toastEl = pick("toast-msg");
               const toastMsg = toastEl?.title || toastEl?.textContent || "";
-              const cancelActive = toastAction && !toastAction.hidden && /cancel/i.test(toastAction.textContent ?? "");
+              const cancelActive =
+                toastAction &&
+                !toastAction.hidden &&
+                /cancel/i.test(toastAction.textContent ?? "");
               return {
                 labels: Array.from(
                   overlay.querySelectorAll("#vp-grid .name"),
@@ -125,7 +162,10 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
                 summary: pick("vp-summary").textContent,
                 copy: pick("copy-primary").textContent,
                 copyDisabled: pick("copy-primary").disabled,
-                progress: cancelActive || /^Capturing|^Retrying/i.test(toastMsg) ? toastMsg : "",
+                progress:
+                  cancelActive || /^Capturing|^Retrying/i.test(toastMsg)
+                    ? toastMsg
+                    : "",
                 status: toastMsg,
                 retryFailed: !pick("retry-failed").hidden,
                 frameRetry: !pick("frame-retry").hidden,
@@ -134,15 +174,18 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
                 discard: !pick("discard").hidden,
                 allowFrame: pick("allow-frame").checked,
                 allowFrameDisabled: pick("allow-frame").disabled,
-                states: Array.from(overlay.querySelectorAll("#vp-states li")).map(
-                  (li) => ({
-                    state: li.querySelector("b")?.textContent,
-                    text: li.querySelector("span")?.textContent,
-                  }),
+                states: Array.from(
+                  overlay.querySelectorAll("#vp-states li"),
+                ).map((li) => ({
+                  state: li.querySelector("b")?.textContent,
+                  text: li.querySelector("span")?.textContent,
+                })),
+                saveBundle: /save/i.test(
+                  pick("copy-primary").textContent ?? "",
                 ),
-                saveBundle: /save/i.test(pick("copy-primary").textContent ?? ""),
                 visible: pick("popover-responsive").classList.contains("open"),
-                dockHeight: pick("to-figma-dock").getBoundingClientRect().height,
+                dockHeight:
+                  pick("to-figma-dock").getBoundingClientRect().height,
                 point: center(pick("copy-primary")),
                 cancelPoint: center(toastAction),
                 retryPoint: center(pick("retry-failed")),
@@ -154,10 +197,15 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
             if (action === "warnings") {
               return {
                 summary: pick("warn-summary")?.textContent || "",
-                groups: Array.from(overlay.querySelectorAll("#warn-groups .warn-group")).map((g) => ({
+                groups: Array.from(
+                  overlay.querySelectorAll("#warn-groups .warn-group"),
+                ).map((g) => ({
                   title: g.querySelector("h4")?.textContent || "",
-                  items: Array.from(g.querySelectorAll("li")).map((li) => li.textContent || ""),
-                  suggestion: g.querySelector(".warn-suggestion")?.textContent || "",
+                  items: Array.from(g.querySelectorAll("li")).map(
+                    (li) => li.textContent || "",
+                  ),
+                  suggestion:
+                    g.querySelector(".warn-suggestion")?.textContent || "",
                 })),
               };
             }
@@ -171,12 +219,17 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
               const route = payload.route === "quick" ? "quick" : "plugin";
               const pop = pick("popover-copy");
               if (!pop.classList.contains("open")) pick("copy-chevron").click();
-              const mode = pick(route === "quick" ? "mode-quick" : "mode-plugin");
+              const mode = pick(
+                route === "quick" ? "mode-quick" : "mode-plugin",
+              );
               if (!mode.disabled) mode.click();
-              if (pop.classList.contains("open")) pick("copy-pop-close").click();
+              if (pop.classList.contains("open"))
+                pick("copy-pop-close").click();
               return {
                 label: pick("copy-primary").textContent,
-                checked: pick(route === "quick" ? "mode-quick" : "mode-plugin").getAttribute("aria-checked"),
+                checked: pick(
+                  route === "quick" ? "mode-quick" : "mode-plugin",
+                ).getAttribute("aria-checked"),
               };
             }
             if (action === "select") {
@@ -276,33 +329,33 @@ export async function openPicker(channel, url, { realWindow = false, viewport = 
     if (options.route !== "keep") await setRoute(options.route ?? "advanced");
     await ui("clear-status");
     const before = await ui("panel");
-    const fallback = !(await page.evaluate(() => window.isSecureContext))
-      ? ctx.waitForEvent("page", { timeout: 30000 })
-      : undefined;
     await page.bringToFront();
     await page.mouse.click(before.point.x, before.point.y);
-    if (fallback) {
-      const popup = await fallback;
-      await popup.waitForLoadState();
-      if (popup.url().startsWith("chrome-extension://")) {
-        await popup.bringToFront();
-        const closed = popup.waitForEvent("close", { timeout: 20000 });
-        await popup.locator("button:enabled").click({ timeout: 20000 });
-        await closed;
-      }
-      await page.bringToFront();
-    }
     // Only a settled result counts. The picker writes selection hints into the
     // same status line, so "status is not empty" returns before the job starts,
     // and the pre-click label does not begin with "Capturing" either. Wait for a
     // terminal phrase while nothing reports progress.
     let info = before;
     for (let i = 0; i < 900; i++) {
+      const popup = ctx.pages().find((candidate) =>
+        candidate.url().startsWith("chrome-extension://") &&
+        candidate.url().includes("/copy.html#"),
+      );
+      if (popup) {
+        await popup.bringToFront();
+        const closed = popup.waitForEvent("close", { timeout: 20000 });
+        await popup.locator("button:enabled").click({ timeout: 20000 });
+        await closed;
+        await page.bringToFront();
+      }
       info = await ui("panel");
       const busy =
-        /^Capturing|^Retrying/i.test(info.copy) || /^Capturing|^Retrying/i.test(info.progress);
+        /^Capturing|^Retrying/i.test(info.copy) ||
+        /^Capturing|^Retrying/i.test(info.progress);
       const settled =
-        /Copied|Captured \d|Ready to save|Saved|Nothing left|Nothing was captured|fail/i.test(info.status);
+        /Copied|Captured \d|Ready to save|Saved|Nothing left|Nothing was captured|fail/i.test(
+          info.status,
+        );
       if (!busy && settled) return info;
       await page.waitForTimeout(100);
     }

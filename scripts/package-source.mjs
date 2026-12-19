@@ -2,27 +2,32 @@
 /**
  * Builds the developer source archive, To-Figma-Source.zip.
  *
- * Every file comes out of the committed git tree at HEAD (git cat-file), never
+ * By default every file comes out of the committed git tree at HEAD (git cat-file), never
  * out of the working directory, so a local edit can never leak into a source
  * download. The working tree has to be clean for the tracked files unless
  * --allow-dirty is passed, and the commit id and package version are recorded
  * inside the archive as SOURCE-REVISION.
  *
- * Tests and the deterministic inputs under fixtures/ are part of this archive:
- * without them the downloaded source cannot run its own suite. They stay out
- * of every product archive, which verify-release enforces.
+ * The portable archive contains only build inputs. Use a full checkout for
+ * the regression suite. --workspace explicitly includes tracked local changes
+ * and new production sources, and labels the source revision accordingly.
  *
  * Run: npm run package:source
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { readFileSync, lstatSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { crc32, deflateRawSync } from "node:zlib";
 
 const allowDirty = process.argv.includes("--allow-dirty");
+const workspace = process.argv.includes("--workspace");
+const production =
+  /^(?:(?:extension|shared|plugin)\/[\w./-]+\.(?:ts|html|css|png|json|svg)|scripts\/(?:build|build-lock|package|bridge|manifest-validator|plugin-bundle|verify-plugin-bundle)\.mjs|package(?:-lock)?\.json|tsconfig\.json|LICENSE|INSTALL\.md)$/;
 
 const EXCLUDED = [
-  /^node_modules\//,
+  /(^|\/)(?:node_modules|artifacts|dist|\.codex|\.agents|\.claude|\.git|\.idea|\.vscode)(?:\/|$)/,
+  /(?:bundle|payload|trace)\.(?:json|zip|txt)$/i,
   /^\.git\//,
   /^\.claude\//,
   /^\.vscode\//,
@@ -45,7 +50,7 @@ const git = (args, options = {}) =>
 
 const revision = git(["rev-parse", "HEAD"]).trim();
 const dirty = git(["status", "--porcelain", "--untracked-files=no"]).trim();
-if (dirty && !allowDirty) {
+if (dirty && !allowDirty && !workspace) {
   console.error(dirty);
   throw Error(
     "Working tree has uncommitted changes to tracked files. Commit them first, " +
@@ -53,27 +58,39 @@ if (dirty && !allowDirty) {
   );
 }
 
-const tracked = git(["ls-tree", "-r", "-z", "--name-only", "HEAD"])
+const tracked = git(
+  workspace
+    ? ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]
+    : ["ls-tree", "-r", "-z", "--name-only", "HEAD"],
+)
   .split("\0")
   .filter(Boolean);
 const files = tracked.filter(
-  (file) => !EXCLUDED.some((pattern) => pattern.test(file)),
+  (file) =>
+    production.test(file) && !EXCLUDED.some((pattern) => pattern.test(file)),
 );
 const skipped = tracked.length - files.length;
 
 const entries = files.map((file) => ({
   name: file,
-  data: execFileSync("git", ["cat-file", "blob", `${revision}:${file}`], {
-    maxBuffer: 64 * 1024 * 1024,
-  }),
+  data: workspace
+    ? readSource(file)
+    : execFileSync("git", ["cat-file", "blob", `${revision}:${file}`], {
+        maxBuffer: 64 * 1024 * 1024,
+      }),
 }));
+function readSource(file) {
+  if (!lstatSync(file).isFile())
+    throw Error("Not a regular source file: " + file);
+  return readFileSync(file);
+}
 const version = JSON.parse(
-  git(["show", `${revision}:package.json`]),
+  entries.find((e) => e.name === "package.json").data.toString(),
 ).version;
 entries.push({
   name: "SOURCE-REVISION",
   data: Buffer.from(
-    `commit ${revision}\nversion ${version}\n`,
+    `${workspace ? "workspace based on" : "commit"} ${revision}\nversion ${version}\n`,
     "utf8",
   ),
 });
@@ -118,7 +135,7 @@ await writeFile("dist/To-Figma-Source.zip", zip);
 const sum = createHash("sha256").update(zip).digest("hex");
 await writeFile("dist/To-Figma-Source.sha256", `${sum}  To-Figma-Source.zip\n`);
 console.log(
-  `To-Figma-Source.zip ${entries.length} files (${skipped} excluded), ${zip.length} bytes, commit ${revision.slice(0, 7)}${dirty && allowDirty ? " (dirty tree allowed)" : ""}`,
+  `To-Figma-Source.zip ${entries.length} files (${skipped} excluded), ${zip.length} bytes, ${workspace ? "workspace based on" : "commit"} ${revision.slice(0, 7)}${dirty && allowDirty ? " (dirty tree allowed)" : ""}`,
 );
 
 // A source download must never carry any of these paths.

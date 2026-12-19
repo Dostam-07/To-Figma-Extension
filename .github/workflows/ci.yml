@@ -161,6 +161,9 @@ jobs:
       - name: Verify version consistency
         run: npm run verify:version
 
+      - name: Require reviewed public-site and Figma Desktop evidence for these sources
+        run: npm run verify:live
+
       - name: Create Release
         uses: softprops/action-gh-release@v3
         with:

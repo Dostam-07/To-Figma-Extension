@@ -1,5 +1,5 @@
 import { transferRoute, payloadHeader } from "../shared/transfer";
-import { copyDirectFigmaPaste, type DirectPasteOptions, type DirectPasteOutcome } from "./figma-clipboard";
+import { prepareDirectFigmaPaste, type DirectPasteOptions, type DirectPasteOutcome } from "./figma-clipboard";
 import type { Capture } from "../shared/schema";
 
 export type TransferStatus =
@@ -45,7 +45,9 @@ export async function copyQuickToFigma(
   }
   let outcome: DirectPasteOutcome;
   try {
-    outcome = await copyDirectFigmaPaste(capture, signal, options);
+    // The async HTML clipboard API escapes Figma's marker delimiters in Chromium.
+    // Write through a copy event in the extension-owned window instead.
+    outcome = await prepareDirectFigmaPaste(capture, signal, options);
   } catch (error) {
     const msg = "Native serialization failed. " + String(error);
     return emitResult(reporter, { status: "failed", message: msg });
@@ -53,17 +55,16 @@ export async function copyQuickToFigma(
   if (signal.aborted) {
     return { status: "aborted", message: "Copy cancelled." };
   }
-  if (outcome.ok) {
-    return emitResult(reporter, { status: "copied", message: outcome.message, direct: outcome });
-  }
   if (outcome.unsupported) {
     return emitResult(reporter, { status: "unsupported", message: outcome.message, direct: outcome });
   }
   if (outcome.overBudget) {
     return emitResult(reporter, { status: "over-budget", message: outcome.message, direct: outcome });
   }
-  if (outcome.result) {
-    return await copyInPopup(outcome.result.html, signal, reporter, "html", options?.context);
+  if (outcome.ok && outcome.result) {
+    return await copyInPopup(outcome.result.html, signal, {
+      onResult: result => emitResult(reporter,{...result,direct:outcome})
+    }, "html", options?.context);
   }
   return emitResult(reporter, { status: "failed", message: outcome.message, direct: outcome });
 }
@@ -82,11 +83,13 @@ export async function copyCapture(
   if (route.route === "file") {
     return emitResult(reporter, {
       status: "over-budget",
-      message: route.reason + " Use Save as file or the local bridge.",
+      message: route.reason + " Use Save as file.",
     });
   }
   const success = "Copied. Open To Figma · Local in Figma and paste into the Clipboard tab.";
-  if (window.isSecureContext && navigator.clipboard?.writeText) {
+  // Deep capture can finish after the click's transient activation expires.
+  // Use a fresh click in our copy window instead of waiting on a site prompt.
+  if (window.isSecureContext && navigator.userActivation?.isActive && navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(payload);
       return emitResult(reporter, { status: "copied", message: success });

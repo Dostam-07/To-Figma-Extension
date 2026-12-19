@@ -1,3 +1,7 @@
+import {
+  normalizePinSpacers,
+  reconcileScrollTree,
+} from "../shared/scroll-geometry";
 import { bounded, settleForCapture, type SettleOutcome } from "./wait";
 import { routeKey } from "../shared/identity";
 import {
@@ -9,12 +13,32 @@ import {
 import { sanitizeSvgText } from "../shared/svg";
 import { parseMediaBreakpoints } from "../shared/viewports";
 import { appearance, clear, color, px } from "./style";
-import { captureFrameSurface, captureSurface, hasCanvasPixels, isMapFrame, tilePlane, tilesAreReadable, type ReadSurface, type SurfaceGeometry, type SurfaceImage } from "./surface";
+import {
+  captureFrameSurface,
+  captureSurface,
+  hasCanvasPixels,
+  isMapFrame,
+  tilePlane,
+  tilesAreReadable,
+  type ReadSurface,
+  type SurfaceGeometry,
+  type SurfaceImage,
+} from "./surface";
 import { mapInfoOf, type MapInfo } from "./map-model";
 import { discoverHoverStates } from "./map-states";
 import { combineCaptureVariants } from "../shared/bundle";
-import { alignment as textAlignment, inlineText, localFontHints, measuredLine, resolveTextColor, textStyle } from "./inline-text";
-import { applyPrivacyRedaction, type PrivacyFilterOptions } from "./toolkit/privacy";
+import {
+  alignment as textAlignment,
+  inlineText,
+  localFontHints,
+  measuredLine,
+  resolveTextColor,
+  textStyle,
+} from "./inline-text";
+import {
+  applyPrivacyRedaction,
+  type PrivacyFilterOptions,
+} from "./toolkit/privacy";
 
 export function discoverBreakpoints(doc: Document = document): number[] {
   const conditions: string[] = [];
@@ -45,16 +69,22 @@ export function discoverBreakpoints(doc: Document = document): number[] {
   return parseMediaBreakpoints(conditions);
 }
 
-export function discoverContainerQueries(doc: Document = document): Array<{ name: string; condition: string }> {
+export function discoverContainerQueries(
+  doc: Document = document,
+): Array<{ name: string; condition: string }> {
   const queries: Array<{ name: string; condition: string }> = [];
+  const seen = new Set<string>();
   function walk(rules: CSSRuleList | undefined) {
-    if (!rules) return;
+    if (!rules || queries.length >= 32) return;
     for (const rule of Array.from(rules)) {
       if (rule instanceof CSSContainerRule) {
-        queries.push({
-          name: rule.containerName || "unnamed",
-          condition: rule.conditionText,
-        });
+        const name = (rule.containerName || "unnamed").slice(0, 120);
+        const condition = rule.conditionText.slice(0, 500);
+        const key = name + "\0" + condition;
+        if (!seen.has(key)) {
+          seen.add(key);
+          queries.push({ name, condition });
+        }
       }
       if ("cssRules" in rule) {
         try {
@@ -63,6 +93,7 @@ export function discoverContainerQueries(doc: Document = document): Array<{ name
           /* ignore inaccessible nested rules */
         }
       }
+      if (queries.length >= 32) break;
     }
   }
   for (const sheet of Array.from(doc.styleSheets)) {
@@ -236,7 +267,10 @@ function applyComputedSvgStyle(node: Element, source: Element) {
     if (style.strokeLinejoin && style.strokeLinejoin !== "miter")
       node.setAttribute("stroke-linejoin", style.strokeLinejoin);
     if (style.strokeDasharray && style.strokeDasharray !== "none")
-      node.setAttribute("stroke-dasharray", style.strokeDasharray.replace(/px/g, ""));
+      node.setAttribute(
+        "stroke-dasharray",
+        style.strokeDasharray.replace(/px/g, ""),
+      );
     if (style.strokeDashoffset && style.strokeDashoffset !== "0px")
       node.setAttribute("stroke-dashoffset", svgLength(style.strokeDashoffset));
     if (style.strokeMiterlimit && style.strokeMiterlimit !== "4")
@@ -501,9 +535,12 @@ function intersectClip(a: ClipRect | undefined, b: ClipRect): ClipRect {
 }
 
 function composedChildren(el: Element): Node[] {
-  return Array.from((el.shadowRoot ?? el).childNodes).flatMap(child => {
-    if (child.nodeType !== 1 || (child as Element).localName !== "slot") return [child];
-    const assigned = (child as HTMLSlotElement).assignedNodes({ flatten: true });
+  return Array.from((el.shadowRoot ?? el).childNodes).flatMap((child) => {
+    if (child.nodeType !== 1 || (child as Element).localName !== "slot")
+      return [child];
+    const assigned = (child as HTMLSlotElement).assignedNodes({
+      flatten: true,
+    });
     return assigned.length ? assigned : Array.from(child.childNodes);
   });
 }
@@ -519,7 +556,17 @@ function stableHash(value: string): string {
 
 /** Stable identity for an element across scroll positions and virtualized re-mounts. */
 function elementIdentity(el: Element): string {
-  const strong = ["id", "data-testid", "data-test", "data-key", "data-id", "data-slide", "data-index", "aria-label", "name"];
+  const strong = [
+    "id",
+    "data-testid",
+    "data-test",
+    "data-key",
+    "data-id",
+    "data-slide",
+    "data-index",
+    "aria-label",
+    "name",
+  ];
   const parts: string[] = [el.localName];
   for (const attr of strong) {
     const value = el.getAttribute(attr);
@@ -530,7 +577,9 @@ function elementIdentity(el: Element): string {
   const text = (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
   if (text) parts.push("text=" + stableHash(text));
   const label = parts.join("|");
-  return label.length > 150 ? label.slice(0, 141) + "#" + stableHash(label) : label;
+  return label.length > 150
+    ? label.slice(0, 141) + "#" + stableHash(label)
+    : label;
 }
 
 function lines(
@@ -542,7 +591,14 @@ function lines(
   warn: (msg: string) => void,
   clip?: ClipRect,
   fonts?: ReturnType<typeof localFontHints>,
-  onSkip?: (reason: "visibilityHidden" | "textSecurity" | "emptyRect" | "clipped" | "transparentFill") => void,
+  onSkip?: (
+    reason:
+      | "visibilityHidden"
+      | "textSecurity"
+      | "emptyRect"
+      | "clipped"
+      | "transparentFill",
+  ) => void,
 ): Layer[] {
   if (!n.data.trim()) return [];
   if (s.visibility !== "visible") {
@@ -564,7 +620,9 @@ function lines(
     onSkip?.("clipped");
     return [];
   }
-  const rects = Array.from(range.getClientRects()).filter(r => r.width > 0 && r.height > 0);
+  const rects = Array.from(range.getClientRects()).filter(
+    (r) => r.width > 0 && r.height > 0,
+  );
   if (!rects.length) {
     onSkip?.("emptyRect");
     return [];
@@ -575,7 +633,8 @@ function lines(
     return [];
   }
   const line = measuredLine(s, rects);
-  if (!["none", "uppercase", "lowercase"].includes(s.textTransform)) warn("CSS text case may differ");
+  if (!["none", "uppercase", "lowercase"].includes(s.textTransform))
+    warn("CSS text case may differ");
   const fragments: { value: string; rect: DOMRect }[] = [];
   if (rects.length === 1) {
     fragments.push({ value: n.data, rect: rects[0] });
@@ -589,13 +648,17 @@ function lines(
     };
     for (let i = 0; i < rects.length && start < n.length; i++) {
       const rect = rects[i];
-      let lo = start + 1, hi = n.length;
+      let lo = start + 1,
+        hi = n.length;
       if (i < rects.length - 1) {
         while (lo < hi) {
           const mid = Math.floor((lo + hi + 1) / 2);
           range.setStart(n, start);
           range.setEnd(n, normalize(mid));
-          const spans = Array.from(range.getClientRects()).filter(r => r.width > 0 && r.height > 0).length > 1;
+          const spans =
+            Array.from(range.getClientRects()).filter(
+              (r) => r.width > 0 && r.height > 0,
+            ).length > 1;
           if (spans) hi = mid - 1;
           else lo = mid;
         }
@@ -615,18 +678,25 @@ function lines(
       onSkip?.("clipped");
       return [];
     }
-    return [{
-      ...blank(),
-      kind: "text",
-      name: value.slice(0, 50),
-      box: {
-        x: rect.left - left,
-        y: rect.top - top + (rect.height - line) / 2,
-        w: Math.ceil(rect.width * 100) / 100,
-        h: line,
+    return [
+      {
+        ...blank(),
+        kind: "text",
+        name: value.slice(0, 50),
+        box: {
+          x: rect.left - left,
+          y: rect.top - top + (rect.height - line) / 2,
+          w: Math.ceil(rect.width * 100) / 100,
+          h: line,
+        },
+        text: {
+          ...textStyle(s, line, fonts, warn),
+          color: resolvedColor,
+          value,
+          align: textAlignment(s),
+        },
       },
-      text: { ...textStyle(s, line, fonts, warn), color: resolvedColor, value, align: textAlignment(s) },
-    }];
+    ];
   });
 }
 
@@ -669,7 +739,10 @@ export type CaptureOptions = {
   settle?: boolean;
 };
 
-function applyPrivacyFilter(cap: Capture, privacy?: Partial<PrivacyFilterOptions>): Capture {
+function applyPrivacyFilter(
+  cap: Capture,
+  privacy?: Partial<PrivacyFilterOptions>,
+): Capture {
   if (!privacy?.redactEmails && !privacy?.redactTokens) return cap;
   let totalRedacted = 0;
   const redactNode = (node: Layer) => {
@@ -710,25 +783,6 @@ export async function capture(
   );
 }
 
-/**
- * Collapse synthetic ScrollTrigger pin-spacer flow distances across a captured
- * layer tree. The spacer box itself was already shrunk while measuring; this
- * pass shifts following siblings up by each removed distance so layout does
- * not re-insert it as a padding/gap to match stale absolute coordinates.
- */
-function normalizePinSpacers(node: Layer): number {
-  let removed = 0;
-  for (const child of node.children) {
-    if (removed > 0) child.box.y = Math.max(0, child.box.y - removed);
-    const nested = normalizePinSpacers(child);
-    if (nested > 0) child.box.h = Math.max(0, child.box.h - nested);
-    removed += nested;
-    if (child.pinSpacerRemoved) removed += child.pinSpacerRemoved;
-  }
-  if (removed > 0) node.box.h = Math.max(0, node.box.h - removed);
-  return removed;
-}
-
 export async function captureSelection(
   roots: Element[],
   signal: AbortSignal,
@@ -736,28 +790,46 @@ export async function captureSelection(
   requestPublicImages = false,
   options: CaptureOptions = {},
 ): Promise<Capture> {
-  const fullPage = !options.visible && (options.fullPage ?? true);
-  const nestedScrollables = !options.visible && (options.nestedScrollables ?? true);
-  const depth = options.depth ?? (options.deepCapture === false ? "quick" : "deep");
+  const fullPage =
+    !options.visible &&
+    roots.length === 1 &&
+    (roots[0] === roots[0].ownerDocument.body ||
+      roots[0] === roots[0].ownerDocument.documentElement);
+  const nestedScrollables =
+    !options.visible && (options.nestedScrollables ?? true);
+  const depth =
+    options.depth ?? (options.deepCapture === false ? "quick" : "deep");
   const deepCapture = depth !== "quick";
   // Quick Copy never traverses or expands scroll containers: it captures the
   // currently rendered visual state. Deep capture honors the explicit options.
-  const configuredScrollable = options.includeScrollable !== undefined
-    ? options.includeScrollable
-    : (fullPage && nestedScrollables);
-  const includeScrollable = deepCapture && configuredScrollable;
-  const includeHorizontal = includeScrollable && (options.includeHorizontalScrollables ?? true);
-  const includeVertical = includeScrollable && (options.includeVerticalScrollables ?? true);
+  const configuredScrollable =
+    options.includeScrollable !== undefined
+      ? options.includeScrollable
+      : nestedScrollables;
+  const includeScrollable =
+    deepCapture && nestedScrollables && configuredScrollable;
+  const includeHorizontal =
+    includeScrollable && (options.includeHorizontalScrollables ?? true);
+  const includeVertical =
+    includeScrollable && (options.includeVerticalScrollables ?? true);
   const loadLazyContent = deepCapture && (options.loadLazyContent ?? true);
-  const exploreScroll = deepCapture && fullPage && nestedScrollables && includeScrollable;
+  const exploreScroll = includeScrollable;
   const maxNodes = options.maxNodes ?? 2500;
   const maxScrollExtent = options.maxScrollExtent ?? 12000;
   const maxImageDimension = options.maxImageDimension ?? 4096;
   const maxScrollSteps = Math.max(1, options.maxScrollSteps ?? 64);
-  const maxScrollDurationMs = Math.max(100, options.maxScrollDurationMs ?? 3200);
+  const maxScrollDurationMs = Math.max(
+    100,
+    options.maxScrollDurationMs ?? 45000,
+  );
   const maxScrollItems = Math.max(1, options.maxScrollItems ?? 500);
-  const deepScrollStats = { containers: 0, steps: 0, discovered: 0, lazyLoaded: 0, truncated: false };
-  let deepScrollDurationMs = 0;
+  const deepScrollStats = {
+    containers: 0,
+    steps: 0,
+    discovered: 0,
+    lazyLoaded: 0,
+    truncated: false,
+  };
 
   const targets = roots.filter(
     (el, i) =>
@@ -808,15 +880,13 @@ export async function captureSelection(
     scrolledThrough: false,
   };
   if (options.settle !== false) {
-    settleOutcome = await settleForCapture(ownerWin, targets[0], signal, {
-      fullPage: fullPage && !options.visible,
-      scrollThrough:
-        !options.visible &&
-        (fullPage ||
-          targets[0] === ownerDoc.body ||
-          targets[0] === ownerDoc.documentElement),
-      maxScrollExtent,
-    });
+    for (const target of targets) {
+      const result = await settleForCapture(ownerWin, target, signal, {
+        viewportOnly: fullPage || !!options.visible,
+        capMs: options.includeHiddenOpacity0 ? 2400 : 1400,
+      });
+      if (!result.settled) settleOutcome = result;
+    }
     if (settleOutcome.settledTimedOut) {
       warnings.add("Page was still loading; some content may be missing");
     }
@@ -829,7 +899,10 @@ export async function captureSelection(
       while ((node = walker.nextNode())) {
         if (!(node as Text).data.trim()) continue;
         const p = node.parentElement;
-        if (p && p.closest("script,style,noscript,template,[data-to-figma-overlay]")) {
+        if (
+          p &&
+          p.closest("script,style,noscript,template,[data-to-figma-overlay]")
+        ) {
           continue;
         }
         total++;
@@ -877,7 +950,11 @@ export async function captureSelection(
     }
   }
 
-  async function readGraphicalSurface(el: Element, warn: (m: string) => void, geometry?: SurfaceGeometry) {
+  async function readGraphicalSurface(
+    el: Element,
+    warn: (m: string) => void,
+    geometry?: SurfaceGeometry,
+  ) {
     const fail = (detail: string) => {
       const message = "Graphical surface capture failed: " + detail;
       warn(message);
@@ -910,10 +987,29 @@ export async function captureSelection(
     let result;
     try {
       if (independentFrame) releaseStage = await options.stageSurface?.(el);
-      const reveal = exploreScroll || el.localName === "iframe";
+      const reveal =
+        exploreScroll ||
+        (fullPage &&
+          !options.visible &&
+          el.localName === "iframe" &&
+          !hasNestedScrollport(el));
       result = nested
-        ? await captureFrameSurface(el, options.readSurface, signal, maxImageDimension, reveal, surfaceGeometry.settleMs ?? 0)
-        : await captureSurface(el, options.readSurface, signal, maxImageDimension, reveal, surfaceGeometry);
+        ? await captureFrameSurface(
+            el,
+            options.readSurface,
+            signal,
+            maxImageDimension,
+            reveal,
+            surfaceGeometry.settleMs ?? 0,
+          )
+        : await captureSurface(
+            el,
+            options.readSurface,
+            signal,
+            maxImageDimension,
+            reveal,
+            surfaceGeometry,
+          );
     } finally {
       releaseStage?.();
       restoreOverlay?.();
@@ -931,17 +1027,43 @@ export async function captureSelection(
       surfaceBytes += size;
     }
     if (result.partial) {
-      const message = "Graphical surface partially captured; clipped or overlapping regions omitted";
+      const message =
+        "Graphical surface partially captured; clipped or overlapping regions omitted";
       warn(message);
       truncationReasons.add(message);
     }
     return result;
   }
 
-  function surfaceLayer(surface: SurfaceImage, name: string, map?: MapInfo): Layer {
+  function hasNestedScrollport(el: Element) {
+    for (
+      let p = el.parentElement;
+      p && p !== el.ownerDocument.body;
+      p = p.parentElement
+    ) {
+      const s = p.ownerDocument.defaultView!.getComputedStyle(p);
+      if (
+        (s.overflowY !== "visible" && p.scrollHeight > p.clientHeight) ||
+        (s.overflowX !== "visible" && p.scrollWidth > p.clientWidth)
+      )
+        return true;
+    }
+    return false;
+  }
+
+  function surfaceLayer(
+    surface: SurfaceImage,
+    name: string,
+    map?: MapInfo,
+  ): Layer {
     return {
-      ...blank(), kind: "image", name,
-      box: surface.box, asset: addAsset(surface.data), fit: "cover", floating: true,
+      ...blank(),
+      kind: "image",
+      name,
+      box: surface.box,
+      asset: addAsset(surface.data),
+      fit: "cover",
+      floating: true,
       ...(map ? { map } : {}),
     };
   }
@@ -1035,7 +1157,7 @@ export async function captureSelection(
             throw Error();
           }
           if (retries.has(url.href)) return retries.get(url.href)!;
-          const result = await ownerWin.fetch(url, {
+          const result = await fetch(url, {
             signal,
             mode: "cors",
             credentials: "omit",
@@ -1087,7 +1209,13 @@ export async function captureSelection(
       const url = new URL(match[1], ownerDoc.baseURI);
       const fit = s.backgroundSize === "contain" ? "contain" : "cover";
       if (isSvg(url.href) && boxWidth > 0 && boxHeight > 0) {
-        const vector = await svgImageText(url.href, boxWidth, boxHeight, s, warn);
+        const vector = await svgImageText(
+          url.href,
+          boxWidth,
+          boxHeight,
+          s,
+          warn,
+        );
         if (vector) return { svg: vector, fit };
       }
       if (
@@ -1118,24 +1246,38 @@ export async function captureSelection(
           !url.username &&
           !url.password
         ) {
-          const r = await ownerWin.fetch(url, {
-            signal,
-            mode: "same-origin",
-            cache: "only-if-cached",
-            redirect: "error",
-            referrerPolicy: "no-referrer",
-          });
-          if (!r.ok) throw Error();
-          const blob = await r.blob();
-          if (!blob.type.startsWith("image/")) throw Error();
-          const objectUrl = URL.createObjectURL(blob);
+          // A rendered CSS background is already in the page's cache, but the
+          // isolated capture world's `only-if-cached` lookup can miss (a
+          // cross-world AbortSignal and cache partitioning both fail it), so
+          // fall back to a normal same-origin fetch of the same asset.
+          const load = async (cache: RequestCache) => {
+            const r = await fetch(url, {
+              signal,
+              mode: "same-origin",
+              cache,
+              redirect: "error",
+              referrerPolicy: "no-referrer",
+            });
+            if (!r.ok) throw Error("HTTP " + r.status);
+            const blob = await r.blob();
+            // Servers often send images as application/octet-stream or with no
+            // Content-Type; decoding the blob is the authoritative image check.
+            if (!blob.size) throw Error("Empty response");
+            const objectUrl = URL.createObjectURL(blob);
+            try {
+              const local = new ownerWin.Image();
+              local.src = objectUrl;
+              await bounded(local.decode(), signal);
+              return encode(local, local.naturalWidth, local.naturalHeight, warn);
+            } finally {
+              URL.revokeObjectURL(objectUrl);
+            }
+          };
           try {
-            const local = new ownerWin.Image();
-            local.src = objectUrl;
-            await bounded(local.decode(), signal);
-            id = encode(local, local.naturalWidth, local.naturalHeight, warn);
-          } finally {
-            URL.revokeObjectURL(objectUrl);
+            id = await load("only-if-cached");
+          } catch (cacheError) {
+            signal.throwIfAborted();
+            id = await load("force-cache");
           }
         } else if (
           ownerWin.location.protocol === "file:" &&
@@ -1169,7 +1311,10 @@ export async function captureSelection(
     const label = labelFor(el);
     return (m: string) => warnings.add(label + " · " + m);
   }
-  const fontHintCache = new WeakMap<Document, ReturnType<typeof localFontHints>>();
+  const fontHintCache = new WeakMap<
+    Document,
+    ReturnType<typeof localFontHints>
+  >();
   function fontHints(doc: Document) {
     let fonts = fontHintCache.get(doc);
     if (!fonts) {
@@ -1186,21 +1331,39 @@ export async function captureSelection(
     truncated: boolean;
     restored: boolean;
     lazyLoaded: number;
+    retained: number;
     itemIdentities: string[];
   };
 
   function scrollOffset(el: Element, isDocRoot: boolean, win: Window) {
     return isDocRoot
-      ? { x: win.scrollX || win.pageXOffset || 0, y: win.scrollY || win.pageYOffset || 0 }
+      ? {
+          x: win.scrollX || win.pageXOffset || 0,
+          y: win.scrollY || win.pageYOffset || 0,
+        }
       : { x: el.scrollLeft, y: el.scrollTop };
   }
 
-  function setScrollOffset(el: Element, isDocRoot: boolean, win: Window, x: number, y: number) {
+  function setScrollOffset(
+    el: Element,
+    isDocRoot: boolean,
+    win: Window,
+    x: number,
+    y: number,
+  ) {
     try {
       if (isDocRoot) {
-        win.scrollTo({ left: x, top: y, behavior: "instant" as ScrollBehavior });
+        win.scrollTo({
+          left: x,
+          top: y,
+          behavior: "instant" as ScrollBehavior,
+        });
       } else if (typeof (el as HTMLElement).scrollTo === "function") {
-        (el as HTMLElement).scrollTo({ left: x, top: y, behavior: "instant" as ScrollBehavior });
+        (el as HTMLElement).scrollTo({
+          left: x,
+          top: y,
+          behavior: "instant" as ScrollBehavior,
+        });
       } else {
         el.scrollLeft = x;
         el.scrollTop = y;
@@ -1229,155 +1392,421 @@ export async function captureSelection(
     return direct;
   }
 
+  // Snapshot while mounted. The parent owns its records, including rows recycled
+  // before the final walk. Key by logical index or content-space slot, never text alone.
+  type Snapshot = {
+    source: Element;
+    layers: Layer[];
+    key: string;
+    signature: string;
+    /** Snapshot was taken while a scroll reveal in this subtree was still pending. */
+    pending?: boolean;
+  };
+  const retained = new WeakMap<Element, Map<string, Snapshot>>();
+  const snapshotParents = new WeakSet<Element>();
+  const slotKey = (child: Element, x: number, y: number) => {
+    const index =
+      child.getAttribute("data-index") ??
+      child.getAttribute("aria-rowindex") ??
+      child.getAttribute("aria-posinset") ??
+      child.getAttribute("data-key");
+    return index != null
+      ? child.localName + "#" + index
+      : child.localName + "@" + Math.round(x) + "," + Math.round(y);
+  };
+  let traversalStart = 0;
+  let retainedCount = 0;
+
   async function traverseScrollable(
     el: Element,
     isDocRoot: boolean,
     win: Window,
     horizontal: boolean,
     vertical: boolean,
+    container: Element,
   ): Promise<ScrollTraversal> {
     const started = performance.now();
+    traversalStart ||= started;
     const saved = scrollOffset(el, isDocRoot, win);
     const identityOrder: string[] = [];
-    const identitySeen = new Set<string>();
-    let truncated = false;
-    let lazyLoaded = 0;
-    let steps = 0;
-
-    const collectItems = () => {
-      for (const child of scrollItemElements(el)) {
-        if (identityOrder.length >= maxScrollItems) {
-          if (!truncated) {
-            truncated = true;
-            scrollClamped = true;
-            const msg = `Scroll item budget (${maxScrollItems}) reached; remaining items omitted`;
-            warnings.add(msg);
-            truncationReasons.add(msg);
+    const lazy = new Set<HTMLImageElement>();
+    let truncated = false,
+      steps = 0,
+      kept = 0;
+    const viewport = () => ({
+      w: isDocRoot ? win.innerWidth : el.clientWidth,
+      h: isDocRoot ? win.innerHeight : el.clientHeight,
+    });
+    const limit = (message: string) => {
+      truncated = scrollClamped = true;
+      warnings.add(message);
+      truncationReasons.add(message);
+    };
+    const expired = () =>
+      performance.now() - traversalStart >= maxScrollDurationMs;
+    /**
+     * Entrance libraries such as AOS add their visible class from a scroll
+     * listener and animate over a delayed transition. A section can therefore
+     * be in view while its text is still `opacity: 0`. Flag those subtrees so
+     * the traversal re-snapshots them once the reveal has actually finished
+     * instead of freezing an empty section into the final tree.
+     */
+    const pendingReveal = (root: Element) => {
+      const stack: Element[] = [root];
+      let seen = 0;
+      while (stack.length && seen++ < 600) {
+        const node = stack.pop()!;
+        if (node.matches(excluded) || node.matches("svg,script,style")) continue;
+        const cs = win.getComputedStyle(node);
+        if (cs.display === "none" || cs.visibility === "hidden") continue;
+        const r = node.getBoundingClientRect();
+        if (r.width && r.height) {
+          const opacity = Number(cs.opacity);
+          if (opacity < 0.99) {
+            // Only count elements that an entrance library is expected to
+            // reveal. Permanently hidden children (collapsed menus, inactive
+            // slides with visibility:hidden) are already excluded above.
+            const animated =
+              node.matches(
+                "[data-aos]:not(.aos-animate),.aos-init:not(.aos-animate),[data-animate],[data-scroll],[data-reveal],.reveal,[class*=reveal i],[class*=fade i],[class*=slide-in i],[class*=zoom-in i]",
+              ) ||
+              (cs.animationName && cs.animationName !== "none") ||
+              node.getAnimations().length > 0;
+            const text = (node as HTMLElement).innerText?.trim();
+            if (
+              animated &&
+              ((text && text.length > 0) ||
+                node.querySelector("img,picture,svg,iframe,canvas"))
+            )
+              return true;
           }
+        }
+        for (const child of Array.from(node.children)) stack.push(child);
+      }
+      return false;
+    };
+    const collect = async (parent: Element, depth = 0) => {
+      const { w, h } = viewport();
+      const bounds = el.getBoundingClientRect();
+      const l = isDocRoot ? 0 : bounds.left,
+        t = isDocRoot ? 0 : bounds.top;
+      const slots = new Map<string, number>();
+      for (const child of Array.from(parent.children)) {
+        signal.throwIfAborted();
+        if (
+          child.matches(excluded) ||
+          child.matches("dialog:not([open]),[hidden]")
+        )
+          continue;
+        const b = child.getBoundingClientRect();
+        if (
+          !b.width ||
+          !b.height ||
+          b.bottom <= t ||
+          b.top >= t + h ||
+          b.right <= l ||
+          b.left >= l + w
+        )
+          continue;
+        const style = win.getComputedStyle(child);
+        if (
+          style.position === "fixed" ||
+          style.position === "sticky" ||
+          style.display === "none" ||
+          style.visibility !== "visible" ||
+          !Number(style.opacity) ||
+          style.contentVisibility === "hidden"
+        )
+          continue;
+        const scrollable = /auto|scroll/.test(
+          style.overflowX + " " + style.overflowY,
+        );
+        // Descend through tall virtual spacers and document wrappers. Leave
+        // nested scrollports to visit(), which runs their own traversal.
+        if (
+          !scrollable &&
+          depth < 16 &&
+          child.children.length &&
+          (b.height > h * 1.1 || b.width > w * 1.1) &&
+          !child.matches("svg,iframe,.pin-spacer") &&
+          !child.closest("svg") &&
+          !Array.from(child.childNodes).some(
+            (n) => n.nodeType === 3 && n.textContent?.trim(),
+          )
+        ) {
+          await collect(child, depth + 1);
+          continue;
+        }
+        // The next step overlaps by 20%. Let entrance observers see a section
+        // before freezing the first few pixels of it at the viewport edge.
+        if (
+          isDocRoot &&
+          vertical &&
+          b.top > t + h * 0.81 &&
+          win.scrollY + h < el.scrollHeight - 1
+        )
+          continue;
+        const p = parent.getBoundingClientRect();
+        const ox =
+          p.left - (parent === container && !isDocRoot ? el.scrollLeft : 0);
+        const oy =
+          p.top - (parent === container && !isDocRoot ? el.scrollTop : 0);
+        const slot = slotKey(child, b.left - ox, b.top - oy);
+        const ord = slots.get(slot) ?? 0;
+        slots.set(slot, ord + 1);
+        const key = slot + ":" + ord;
+        const records = retained.get(parent) ?? new Map<string, Snapshot>();
+        const signature = elementIdentity(child);
+        const previous = records.get(key);
+        const pendingNow = pendingReveal(child);
+        if (previous?.signature === signature) {
+          // Re-take a snapshot that was frozen mid-reveal once the reveal has
+          // finished; otherwise keep the first one.
+          if (!(previous.pending && !pendingNow)) continue;
+        }
+        // A moving animation on a persistent node is still one source. The
+        // signature includes class names, and entrance libraries add their
+        // visible class mid-traversal, so a document section is matched by its
+        // live element reference instead of its mutable signature.
+        const priorEntry = [...records.entries()].find(
+          ([, r]) =>
+            r.source === child &&
+            (r.key === key || (isDocRoot && !child.hasAttribute("data-index"))),
+        );
+        if (priorEntry) {
+          if (!(priorEntry[1].pending && !pendingNow)) continue;
+          // Re-taking a pending snapshot replaces the stale record instead of
+          // keeping two snapshots of the same element (which would duplicate
+          // the section in the final tree).
+          records.delete(priorEntry[0]);
+        }
+        if (retainedCount >= maxScrollItems || count >= maxNodes || expired()) {
+          const reason =
+            retainedCount >= maxScrollItems
+              ? "Scroll item budget (" + maxScrollItems + ")"
+              : count >= maxNodes
+                ? "Node limit (" + maxNodes + ")"
+                : "Scroll duration limit (" + maxScrollDurationMs + " ms)";
+          limit(reason + " reached. Capture remaining sections separately.");
           return;
         }
-        const id = elementIdentity(child);
-        if (!identitySeen.has(id)) {
-          identitySeen.add(id);
-          identityOrder.push(id);
+        const layers = await visit(
+          child,
+          ox,
+          oy,
+          false,
+          true,
+          undefined,
+          parent.ownerDocument,
+          win,
+        );
+        if (!layers.length) continue;
+        if (!previous) {
+          retainedCount++;
+          kept++;
+          identityOrder.push(signature);
         }
+        records.set(key, {
+          source: child,
+          layers,
+          key,
+          signature,
+          pending: pendingNow,
+        });
+        retained.set(parent, records);
+        for (
+          let ancestor: Element | null = parent;
+          ancestor && ancestor !== container;
+          ancestor = ancestor.parentElement
+        )
+          snapshotParents.add(ancestor);
       }
     };
-
-    const lazyImgs = Array.from(el.querySelectorAll("img")).filter(
-      (img) => !img.complete || img.naturalWidth === 0 || img.loading === "lazy",
-    );
-
-    const maxX = horizontal
-      ? Math.max(0, Math.min(el.scrollWidth, maxScrollExtent) - (isDocRoot ? win.innerWidth : el.clientWidth))
-      : 0;
-    const maxY = vertical
-      ? Math.max(0, Math.min(el.scrollHeight, maxScrollExtent) - (isDocRoot ? win.innerHeight : el.clientHeight))
-      : 0;
-    const stepX = Math.max(80, Math.round((isDocRoot ? win.innerWidth : el.clientWidth || 400) * 0.8));
-    const stepY = Math.max(80, Math.round((isDocRoot ? win.innerHeight : el.clientHeight || 400) * 0.8));
-
+    // Entrance libraries cache element offsets when they initialise. Inside a
+    // freshly loaded frame (multi-size capture) those caches can lag the real
+    // layout by a full viewport, so sections only reveal one step after they
+    // are already passing out of view. Ask the common libraries to recompute
+    // their positions before scanning.
     try {
-      collectItems();
-      if (loadLazyContent && (maxX > 0 || maxY > 0 || lazyImgs.length)) {
-        const durationBudget = Math.max(
-          100,
-          Math.min(maxScrollDurationMs, maxScrollDurationMs - deepScrollDurationMs),
-        );
-        const liveMax = () => ({
-          x: horizontal
-            ? Math.max(
-                0,
-                Math.min(el.scrollWidth, maxScrollExtent) -
-                  (isDocRoot ? win.innerWidth : el.clientWidth),
-              )
-            : 0,
-          y: vertical
-            ? Math.max(
-                0,
-                Math.min(el.scrollHeight, maxScrollExtent) -
-                  (isDocRoot ? win.innerHeight : el.clientHeight),
-              )
-            : 0,
-        });
-        let y = 0;
-        scan: while (true) {
-          let x = 0;
-          let currentMax = liveMax();
-          while (true) {
-            signal.throwIfAborted();
-            if (
-              steps >= maxScrollSteps ||
-              deepScrollStats.steps >= maxScrollSteps * 8 ||
-              performance.now() - started > durationBudget
-            ) {
-              truncated = true;
-              scrollClamped = true;
-              const msg = "Lazy scroll budget reached. Capture remaining content separately.";
-              truncationReasons.add(msg);
-              warnings.add("Lazy scroll budget reached.");
-              break scan;
-            }
-            steps++;
-            deepScrollStats.steps++;
-            setScrollOffset(el, isDocRoot, win, x, y);
-            const atEnd = x >= currentMax.x && y >= currentMax.y;
-            await bounded(
-              new Promise((r) =>
-                setTimeout(r, atEnd ? (lazyImgs.length ? 120 : 80) : lazyImgs.length ? 36 : 18),
-              ),
-              signal,
-            );
-            collectItems();
-            currentMax = liveMax();
-            if (x >= currentMax.x) break;
-            x = Math.min(currentMax.x, x + stepX);
-          }
-          if (y >= currentMax.y) break;
-          y = Math.min(currentMax.y, y + stepY);
-        }
-        const decoded = await bounded(
-          Promise.all(
-            lazyImgs.map(async (img) => {
-              try {
-                if (!img.complete || img.naturalWidth === 0) await img.decode();
-                return true;
-              } catch {
-                return false;
-              }
-            }),
-          ),
-          signal,
-        ).catch(() => {
+      const revealWin = win as unknown as {
+        AOS?: { refresh?: () => void };
+        ScrollTrigger?: { refresh?: () => void };
+      };
+      if (typeof revealWin.AOS?.refresh === "function") revealWin.AOS.refresh();
+      if (typeof revealWin.ScrollTrigger?.refresh === "function")
+        revealWin.ScrollTrigger.refresh();
+    } catch {
+      /* a library refresh must never abort the capture */
+    }
+    try {
+      let y = 0;
+      scan: while (true) {
+        let x = 0;
+        while (true) {
           signal.throwIfAborted();
-          warnings.add("Some lazy images did not decode.");
-          return [];
-        });
-        lazyLoaded = decoded.filter(Boolean).length;
-      } else if (!loadLazyContent) {
-        // Even without scrolling we record the mounted item identities.
-        collectItems();
+          if (
+            steps >= maxScrollSteps ||
+            deepScrollStats.steps >= maxScrollSteps * 8 ||
+            expired()
+          ) {
+            limit(
+              "Lazy scroll budget reached. Capture remaining content separately.",
+            );
+            break scan;
+          }
+          steps++;
+          deepScrollStats.steps++;
+          setScrollOffset(el, isDocRoot, win, x, y);
+          // Wait for entrance reveals (AOS-style transitions commonly delay
+          // 300–1500 ms and run for 1000 ms) before snapshotting this scroll
+          // position. Capturing mid-transition froze sections at partial
+          // opacity and dropped the still-transparent ones as empty gaps.
+          const outcome = await settleForCapture(win, container, signal, {
+            scrolling: true,
+            capMs: Math.max(
+              1,
+              Math.min(
+                3000,
+                maxScrollDurationMs - (performance.now() - traversalStart),
+              ),
+            ),
+          });
+          if (!outcome.settled) {
+            settleOutcome.settledTimedOut = true;
+            settleOutcome.settled = false;
+            warnings.add(
+              "Scroll position did not settle. Captured available content.",
+            );
+          }
+          for (const img of container.querySelectorAll<HTMLImageElement>(
+            "img[loading=lazy]",
+          ))
+            if (img.complete && img.naturalWidth)
+              lazy.add(img as HTMLImageElement);
+          await collect(container);
+          if (truncated) break scan;
+          const { w, h } = viewport();
+          const maxX = horizontal
+            ? Math.max(0, Math.min(el.scrollWidth, maxScrollExtent) - w)
+            : 0;
+          const maxY = vertical
+            ? Math.max(0, Math.min(el.scrollHeight, maxScrollExtent) - h)
+            : 0;
+          if (x < maxX) {
+            x = Math.min(maxX, x + Math.max(1, Math.floor(w * 0.8)));
+            continue;
+          }
+          if (y >= maxY) break scan;
+          y = Math.min(maxY, y + Math.max(1, Math.floor(h * 0.8)));
+          break;
+        }
+      }
+      // Dedicated pass for direct children that were never snapshotted or that
+      // were captured while an entrance reveal was still pending (AOS position
+      // caches can lag one scroll step, especially in a freshly loaded frame).
+      if (!truncated) {
+        const vh = viewport().h;
+        const records = retained.get(container) ?? new Map<string, Snapshot>();
+        const cleanupSlots = new Map<string, number>();
+        for (const child of Array.from(container.children)) {
+          if (signal.aborted || truncated || expired() || count >= maxNodes) break;
+          if (child.matches(excluded) || child.matches("dialog:not([open]),[hidden]"))
+            continue;
+          const style = win.getComputedStyle(child);
+          if (style.display === "none" || style.visibility !== "visible") continue;
+          // A tall wrapper whose rows were already snapshotted by the recursive
+          // collect pass owns those records; it is not a missing snapshot.
+          if (snapshotParents.has(child)) continue;
+          let b = child.getBoundingClientRect();
+          if (!b.width || !b.height) continue;
+          const currentP = container.getBoundingClientRect();
+          const curOx = currentP.left - (!isDocRoot ? el.scrollLeft : 0);
+          const curOy = currentP.top - (!isDocRoot ? el.scrollTop : 0);
+          const slot = slotKey(child, b.left - curOx, b.top - curOy);
+          const ord = cleanupSlots.get(slot) ?? 0;
+          cleanupSlots.set(slot, ord + 1);
+          const key = slot + ":" + ord;
+          const signature = elementIdentity(child);
+          const previous = records.get(key);
+          const sameSource = [...records.entries()].find(
+            ([, r]) => r.source === child,
+          );
+          if (sameSource && !sameSource[1].pending) continue;
+          if (previous && previous.signature !== signature) continue;
+          if (sameSource) records.delete(sameSource[0]);
+          const offset = scrollOffset(el, isDocRoot, win);
+          const docTop = b.top + offset.y;
+          const maxY = vertical
+            ? Math.max(0, Math.min(el.scrollHeight, maxScrollExtent) - vh)
+            : offset.y;
+          const sectionStep = Math.max(1, Math.floor(vh * 0.8));
+          const steps = Math.max(1, Math.ceil(b.height / sectionStep));
+          for (let step = 0; step < steps; step++) {
+            if (expired()) break;
+            const target = Math.max(0, Math.min(maxY, docTop + step * sectionStep - (step === steps - 1 ? Math.max(0, vh - b.height) : 0)));
+            setScrollOffset(el, isDocRoot, win, horizontal ? offset.x : 0, target);
+            const outcome = await settleForCapture(win, container, signal, {
+              scrolling: true,
+              capMs: Math.max(
+                1,
+                Math.min(
+                  3000,
+                  maxScrollDurationMs - (performance.now() - traversalStart),
+                ),
+              ),
+            });
+            if (!outcome.settled) {
+              settleOutcome.settledTimedOut = true;
+              settleOutcome.settled = false;
+            }
+          }
+          const p2 = container.getBoundingClientRect();
+          const ox = p2.left - (!isDocRoot ? el.scrollLeft : 0);
+          const oy = p2.top - (!isDocRoot ? el.scrollTop : 0);
+          b = child.getBoundingClientRect();
+          const layers = await visit(
+            child,
+            ox,
+            oy,
+            false,
+            true,
+            undefined,
+            container.ownerDocument,
+            win,
+          );
+          if (!layers.length) continue;
+          if (!previous) {
+            retainedCount++;
+            kept++;
+            identityOrder.push(signature);
+          }
+          records.set(key, {
+            source: child,
+            layers,
+            key,
+            signature,
+            pending: pendingReveal(child),
+          });
+          retained.set(container, records);
+        }
       }
     } finally {
       setScrollOffset(el, isDocRoot, win, saved.x, saved.y);
+      await new Promise((resolve) => setTimeout(resolve, 32));
     }
-    const restoredOffset = scrollOffset(el, isDocRoot, win);
+    const offset = scrollOffset(el, isDocRoot, win);
     const restored =
-      Math.abs(restoredOffset.x - saved.x) <= 1 &&
-      Math.abs(restoredOffset.y - saved.y) <= 1;
-    if (!restored) warnings.add("Original scroll position could not be restored exactly.");
-    const durationMs = Math.round(performance.now() - started);
-    deepScrollDurationMs += durationMs;
-    deepScrollStats.discovered += identityOrder.length;
-    deepScrollStats.lazyLoaded += lazyLoaded;
-    if (truncated) deepScrollStats.truncated = true;
+      Math.abs(offset.x - saved.x) <= 1 && Math.abs(offset.y - saved.y) <= 1;
+    if (!restored)
+      warnings.add("Original scroll position could not be restored exactly.");
     return {
       steps,
       discovered: identityOrder.length,
-      durationMs,
+      retained: kept,
+      durationMs: Math.round(performance.now() - started),
       truncated,
       restored,
-      lazyLoaded,
+      lazyLoaded: lazy.size,
       itemIdentities: identityOrder,
     };
   }
@@ -1392,7 +1821,7 @@ export async function captureSelection(
     parentDoc: Document = ownerDoc,
     parentWin: Window = ownerWin,
   ): Promise<Layer[]> {
-    if (count >= maxNodes) {
+    if (count >= maxNodes && !snapshotParents.has(el)) {
       nodesOmitted++;
       textSkipped.nodeLimit += countTextDescendants(el);
       const msg = `Node limit (${maxNodes}) reached; remaining subtree omitted`;
@@ -1406,6 +1835,10 @@ export async function captureSelection(
       await new Promise((r) => setTimeout(r, 0));
     }
     signal.throwIfAborted();
+    if (el.matches("dialog:not([open]),[hidden]")) {
+      textSkipped.displayNone += countTextDescendants(el);
+      return [];
+    }
     if (el.matches(excluded)) {
       if (
         !el.matches("script,style,noscript,template,[data-to-figma-overlay]")
@@ -1424,15 +1857,9 @@ export async function captureSelection(
       textSkipped.visibilityHidden += countTextDescendants(el);
       return [];
     }
-    let forcedVisibleOpacity = false;
     if (+s.opacity === 0) {
-      const hiddenTexts = countTextDescendants(el);
-      if (!options.includeHiddenOpacity0) {
-        textSkipped.opacity0 += hiddenTexts;
-        return [];
-      }
-      forcedVisibleOpacity = true;
-      if (hiddenTexts > 0) warnings.add("Included hidden text (opacity: 0)");
+      textSkipped.opacity0 += countTextDescendants(el);
+      return [];
     }
     if (s.contentVisibility === "hidden") {
       textSkipped.contentVisibilityHidden += countTextDescendants(el);
@@ -1453,7 +1880,9 @@ export async function captureSelection(
     // spacer to its content box so following sections flow without a fake gap.
     let pinSpacerRemoved = 0;
     if (
-      /(?:^|\s)pin-spacer(?:\s|$)/.test(typeof el.className === "string" ? el.className : "") &&
+      /(?:^|\s)pin-spacer(?:\s|$)/.test(
+        typeof el.className === "string" ? el.className : "",
+      ) &&
       el.childElementCount === 1
     ) {
       const padTop = parseFloat(s.paddingTop) || 0;
@@ -1476,7 +1905,11 @@ export async function captureSelection(
           const surface = await readGraphicalSurface(el, warn, tiles.geometry);
           if (surface) {
             warn("Map tiles captured visually from the browser compositor");
-            const layer = surfaceLayer(surface, "Map tiles", mapInfoOf(el, parentWin, "tile"));
+            const layer = surfaceLayer(
+              surface,
+              "Map tiles",
+              mapInfoOf(el, parentWin, "tile"),
+            );
             layer.box.x += bounds.left - left;
             layer.box.y += bounds.top - top;
             return [layer];
@@ -1490,17 +1923,27 @@ export async function captureSelection(
       const hasBox = s.display !== "contents";
       // Floats can paint outside a zero-height list. A zero-size border box
       // does not imply zero visible descendants unless that axis clips.
-      if (hasBox && (
-        !b.width && s.overflowX !== "visible" ||
-        !b.height && s.overflowY !== "visible" ||
-        /\b(paint|strict|content)\b/.test(s.contain)
-      )) return [];
+      if (
+        hasBox &&
+        ((!b.width && s.overflowX !== "visible") ||
+          (!b.height && s.overflowY !== "visible") ||
+          /\b(paint|strict|content)\b/.test(s.contain))
+      )
+        return [];
       const children: Layer[] = [];
       for (const child of composedChildren(el)) {
         if (child.nodeType === 3) {
           children.push(
-            ...lines(child as Text, parentWin.getComputedStyle((child as Text).parentElement ?? el),
-              parentDoc, left, top, warnFor(el), clip, fontHints(parentDoc)),
+            ...lines(
+              child as Text,
+              parentWin.getComputedStyle((child as Text).parentElement ?? el),
+              parentDoc,
+              left,
+              top,
+              warnFor(el),
+              clip,
+              fontHints(parentDoc),
+            ),
           );
         } else if (child.nodeType === 1) {
           children.push(
@@ -1518,23 +1961,27 @@ export async function captureSelection(
         }
       }
       if (!hasBox || !children.length) return children;
-      const x = Math.min(b.left - left, ...children.map(n => n.box.x));
-      const y = Math.min(b.top - top, ...children.map(n => n.box.y));
-      const w = Math.max(b.right - left, ...children.map(n => n.box.x + n.box.w)) - x;
-      const h = Math.max(b.bottom - top, ...children.map(n => n.box.y + n.box.h)) - y;
-      return [{
-        ...blank(),
-        kind: "frame",
-        name: labelFor(el),
-        box: { x, y, w, h },
-        opacity: Number(s.opacity),
-        floating: ["absolute", "fixed", "sticky"].includes(s.position),
-        flow: "infer",
-        children: children.map(child => ({
-          ...child,
-          box: { ...child.box, x: child.box.x - x, y: child.box.y - y },
-        })),
-      }];
+      const x = Math.min(b.left - left, ...children.map((n) => n.box.x));
+      const y = Math.min(b.top - top, ...children.map((n) => n.box.y));
+      const w =
+        Math.max(b.right - left, ...children.map((n) => n.box.x + n.box.w)) - x;
+      const h =
+        Math.max(b.bottom - top, ...children.map((n) => n.box.y + n.box.h)) - y;
+      return [
+        {
+          ...blank(),
+          kind: "frame",
+          name: labelFor(el),
+          box: { x, y, w, h },
+          opacity: Number(s.opacity),
+          floating: ["absolute", "fixed", "sticky"].includes(s.position),
+          flow: "infer",
+          children: children.map((child) => ({
+            ...child,
+            box: { ...child.box, x: child.box.x - x, y: child.box.y - y },
+          })),
+        },
+      ];
     }
     if (!isRoot && outsideClip(b, clip)) {
       textSkipped.clipped += countTextDescendants(el);
@@ -1561,7 +2008,9 @@ export async function captureSelection(
       (el.getAttribute("aria-busy") === "true" ||
         el.hasAttribute("data-skeleton") ||
         el.getAttribute("data-loading") === "true" ||
-        (/\b(?:skeleton|shimmer|placeholder|loading-placeholder)\b/i.test(clsStr) &&
+        (/\b(?:skeleton|shimmer|placeholder|loading-placeholder)\b/i.test(
+          clsStr,
+        ) &&
           !(el as HTMLElement).innerText?.trim()));
     if (isSkeleton) {
       skeletonsDetected++;
@@ -1584,24 +2033,36 @@ export async function captureSelection(
       return "normal";
     })() as "normal" | "hover" | "focus" | "active";
     const appeared = appearance(s, warn);
-    if (forcedVisibleOpacity) appeared.opacity = 1;
+
     const wrapperScore = (() => {
       let score = 0;
-      if (el.localName === "div" || el.localName === "section" || el.localName === "span") score += 2;
+      if (
+        el.localName === "div" ||
+        el.localName === "section" ||
+        el.localName === "span"
+      )
+        score += 2;
       if (el.childElementCount === 1) score += 3;
       else if (el.childElementCount === 0) score += 1;
-      if (!s.backgroundColor || s.backgroundColor === "rgba(0, 0, 0, 0)") score += 2;
+      if (!s.backgroundColor || s.backgroundColor === "rgba(0, 0, 0, 0)")
+        score += 2;
       if (!s.border || s.border === "none") score += 1;
       if (!s.boxShadow || s.boxShadow === "none") score += 1;
       if (!s.borderRadius || s.borderRadius === "0px") score += 1;
       if (!s.padding || s.padding === "0px") score += 1;
       if (!s.margin || s.margin === "0px") score += 1;
-      if (s.display === "flex" || s.display === "grid" || s.display === "block") score -= 3;
+      if (s.display === "flex" || s.display === "grid" || s.display === "block")
+        score -= 3;
       if (el.classList.length > 0) score -= 2;
       if (el.id) score -= 3;
       if (el.getAttribute("role")) score -= 2;
       if (el.getAttribute("aria-label")) score -= 2;
-      if (el.querySelector("[data-private], [role=button], a, button, input, textarea, select")) score -= 5;
+      if (
+        el.querySelector(
+          "[data-private], [role=button], a, button, input, textarea, select",
+        )
+      )
+        score -= 5;
       return score;
     })();
     const mapInfo = mapInfoOf(el, parentWin);
@@ -1609,7 +2070,13 @@ export async function captureSelection(
       widthPolicy: sizing("width"),
       heightPolicy: sizing("height"),
       role,
-      positioning: (["static", "relative", "absolute", "fixed", "sticky"].includes(s.position)
+      positioning: ([
+        "static",
+        "relative",
+        "absolute",
+        "fixed",
+        "sticky",
+      ].includes(s.position)
         ? s.position
         : "static") as "static" | "relative" | "absolute" | "fixed" | "sticky",
       identity: elementIdentity(el),
@@ -1622,20 +2089,43 @@ export async function captureSelection(
       wrapperScore,
     };
     // Read style and geometry before waiting for asset decoding.
-    const backdrop = await background(s, !!appeared.gradient, warn, b.width, b.height);
+    const backdrop = await background(
+      s,
+      !!appeared.gradient,
+      warn,
+      b.width,
+      b.height,
+    );
     if (el instanceof HTMLCanvasElement || el.localName === "canvas") {
       let asset: number | null = null;
       try {
         const c = el as HTMLCanvasElement;
         if (hasCanvasPixels(c)) asset = encode(c, c.width, c.height, warn);
-      } catch { /* The backing canvas can be origin-tainted. */ }
+      } catch {
+        /* The backing canvas can be origin-tainted. */
+      }
       if (asset === null) {
         const visual = await readGraphicalSurface(el, warn);
-        if (visual) warn("Canvas captured visually from the browser compositor");
-        return [{
-          ...base, kind: "frame", flow: "free", clip: true, name: name === "canvas" ? "Canvas" : name,
-          children: visual ? [surfaceLayer(visual, "Canvas surface", mapInfoOf(el, parentWin, "surface"))] : [],
-        }];
+        if (visual)
+          warn("Canvas captured visually from the browser compositor");
+        return [
+          {
+            ...base,
+            kind: "frame",
+            flow: "free",
+            clip: true,
+            name: name === "canvas" ? "Canvas" : name,
+            children: visual
+              ? [
+                  surfaceLayer(
+                    visual,
+                    "Canvas surface",
+                    mapInfoOf(el, parentWin, "surface"),
+                  ),
+                ]
+              : [],
+          },
+        ];
       }
       warn("Canvas bitmap captured");
       return [
@@ -1652,7 +2142,13 @@ export async function captureSelection(
     if (el instanceof HTMLImageElement || el.localName === "img") {
       const imgEl = el as HTMLImageElement;
       if (isSvg(imgEl.currentSrc)) {
-        const vector = await svgImageText(imgEl.currentSrc, b.width, b.height, s, warn);
+        const vector = await svgImageText(
+          imgEl.currentSrc,
+          b.width,
+          b.height,
+          s,
+          warn,
+        );
         if (vector) {
           return [
             {
@@ -1742,14 +2238,14 @@ export async function captureSelection(
           : "row"
         : "free"
       : grid
-      ? (gridAutoFlow === "row" || gridAutoFlow === "column")
-        ? gridAutoFlow === "column"
-          ? "column"
-          : "row"
-        : "free"
-      : isTable
-      ? "row"
-      : "infer";
+        ? gridAutoFlow === "row" || gridAutoFlow === "column"
+          ? gridAutoFlow === "column"
+            ? "column"
+            : "row"
+          : "free"
+        : isTable
+          ? "row"
+          : "infer";
     const alignment = (value: string) =>
       value === "center"
         ? ("center" as const)
@@ -1761,8 +2257,14 @@ export async function captureSelection(
       background: backdrop,
       kind: "frame",
       flow,
-      documentFlow: !flex && !grid && !isTable && /^(block|flow-root|list-item)$/.test(s.display) &&
-        s.writingMode === "horizontal-tb" ? true : undefined,
+      documentFlow:
+        !flex &&
+        !grid &&
+        !isTable &&
+        /^(block|flow-root|list-item)$/.test(s.display) &&
+        s.writingMode === "horizontal-tb"
+          ? true
+          : undefined,
       children: [],
     };
     options.elementLayers?.set(el, node);
@@ -1774,13 +2276,29 @@ export async function captureSelection(
           ? "between"
           : alignment(s.justifyContent);
       node.align = alignment(s.alignItems);
-      node.flexWrap = (["nowrap", "wrap", "wrap-reverse"].includes(flexWrap) ? flexWrap : "nowrap") as "nowrap" | "wrap" | "wrap-reverse";
-      node.flexDirection = (["row", "row-reverse", "column", "column-reverse"].includes(flexDirection) ? flexDirection : "row") as "row" | "row-reverse" | "column" | "column-reverse";
+      node.flexWrap = (
+        ["nowrap", "wrap", "wrap-reverse"].includes(flexWrap)
+          ? flexWrap
+          : "nowrap"
+      ) as "nowrap" | "wrap" | "wrap-reverse";
+      node.flexDirection = (
+        ["row", "row-reverse", "column", "column-reverse"].includes(
+          flexDirection,
+        )
+          ? flexDirection
+          : "row"
+      ) as "row" | "row-reverse" | "column" | "column-reverse";
     }
     if (grid) {
       node.rowGap = px(s.rowGap);
       node.columnGap = px(s.columnGap);
-      node.gridAutoFlow = (["row", "column", "dense", "row dense", "column dense"].includes(gridAutoFlow) ? gridAutoFlow : "row") as "row" | "column" | "dense" | "row dense" | "column dense";
+      node.gridAutoFlow = (
+        ["row", "column", "dense", "row dense", "column dense"].includes(
+          gridAutoFlow,
+        )
+          ? gridAutoFlow
+          : "row"
+      ) as "row" | "column" | "dense" | "row dense" | "column dense";
       node.gridAutoRows = gridAutoRows || "auto";
       node.gridAutoColumns = gridAutoColumns || "auto";
       node.gridTemplateColumns = gridTemplateColumns || "none";
@@ -1801,7 +2319,9 @@ export async function captureSelection(
     }
     if (isTable) {
       // Table-specific capture: treat as row flow with header/body/foot sections
-      const rows = Array.from(el.querySelectorAll("tr")) as HTMLTableRowElement[];
+      const rows = Array.from(
+        el.querySelectorAll("tr"),
+      ) as HTMLTableRowElement[];
       const thead = el.querySelector("thead");
       const tbody = el.querySelector("tbody");
       const tfoot = el.querySelector("tfoot");
@@ -1809,7 +2329,7 @@ export async function captureSelection(
         node.flow = "column";
         node.isTable = true;
         node.tableRows = rows.length;
-        node.tableColumns = Math.max(...rows.map(r => r.cells.length));
+        node.tableColumns = Math.max(...rows.map((r) => r.cells.length));
       }
     }
     if (containerName) node.containerName = containerName;
@@ -1846,13 +2366,20 @@ export async function captureSelection(
               if (visual) {
                 node.clip = true;
                 if (node.name === "iframe") node.name = "Map";
-                node.children.push(surfaceLayer(visual, "Map surface", mapInfoOf(frame, parentWin, "surface")));
+                node.children.push(
+                  surfaceLayer(
+                    visual,
+                    "Map surface",
+                    mapInfoOf(frame, parentWin, "surface"),
+                  ),
+                );
                 warn("Embedded map captured visually in a native image fill");
                 return [node];
               }
             } else {
               unreadableFrameSurfaces.add(parentDoc);
-              const message = "Graphical surface capture failed inside a nested frame";
+              const message =
+                "Graphical surface capture failed inside a nested frame";
               warn(message);
               truncationReasons.add(message);
             }
@@ -1870,7 +2397,13 @@ export async function captureSelection(
         if (node.name === "iframe") node.name = "Map";
         const surface = await readGraphicalSurface(frame, warn);
         if (surface) {
-          node.children.push(surfaceLayer(surface, "Map surface", mapInfoOf(frame, parentWin, "surface")));
+          node.children.push(
+            surfaceLayer(
+              surface,
+              "Map surface",
+              mapInfoOf(frame, parentWin, "surface"),
+            ),
+          );
           warn("Embedded map captured visually in a native image fill");
           return [node];
         }
@@ -1895,172 +2428,162 @@ export async function captureSelection(
       el === parentDoc.body || el === parentDoc.documentElement
         ? parentDoc.scrollingElement || el
         : el;
-    const isDocRoot = scrollingEl !== el;
+    const isDocRoot = el === parentDoc.body || el === parentDoc.documentElement;
     const viewW = isDocRoot ? parentWin.innerWidth : el.clientWidth;
     const viewH = isDocRoot ? parentWin.innerHeight : el.clientHeight;
-    const rawScrollW = scrollingEl.scrollWidth;
-    const rawScrollH = scrollingEl.scrollHeight;
+    const pageFlow = isDocRoot && fullPage && parentDoc === ownerDoc;
     const hasHorizontal =
-      rawScrollW > viewW + 1 &&
+      scrollingEl.scrollWidth > viewW + 1 &&
       (isDocRoot ? s.overflowX !== "hidden" : /auto|scroll/.test(s.overflowX));
     const hasVertical =
-      rawScrollH > viewH + 1 &&
+      scrollingEl.scrollHeight > viewH + 1 &&
       (isDocRoot ? s.overflowY !== "hidden" : /auto|scroll/.test(s.overflowY));
     const horizontal = hasHorizontal && includeHorizontal;
     const vertical = hasVertical && includeVertical;
-    const excludedHorizontal = hasHorizontal && !horizontal;
-    const excludedVertical = hasVertical && !vertical;
     const originalScroll = scrollOffset(scrollingEl, isDocRoot, parentWin);
-    const hiddenOverflow =
-      ["hidden", "clip"].includes(s.overflowX) ||
-      ["hidden", "clip"].includes(s.overflowY);
-    if (includeScrollable && hiddenOverflow && !(includeScrollable && (hasHorizontal && includeHorizontal || hasVertical && includeVertical))) {
-      node.clip = true;
-    }
-
     let nextClip = clip;
-    if (includeScrollable && (horizontal || vertical)) {
-      deepScrollStats.containers++;
-      const sw = Math.min(rawScrollW, maxScrollExtent);
-      const sh = Math.min(rawScrollH, maxScrollExtent);
-      if (sw < rawScrollW || sh < rawScrollH) {
+    const scanPage =
+      pageFlow &&
+      options.settle !== false &&
+      (deepCapture ? loadLazyContent : true);
+    const scanNested = !isDocRoot && exploreScroll && loadLazyContent;
+    const traversal =
+      (scanPage && (hasVertical || hasHorizontal)) ||
+      (scanNested && (horizontal || vertical))
+        ? await traverseScrollable(
+            scrollingEl,
+            isDocRoot,
+            parentWin,
+            scanPage ? hasHorizontal : horizontal,
+            scanPage ? hasVertical : vertical,
+            el,
+          )
+        : undefined;
+    if (traversal) {
+      b = el.getBoundingClientRect();
+      node.box.w = b.width;
+      node.box.h = b.height;
+    }
+    const rawScrollW = scrollingEl.scrollWidth,
+      rawScrollH = scrollingEl.scrollHeight;
+    if (
+      pageFlow &&
+      !el.classList.contains("pin-spacer") &&
+      (traversal || options.depth)
+    ) {
+      node.box.h = Math.max(b.height, rawScrollH - b.top - parentWin.scrollY);
+      if (rawScrollH > maxScrollExtent || rawScrollW > maxScrollExtent) {
+        const reason =
+          "Document traversal limited to " +
+          maxScrollExtent +
+          " px. Capture remaining sections separately.";
+        warnings.add(reason);
+        truncationReasons.add(reason);
+      }
+    }
+    if (
+      (horizontal || vertical) &&
+      (!isDocRoot || (pageFlow && options.depth === "deep"))
+    ) {
+      const clamped =
+        (horizontal && rawScrollW > maxScrollExtent) ||
+        (vertical && rawScrollH > maxScrollExtent);
+      if (clamped) {
         scrollClamped = true;
-        const msg = `Scrollable extent clamped at ${maxScrollExtent} px`;
+        const msg =
+          "Scrollable extent clamped at " +
+          maxScrollExtent +
+          " px. Capture remaining sections separately.";
         warn(msg);
         truncationReasons.add(msg);
       }
-      const traversal = exploreScroll
-        ? await traverseScrollable(scrollingEl, isDocRoot, parentWin, horizontal, vertical)
-        : {
-            steps: 0,
-            discovered: scrollItemElements(scrollingEl).length,
-            durationMs: 0,
-            truncated: false,
-            restored: true,
-            lazyLoaded: 0,
-            itemIdentities: scrollItemElements(scrollingEl)
-              .slice(0, maxScrollItems)
-              .map(elementIdentity),
-          };
-      if (!isDocRoot) {
-        // Detect virtualized lists: scrollable containers with many similar children
-        let virtualized = false;
-        let mountedRange: { x: number; y: number; width: number; height: number } | undefined;
-        const children = Array.from(el.children).filter((c) => c.nodeType === 1);
-        if (children.length > 20) {
-          const first = children[0].getBoundingClientRect();
-          const last = children[children.length - 1].getBoundingClientRect();
-          virtualized = true;
-          mountedRange = {
-            x: first.left - b.left,
-            y: first.top - b.top,
-            width: last.right - first.left,
-            height: last.bottom - first.top,
-          };
-        }
-        node.scroll = {
-          horizontal,
-          vertical,
-          width: horizontal ? sw : Math.min(viewW, sw),
-          height: vertical ? sh : Math.min(viewH, sh),
-          x: originalScroll.x,
-          y: originalScroll.y,
-          totalWidth: rawScrollW,
-          totalHeight: rawScrollH,
-          virtualized,
-          mountedRange,
-          overflowX: s.overflowX,
-          overflowY: s.overflowY,
-          snapType: s.scrollSnapType && s.scrollSnapType !== "none" ? s.scrollSnapType : undefined,
-          position: (["static", "relative", "absolute", "fixed", "sticky"].includes(s.position)
-            ? s.position
-            : "static") as "static" | "relative" | "absolute" | "fixed" | "sticky",
-          ...(traversal.itemIdentities.length
-            ? { itemIdentities: traversal.itemIdentities.slice(0, maxScrollItems) }
-            : {}),
-          traversal: {
-            steps: traversal.steps,
-            discovered: traversal.discovered,
-            durationMs: traversal.durationMs,
-            truncated: traversal.truncated,
-            restored: traversal.restored,
-            lazyLoaded: traversal.lazyLoaded,
-          },
-        };
-        warn("Mounted content only. Initial scroll resets to origin");
-        if (virtualized) {
-          warn("Virtualized list detected — only mounted range captured");
-          if (traversal.discovered > children.length) {
-            warn(
-              `Virtualized traversal observed ${traversal.discovered} item identities across scroll positions; only currently mounted DOM was reconstructed`,
-            );
-          }
-        }
-      } else if (options.depth === "deep") {
-        // Full-page deep capture keeps the document root scroll metadata so the
-        // plugin can wrap it in a native vertically scrolling viewport frame.
-        node.scroll = {
-          horizontal,
-          vertical,
-          width: horizontal ? sw : viewW,
-          height: vertical ? sh : viewH,
-          x: originalScroll.x,
-          y: originalScroll.y,
-          totalWidth: rawScrollW,
-          totalHeight: rawScrollH,
-          overflowX: s.overflowX,
-          overflowY: s.overflowY,
-          snapType: s.scrollSnapType && s.scrollSnapType !== "none" ? s.scrollSnapType : undefined,
-          position: "static",
-          ...(traversal.itemIdentities.length
-            ? { itemIdentities: traversal.itemIdentities.slice(0, maxScrollItems) }
-            : {}),
-          traversal: {
-            steps: traversal.steps,
-            discovered: traversal.discovered,
-            durationMs: traversal.durationMs,
-            truncated: traversal.truncated,
-            restored: traversal.restored,
-            lazyLoaded: traversal.lazyLoaded,
-          },
-        };
+      const ids =
+        traversal?.itemIdentities ??
+        scrollItemElements(el).slice(0, maxScrollItems).map(elementIdentity);
+      node.scroll = {
+        horizontal,
+        vertical,
+        width: horizontal ? Math.min(rawScrollW, maxScrollExtent) : viewW,
+        height: vertical ? Math.min(rawScrollH, maxScrollExtent) : viewH,
+        x: originalScroll.x,
+        y: originalScroll.y,
+        totalWidth: rawScrollW,
+        totalHeight: rawScrollH,
+        overflowX: s.overflowX,
+        overflowY: s.overflowY,
+        snapType:
+          s.scrollSnapType && s.scrollSnapType !== "none"
+            ? s.scrollSnapType
+            : undefined,
+        position: base.positioning,
+        itemIdentities: ids.slice(0, 512),
+        virtualized:
+          !!traversal &&
+          !isDocRoot &&
+          traversal.retained > scrollItemElements(el).length,
+        ...(traversal
+          ? {
+              traversal: {
+                steps: traversal.steps,
+                discovered: traversal.discovered,
+                retained: traversal.retained,
+                durationMs: traversal.durationMs,
+                truncated: traversal.truncated || clamped,
+                restored: traversal.restored,
+                lazyLoaded: traversal.lazyLoaded,
+              },
+            }
+          : {}),
+      };
+    }
+    if (!isDocRoot) {
+      const clipX =
+        (hasHorizontal && !horizontal) ||
+        ["hidden", "clip"].includes(s.overflowX);
+      const clipY =
+        (hasVertical && !vertical) || ["hidden", "clip"].includes(s.overflowY);
+      if (clipX || clipY) {
+        node.clip = true;
+        nextClip = intersectClip(clip, {
+          left: clipX ? b.left : -1e9,
+          right: clipX ? b.right : 1e9,
+          top: clipY ? b.top : -1e9,
+          bottom: clipY ? b.bottom : 1e9,
+        });
       }
-    } else if (
-      (!includeScrollable && (hasHorizontal || hasVertical || s.overflow === "hidden")) ||
-      (includeScrollable && (excludedHorizontal || excludedVertical))
-    ) {
-      const clipX = !includeScrollable ? true : excludedHorizontal;
-      const clipY = !includeScrollable ? true : excludedVertical;
-      node.clip = true;
-      nextClip = intersectClip(clip, {
-        left: clipX ? b.left : -1e9,
-        top: clipY ? b.top : -1e9,
-        right: clipX ? b.right : 1e9,
-        bottom: clipY ? b.bottom : 1e9,
-      });
-      if ((hasHorizontal || hasVertical) && !includeScrollable) {
+      if ((hasHorizontal && !horizontal) || (hasVertical && !vertical)) {
         warn("Offscreen scrollable content excluded by option");
-        truncationReasons.add(
-          "Offscreen scrollable content excluded by includeScrollable=false",
-        );
-      } else if ((hasHorizontal || hasVertical) && includeScrollable && (excludedHorizontal || excludedVertical)) {
-        warn("Offscreen scrollable content excluded on disabled axis");
-        truncationReasons.add(
-          "Offscreen scrollable content excluded by scroll axis option",
-        );
+        if (deepCapture && !options.visible && !includeScrollable)
+          truncationReasons.add(
+            "Offscreen scrollable content excluded by includeScrollable=false",
+          );
       }
     }
 
-    const x = b.left - (node.scroll?.x ?? 0);
-    const y = b.top - (node.scroll?.y ?? 0);
+    // The document rect already moves with window scroll.
+    const x = b.left - (isDocRoot ? 0 : (node.scroll?.x ?? 0));
+    const y = b.top - (isDocRoot ? 0 : (node.scroll?.y ?? 0));
     const closedDetails =
       el.localName === "details" && !el.hasAttribute("open");
 
-    const ownedText = !closedDetails && !node.scroll
-      ? inlineText(el, b, s, node.padding, parentWin, excluded, warn, fontHints(parentDoc), (reason) => {
-          textSkipped[reason]++;
-        })
-      : undefined;
+    const snapshots = retained.get(el);
+    const used = new Set<Snapshot>();
+    const ownedText =
+      !snapshots && !snapshotParents.has(el) && !closedDetails && !node.scroll
+        ? inlineText(
+            el,
+            b,
+            s,
+            node.padding,
+            parentWin,
+            excluded,
+            warn,
+            fontHints(parentDoc),
+            (reason) => {
+              textSkipped[reason]++;
+            },
+          )
+        : undefined;
     if (ownedText) {
       ownedText.text.metrics!.owner = el.localName + "[" + sourceIndex + "]";
       node.children.push({
@@ -2103,16 +2626,44 @@ export async function captureSelection(
         const childStyle = parentWin.getComputedStyle(childEl);
         const childGridColumn = childStyle.gridColumn;
         const childGridRow = childStyle.gridRow;
-        const childResult = await visit(
-          childEl,
-          x,
-          y,
-          false,
-          !!node.scroll || inScroll,
-          nextClip,
-          parentDoc,
-          parentWin,
-        );
+        const rect = childEl.getBoundingClientRect();
+        const key = slotKey(childEl, rect.left - x, rect.top - y);
+        // Controls and slides often share a rectangle. Prefer the source
+        // node, and require the same content before matching a remounted row.
+        const candidates =
+          snapshots &&
+          [...snapshots.values()].filter((item) => !used.has(item));
+        const signature = candidates?.length ? elementIdentity(childEl) : "";
+        const snapshot =
+          candidates?.find(
+            (item) =>
+              item.source === childEl &&
+              item.signature === signature &&
+              item.key.startsWith(key + ":"),
+          ) ??
+          candidates?.find(
+            (item) => item.source === childEl && item.signature === signature,
+          ) ??
+          // A reveal adds/removes classes after the snapshot; the very same
+          // live element is still the authoritative source for this child.
+          candidates?.find((item) => item.source === childEl) ??
+          candidates?.find(
+            (item) =>
+              item.signature === signature && item.key.startsWith(key + ":"),
+          );
+        if (snapshot) used.add(snapshot);
+        const childResult =
+          snapshot?.layers ??
+          (await visit(
+            childEl,
+            x,
+            y,
+            false,
+            !!node.scroll || inScroll,
+            nextClip,
+            parentDoc,
+            parentWin,
+          ));
         for (const childNode of childResult) {
           if (childGridColumn && childGridColumn !== "auto") {
             childNode.gridColumn = childGridColumn;
@@ -2125,11 +2676,18 @@ export async function captureSelection(
           const isShadow = rootNode instanceof ShadowRoot;
           childNode.inShadowDom = isShadow;
           if (isShadow) {
-            childNode.shadowHostTag = rootNode.host?.tagName?.toLowerCase() || "";
+            childNode.shadowHostTag =
+              rootNode.host?.tagName?.toLowerCase() || "";
           }
         }
         node.children.push(...childResult);
       }
+    }
+
+    if (snapshots && used.size < snapshots.size) {
+      for (const item of snapshots.values())
+        if (!used.has(item)) node.children.push(...item.layers);
+      node.children.sort((a, b) => a.box.y - b.box.y || a.box.x - b.box.x);
     }
 
     // Order floating siblings deterministically by CSS z-index where specified.
@@ -2187,7 +2745,8 @@ export async function captureSelection(
         grow: node.grow,
         floating: node.floating,
       };
-      if (options.elementLayers?.get(el) === node) options.elementLayers.set(el, flattened);
+      if (options.elementLayers?.get(el) === node)
+        options.elementLayers.set(el, flattened);
       return [flattened];
     }
     if (
@@ -2218,7 +2777,8 @@ export async function captureSelection(
         grow: only.grow || node.grow,
         floating: node.floating,
       };
-      if (options.elementLayers?.get(el) === node) options.elementLayers.set(el, flattened);
+      if (options.elementLayers?.get(el) === node)
+        options.elementLayers.set(el, flattened);
       return [flattened];
     }
     return [node];
@@ -2256,7 +2816,7 @@ export async function captureSelection(
       domNonEmptyTextNodes -
         textSkipped.displayNone -
         textSkipped.visibilityHidden -
-        (options.includeHiddenOpacity0 ? 0 : textSkipped.opacity0) -
+        textSkipped.opacity0 -
         textSkipped.contentVisibilityHidden,
     );
     let capturedTextLayers = 0;
@@ -2264,7 +2824,10 @@ export async function captureSelection(
     (function walk(layerNode: Layer) {
       if (layerNode.kind === "text") {
         capturedTextLayers++;
-        const f = layerNode.text.family.split(",")[0].replace(/['"]/g, "").trim();
+        const f = layerNode.text.family
+          .split(",")[0]
+          .replace(/['"]/g, "")
+          .trim();
         if (f) fonts.add(f);
         for (const run of layerNode.text.runs ?? []) {
           const rf = run.family.split(",")[0].replace(/['"]/g, "").trim();
@@ -2274,7 +2837,9 @@ export async function captureSelection(
       for (const c of layerNode.children) walk(c);
     })(rootLayer);
     if (textSkipped.opacity0 > 0) {
-      warnings.add(`${textSkipped.opacity0} text element(s) skipped (hidden at opacity: 0)`);
+      warnings.add(
+        `${textSkipped.opacity0} text element(s) skipped (hidden at opacity: 0)`,
+      );
     }
     return {
       domNonEmptyTextNodes,
@@ -2300,6 +2865,16 @@ export async function captureSelection(
       imagesDownscaled > 0 ||
       inaccessibleFrames > 0 ||
       truncationReasons.size > 0;
+    const partialReasons = [...warnings].filter((w) =>
+      /unreadable|unloaded|failed|not restored|could not|missing|did not settle|SVG .+omitted/i.test(
+        w,
+      ),
+    );
+    if (skeletonsDetected)
+      partialReasons.push(
+        "Loading placeholders remained in the captured area.",
+      );
+    const partial = settleOutcome.settledTimedOut || partialReasons.length > 0;
     if (ownerWin.location.href !== initialUrl)
       throw Error("Page changed during capture");
     return {
@@ -2314,6 +2889,7 @@ export async function captureSelection(
       scope,
       options: {
         fullPage,
+        includeHiddenOpacity0: !!options.includeHiddenOpacity0,
         nestedScrollables,
         includeScrollable,
         includeHorizontalScrollables: includeHorizontal,
@@ -2335,13 +2911,17 @@ export async function captureSelection(
         maxScrollItems,
       },
       theme,
-      status: truncated ? "truncated" : "complete",
+      status: truncated ? "truncated" : partial ? "partial" : "complete",
       captureCompleteness: {
-        complete: !truncated,
+        complete: !truncated && !partial,
         ...(truncated ? { truncated: true } : {}),
-        ...(truncationReasons.size ? { reasons: [...truncationReasons].slice(0, 16) } : {}),
+        ...(truncated || partial
+          ? { reasons: [...truncationReasons, ...partialReasons].slice(0, 16) }
+          : {}),
       },
-      ...(finalRoot ? { textIntegrity: summarizeTextIntegrity(finalRoot) } : {}),
+      ...(finalRoot
+        ? { textIntegrity: summarizeTextIntegrity(finalRoot) }
+        : {}),
       ...(truncated
         ? {
             truncation: {
@@ -2390,7 +2970,8 @@ export async function captureSelection(
       throw Error("Select a visible, stable element.");
     }
     const [layer] = layers;
-    normalizePinSpacers(layer);
+    if (!viewportClip) normalizePinSpacers(layer, fullPage);
+    reconcileScrollTree(layer, fullPage);
     layer.box.x = layer.box.y = 0;
     options.elementLayers?.set(root, layer);
     const isFull = root === ownerDoc.body || root === ownerDoc.documentElement;
@@ -2410,13 +2991,16 @@ export async function captureSelection(
         children: [content],
       };
       const visibleMeta = buildMeta("visible", "full", 1, visibleRoot);
-      return applyPrivacyFilter({
-        version: 1,
-        root: visibleRoot,
-        assets,
-        warnings: [...warnings, "Visible viewport only"],
-        meta: visibleMeta,
-      }, options.privacy);
+      return applyPrivacyFilter(
+        {
+          version: 1,
+          root: visibleRoot,
+          assets,
+          warnings: [...warnings, "Visible viewport only"],
+          meta: visibleMeta,
+        },
+        options.privacy,
+      );
     }
     const baseMeta = buildMeta(
       isFull ? "full" : "selection",
@@ -2424,13 +3008,16 @@ export async function captureSelection(
       1,
       layer,
     );
-    const baseCapture: Capture = applyPrivacyFilter({
-      version: 1,
-      root: layer,
-      assets,
-      warnings: [...warnings],
-      meta: baseMeta,
-    }, options.privacy);
+    const baseCapture: Capture = applyPrivacyFilter(
+      {
+        version: 1,
+        root: layer,
+        assets,
+        warnings: [...warnings],
+        meta: baseMeta,
+      },
+      options.privacy,
+    );
     if (!options.captureMapStates) return baseCapture;
     const states = await discoverHoverStates(
       ownerDoc,
@@ -2443,8 +3030,7 @@ export async function captureSelection(
     const svgLayerByText = new Map<string, Layer>();
     const walkLayer = (node: Layer, path: number[]) => {
       layerPaths.set(node, path);
-      if (node.kind === "svg" && node.svg)
-        svgLayerByText.set(node.svg, node);
+      if (node.kind === "svg" && node.svg) svgLayerByText.set(node.svg, node);
       node.children.forEach((child, index) =>
         walkLayer(child, [...path, index]),
       );
@@ -2527,13 +3113,15 @@ export async function captureSelection(
       ownerWin,
     )) {
       normalizePinSpacers(item);
+      reconcileScrollTree(item);
       items.push(item);
     }
     signal.throwIfAborted();
   }
   if (!items.length) throw Error("Select visible, stable elements.");
   targets.forEach((target, index) => {
-    if (items[index] && options.elementLayers) options.elementLayers.set(target, items[index]);
+    if (items[index] && options.elementLayers)
+      options.elementLayers.set(target, items[index]);
   });
   const visible = options.visible
     ? Math.max(1, Math.min(maxY - minY, ownerWin.innerHeight))
@@ -2563,11 +3151,14 @@ export async function captureSelection(
     children: items,
   };
   const multiMeta = buildMeta("multi", "multi", targets.length, multiRoot);
-  return applyPrivacyFilter({
-    version: 1,
-    root: multiRoot,
-    assets,
-    warnings: [...warnings],
-    meta: multiMeta,
-  }, options.privacy);
+  return applyPrivacyFilter(
+    {
+      version: 1,
+      root: multiRoot,
+      assets,
+      warnings: [...warnings],
+      meta: multiMeta,
+    },
+    options.privacy,
+  );
 }

@@ -614,6 +614,7 @@
     <label class="chk"><input type="checkbox" id="opt-scroll" checked /> Nested scrollables</label>
     <label class="chk"><input type="checkbox" id="opt-preserve-scroll" checked /> Preserve native scroll containers</label>
     <label class="chk"><input type="checkbox" id="opt-prototype" checked /> Generate interactive prototype</label>
+    <label class="chk"><input type="checkbox" id="opt-page-viewport" /> Wrap full pages in a scrolling prototype viewport</label>
     <label class="chk"><input type="checkbox" id="opt-al" checked /> Intelligent Auto Layout</label>
     <label class="chk"><input type="checkbox" id="opt-ds" /> Generate design system</label>
     <label class="chk"><input type="checkbox" id="opt-comp" /> Extract components</label>
@@ -761,6 +762,7 @@
     optScroll = document.querySelector("#opt-scroll"),
     optPreserveScroll = document.querySelector("#opt-preserve-scroll"),
     optPrototype = document.querySelector("#opt-prototype"),
+    optPageViewport = document.querySelector("#opt-page-viewport"),
     optAl = document.querySelector("#opt-al"),
     optDs = document.querySelector("#opt-ds"),
     optComp = document.querySelector("#opt-comp"),
@@ -1535,6 +1537,7 @@
           width: w,
           height: h,
           captureType: v.meta?.captureType || meta.captureType || "live-tab",
+          status: v.meta?.status ?? meta.status,
           layerCount: countLayersRecursive(v.root),
         });
       }
@@ -1568,6 +1571,7 @@
         width: w,
         height: h,
         captureType: meta.captureType || "live-tab",
+        status: meta.status,
         layerCount: countLayersRecursive(doc.root),
       });
     }
@@ -1622,12 +1626,11 @@
     const { doc, meta, capturedViewports, sourceKind, fileName } = stagedCapture;
     const totalLayers = capturedViewports.reduce((s, v) => s + v.layerCount, 0);
     const assetsCount = Array.isArray(doc.assets) ? doc.assets.length : 0;
-    const scopeText =
-      meta.options?.fullPage === false || meta.scope === "visible"
+    const scopeText = meta.scope === "selection"
+      ? "Selected element"
+      : meta.scope === "visible" || (!meta.scope && meta.options?.fullPage === false)
         ? "Visible viewport"
-        : meta.scope === "selection"
-          ? "Selected element"
-          : "Full page";
+        : "Full page";
     const scrollText =
       meta.options?.depth === "quick" ||
       meta.options?.includeScrollable === false ||
@@ -1683,6 +1686,12 @@
     }
   }
 
+  function captureReadyLabel(viewports) {
+    if (viewports.some((vp) => vp.status === "truncated")) return "Truncated capture ready";
+    if (viewports.some((vp) => vp.status === "partial")) return "Partial capture ready";
+    return "Capture ready";
+  }
+
   function updateClipboardComparison() {
     if (!stagedCapture) {
       clipImport.disabled = true;
@@ -1690,10 +1699,10 @@
       return;
     }
     const checkboxes = clipVpList.querySelectorAll("input[type=checkbox]");
-    let selected = 0;
-    for (const cb of checkboxes) {
-      if (cb.checked) selected++;
-    }
+    const selectedIndices = new Set(
+      Array.from(checkboxes).filter((cb) => cb.checked).map((cb) => Number(cb.value)),
+    );
+    const selected = selectedIndices.size;
     const total = checkboxes.length;
     if (total === 0) {
       clipVpStatus.textContent =
@@ -1772,14 +1781,17 @@
       clipMismatch.hidden = true;
     }
 
+    const captureReady = captureReadyLabel(
+      stagedCapture.capturedViewports.filter((vp) => selectedIndices.has(vp.index)),
+    );
     const readyState =
       total === 0 || selected === 0 || missingViewports.length > 0
         ? "Missing viewport data"
-        : "Capture ready";
+        : captureReady;
     const readyTone =
       total === 0 || selected === 0
         ? "err"
-        : missingViewports.length > 0
+        : missingViewports.length > 0 || captureReady !== "Capture ready"
           ? "warn"
           : "ok";
     if (!busy) {
@@ -1868,7 +1880,7 @@
       (v) => v.kind === "interaction" || v.kind === "component-state",
     ).length;
     info.textContent =
-      `Capture ready (${stagedCapture.capturedViewports.length} viewport${stagedCapture.capturedViewports.length > 1 ? "s" : ""}${recordedStates ? `, ${recordedStates} observed state${recordedStates > 1 ? "s" : ""}` : ""}). Review settings and click Import.`;
+      `${captureReadyLabel(stagedCapture.capturedViewports)} (${stagedCapture.capturedViewports.length} viewport${stagedCapture.capturedViewports.length > 1 ? "s" : ""}${recordedStates ? `, ${recordedStates} observed state${recordedStates > 1 ? "s" : ""}` : ""}). Review settings and click Import.`;
     syncCancelButtons();
   }
 
@@ -1910,6 +1922,7 @@
       components: optComp.checked,
       preserveScroll: optPreserveScroll.checked,
       generatePrototype: optPrototype.checked,
+      wrapFullPageViewport: optPageViewport.checked,
       fallbackFont: optFallbackFont.value.trim() || "Inter",
       placeAfter: !!(queue && queue.done > 0),
       confirmed: false,
@@ -1956,6 +1969,7 @@
       components: optComp.checked,
       preserveScroll: optPreserveScroll.checked,
       generatePrototype: optPrototype.checked,
+      wrapFullPageViewport: optPageViewport.checked,
       fallbackFont: optFallbackFont.value.trim() || "Inter",
       placeAfter: false,
       confirmed: false,
@@ -1984,6 +1998,7 @@
     optScroll.checked = true;
     if (optPreserveScroll) optPreserveScroll.checked = true;
     if (optPrototype) optPrototype.checked = true;
+    if (optPageViewport) optPageViewport.checked = false;
     optDs.checked = false;
     optComp.checked = false;
     setLayoutMode("smart");
@@ -2483,6 +2498,7 @@
         setClipState("Confirmation needed", "wait");
         clipImport.disabled = false;
       }
+      riskBox.scrollIntoView({ block: "nearest" });
       syncCancelButtons();
       return;
     }
@@ -2539,16 +2555,12 @@
           }
         }
       } else {
-        setStatusBadge(
-          isPartial ? "Partially completed" : label,
-          isPartial ? "warn" : tone,
-        );
+        const completionLabel = isPartial ? "Partially completed" : label;
+        const completionTone = isPartial ? "warn" : tone;
+        setStatusBadge(completionLabel, completionTone);
         if (stagedCapture) {
-          setClipState(
-            isPartial ? "Partially completed" : "Import completed",
-            isPartial ? "warn" : tone,
-          );
-          renderClipSummary("Import completed");
+          setClipState(completionLabel, completionTone);
+          renderClipSummary(completionLabel);
         }
       }
     } else if (pm.jobState === "cancelled") {

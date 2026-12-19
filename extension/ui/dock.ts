@@ -208,7 +208,7 @@ export function renderDockTemplate(): string {
   </div>
   <div id="warn-groups"></div>
   <div class="row-wrap" style="margin-top:8px">
-    <button id="warn-retry-hidden" class="pop-btn" hidden>Include hidden text &amp; copy again</button>
+    <button id="warn-retry-hidden" class="pop-btn" hidden>Wait longer for reveals &amp; copy again</button>
     <button id="warn-switch-adv" class="pop-btn primary" hidden>Use Copy to Figma</button>
   </div>
 </div>
@@ -327,6 +327,8 @@ export function renderDockTemplate(): string {
       <div id="preview-warnings" class="pop-sub" style="margin-top:4px;white-space:pre-line"></div>
     </div>
     <div class="row-wrap">
+      <button id="copy-diagnostics" class="pop-btn">Copy diagnostics</button>
+      <details><summary>Capture diagnostics</summary><pre class="code-out" id="diagnostics-report"></pre></details>
       <button id="bridge-btn" class="pop-btn" hidden>${icon20("bridge", 16)} Connect Local Bridge</button>
       <button id="files" class="pop-btn" hidden>Attach local images</button>
       <input type="file" multiple id="file-list" accept="image/*" hidden>
@@ -345,7 +347,7 @@ export function renderDockTemplate(): string {
       <label><input type="checkbox" id="scroll-opt" checked> Nested scrollables</label>
       <label title="Reload page in a separate frame when window size cannot fit preset; may reset unsaved page state"><input type="checkbox" id="allow-frame"> Reload page in a separate frame (may reset unsaved state)</label>
       <label><input type="checkbox" id="map-states"> Map hover states</label>
-      <label><input type="checkbox" id="opt-hidden-opacity0"> Include hidden text (opacity: 0)</label>
+      <label><input type="checkbox" id="opt-hidden-opacity0"> Wait longer for reveals</label>
     </div>
     <div class="row-wrap" style="margin-bottom:8px">
       <label><input type="checkbox" id="priv-emails"> Redact emails</label>

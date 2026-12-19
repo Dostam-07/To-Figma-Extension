@@ -40,7 +40,8 @@ test("Quick Copy serializes and round-trips Figma Kiwi HTML (frames, Auto Layout
     stdin: {
       contents: `
         export { captureSelection } from "./extension/capture";
-        export { copyDirectFigmaPaste } from "./extension/figma-clipboard";
+        export { prepareDirectFigmaPaste } from "./extension/figma-clipboard";
+        export { writeFigmaHtmlFromCopyEvent } from "./extension/clipboard-html";
       `,
       resolveDir: process.cwd(),
     },
@@ -70,32 +71,37 @@ test("Quick Copy serializes and round-trips Figma Kiwi HTML (frames, Auto Layout
       true,
       { full: false, scroll: false },
     );
-    const res = await window.ToFigmaDirectSpike.copyDirectFigmaPaste(
+    const res = await window.ToFigmaDirectSpike.prepareDirectFigmaPaste(
       capture,
       ctrl.signal,
     );
-    // Read back the live browser clipboard HTML written by navigator.clipboard.write
-    const items = await navigator.clipboard.read();
-    let clipHtml = "";
-    for (const item of items) {
-      if (item.types.includes("text/html")) {
-        clipHtml = await (await item.getType("text/html")).text();
-      }
-    }
+    const button = document.body.appendChild(document.createElement("button"));
+    button.id = "copy-fixture";
+    button.textContent = "Copy test input";
+    button.onclick = () => {
+      window.copyWritten = window.ToFigmaDirectSpike.writeFigmaHtmlFromCopyEvent(res.result.html);
+    };
+    document.addEventListener("paste", (event) => {
+      event.preventDefault();
+      window.pastedHtml = event.clipboardData.getData("text/html");
+    }, { once: true });
     return {
       ok: res.ok,
       bytes: res.bytes,
       message: res.message,
       stats: res.result?.stats,
-      clipHtml,
+      html: res.result?.html,
     };
   });
 
   assert.equal(outcome.ok, true, outcome.message);
-  assert.ok(outcome.clipHtml.includes("data-metadata="));
-  assert.ok(outcome.clipHtml.includes("data-buffer="));
+  await page.locator("#copy-fixture").click();
+  assert.equal(await page.evaluate(() => window.copyWritten), true);
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+v" : "Control+v");
+  const clipHtml = await page.evaluate(() => window.pastedHtml);
+  assert.equal(clipHtml, outcome.html, "the paste event must retain the exact Figma envelope");
 
-  const parsed = parseClipboardHtml(outcome.clipHtml);
+  const parsed = parseClipboardHtml(clipHtml);
   assert.equal(parsed.meta?.dataType, "scene");
   assert.ok(parsed.fig.length > 100);
 

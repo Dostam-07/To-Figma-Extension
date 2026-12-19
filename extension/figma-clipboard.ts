@@ -1,11 +1,12 @@
-import { toClipboardItem } from "@figit/fig-kiwi";
-import { buildFigmaClipboardPayload, type FigmaClipboardResult } from "../shared/figma-kiwi";
+import {
+  buildFigmaClipboardPayload,
+  type FigmaClipboardResult,
+} from "../shared/figma-kiwi";
 import type { Capture } from "../shared/schema";
 import { SAFE_CLIPBOARD_BYTES } from "../shared/transfer";
 
 export interface DirectPasteOptions {
   budget?: number;
-  rasterizeSmallSvgs?: boolean;
   fontMode?: "original" | "arial";
 }
 
@@ -19,8 +20,13 @@ export interface DirectPasteOutcome {
   error?: string;
 }
 
-async function svgToPngBase64(svgMarkup: string, width: number, height: number): Promise<string | null> {
-  if (typeof document === "undefined" || typeof Image === "undefined") return null;
+async function svgToPngBase64(
+  svgMarkup: string,
+  width: number,
+  height: number,
+): Promise<string | null> {
+  if (typeof document === "undefined" || typeof Image === "undefined")
+    return null;
   const w = Math.max(1, Math.min(512, Math.round(width)));
   const h = Math.max(1, Math.min(512, Math.round(height)));
   const blob = new Blob([svgMarkup], { type: "image/svg+xml;charset=utf-8" });
@@ -50,23 +56,77 @@ async function svgToPngBase64(svgMarkup: string, width: number, height: number):
   }
 }
 
-async function collectSvgRasters(capture: Capture): Promise<Map<string, string>> {
+// Native Kiwi primitives are safe for axis-aligned, solid SVG shapes. Leave
+// transforms, paths, compositing and paint servers to the SVG importer.
+function nativeShape(svg: string) {
+  const root = new DOMParser().parseFromString(
+    svg,
+    "image/svg+xml",
+  ).documentElement;
+  const shape = root.firstElementChild;
+  if (
+    root.localName !== "svg" ||
+    root.childElementCount !== 1 ||
+    !shape ||
+    !["rect", "circle", "ellipse"].includes(shape.localName) ||
+    /(?:transform|opacity|style|filter|clip-path|mask|stroke-width)=/.test(svg)
+  )
+    return;
+  if (
+    shape.localName === "rect" &&
+    (shape.hasAttribute("rx") || shape.hasAttribute("ry"))
+  )
+    return;
+  const box = root.getAttribute("viewBox")?.trim().split(/[ ,]+/).map(Number);
+  if (!box || box.length !== 4 || box[0] || box[1]) return;
+  const [, , w, h] = box;
+  const num = (name: string) => Number(shape.getAttribute(name));
+  if (shape.localName === "rect") {
+    if (num("x") || num("y") || num("width") !== w || num("height") !== h)
+      return;
+  } else {
+    const circle = shape.localName === "circle";
+    if (
+      num("cx") !== w / 2 ||
+      num("cy") !== h / 2 ||
+      num(circle ? "r" : "rx") !== w / 2 ||
+      num(circle ? "r" : "ry") !== h / 2
+    )
+      return;
+  }
+  const color = /^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/.exec(
+    shape.getAttribute("fill") ?? "",
+  );
+  if (!color || (shape.getAttribute("stroke") ?? "none") !== "none") return;
+  return {
+    aspect: w / h,
+    type:
+      shape.localName === "rect"
+        ? ("RECTANGLE" as const)
+        : ("ELLIPSE" as const),
+    color: { r: +color[1] / 255, g: +color[2] / 255, b: +color[3] / 255, a: 1 },
+  };
+}
+
+async function prepareSvgs(capture: Capture) {
   const map = new Map<string, string>();
+  const shapes = new Map<string, NonNullable<ReturnType<typeof nativeShape>>>();
   const queue = [capture.root, ...(capture.variants?.map((v) => v.root) ?? [])];
   while (queue.length > 0) {
     const node = queue.shift()!;
-    if (
-      node.kind === "svg" &&
-      !map.has(node.svg) &&
-      node.box.w <= 256 &&
-      node.box.h <= 256
-    ) {
+    if (node.kind === "svg" && !map.has(node.svg) && !shapes.has(node.svg)) {
+      const shape = nativeShape(node.svg);
+      if (shape && Math.abs(node.box.w / node.box.h - shape.aspect) < 0.001) {
+        shapes.set(node.svg, shape);
+        continue;
+      }
       const png = await svgToPngBase64(node.svg, node.box.w, node.box.h);
-      if (png) map.set(node.svg, png);
+      if (!png) return;
+      map.set(node.svg, png);
     }
     for (const child of node.children) queue.push(child);
   }
-  return map;
+  return { svgRasterAssets: map, svgShapes: shapes };
 }
 
 /**
@@ -74,7 +134,7 @@ async function collectSvgRasters(capture: Capture): Promise<Map<string, string>>
  * `text/html` Kiwi clipboard envelope so the user can press Ctrl/Cmd+V directly
  * on a Figma canvas with the companion plugin and bridge closed.
  */
-export async function copyDirectFigmaPaste(
+export async function prepareDirectFigmaPaste(
   capture: Capture,
   signal: AbortSignal,
   options: DirectPasteOptions = {},
@@ -94,8 +154,16 @@ export async function copyDirectFigmaPaste(
   }
 
   const budget = options.budget ?? SAFE_CLIPBOARD_BYTES;
-  const svgRasterAssets =
-    options.rasterizeSmallSvgs !== false ? await collectSvgRasters(capture) : undefined;
+  const svgOptions = await prepareSvgs(capture);
+  if (!svgOptions) {
+    return {
+      ok: false,
+      unsupported: true,
+      bytes: 0,
+      message:
+        "Quick Copy could not encode an SVG. Use Copy to Figma to preserve its vector markup.",
+    };
+  }
   if (signal.aborted) {
     return { ok: false, bytes: 0, message: "Copy cancelled." };
   }
@@ -103,7 +171,7 @@ export async function copyDirectFigmaPaste(
   let result: FigmaClipboardResult;
   try {
     result = buildFigmaClipboardPayload(capture, {
-      svgRasterAssets,
+      ...svgOptions,
       fontMode: options.fontMode,
     });
   } catch (err) {
@@ -128,42 +196,10 @@ export async function copyDirectFigmaPaste(
     };
   }
 
-  let clipboardError = "";
-  if (
-    window.isSecureContext &&
-    navigator.clipboard &&
-    typeof ClipboardItem !== "undefined" &&
-    typeof navigator.clipboard.write === "function"
-  ) {
-    try {
-      await navigator.clipboard.write([toClipboardItem(result.html)]);
-      const warnNote =
-        result.warnings.length > 0 ? ` (${result.warnings[0]})` : "";
-      const fontNote =
-        result.requestedFonts.length > 0
-          ? ` Figma may ask to replace ${result.requestedFonts.join(", ")}.`
-          : "";
-      return {
-        ok: true,
-        bytes: byteSize,
-        result,
-        message: `Copied native Figma HTML (Ctrl/Cmd+V). ${result.stats.nodes} layers, ${result.stats.autoLayouts} Auto Layout.${warnNote}${fontNote}`,
-      };
-    } catch (err) {
-      clipboardError = err instanceof Error ? err.message : String(err);
-    }
-  } else {
-    clipboardError = window.isSecureContext
-      ? "ClipboardItem HTML API unavailable"
-      : "Page is not a secure context";
-  }
-
   return {
-    ok: false,
+    ok: true,
     bytes: byteSize,
     result,
-    error: clipboardError,
-    message:
-      `Direct clipboard HTML write failed (${clipboardError}). Use the extension copy window, Copy to Figma, or Save as file.`,
+    message: "Confirm Quick Copy in the extension window.",
   };
 }

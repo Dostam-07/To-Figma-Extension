@@ -24,7 +24,11 @@ export type SurfaceImage = {
   partial: boolean;
 };
 export type ReadSurface = (crop: SurfaceCrop) => Promise<string | undefined>;
-export type SurfaceGeometry = { bounds: () => Bounds; reveal: Element; settleMs?: number };
+export type SurfaceGeometry = {
+  bounds: () => Bounds;
+  reveal: Element;
+  settleMs?: number;
+};
 
 export const privateSurfaceContent =
   "input,textarea,select,option,[contenteditable]:not([contenteditable=false]),[role=textbox],[data-private]";
@@ -248,14 +252,30 @@ function roundedBounds(
 }
 
 function paintsOwnBox(element: Element, style: CSSStyleDeclaration) {
-  if (element.matches("img,canvas,iframe,video,object,embed,svg > image,svg path,svg polygon,svg polyline,svg circle,svg rect,svg text"))
+  if (
+    element.matches(
+      "img,canvas,iframe,video,object,embed,svg > image,svg path,svg polygon,svg polyline,svg circle,svg rect,svg text",
+    )
+  )
     return true;
-  if (style.backgroundImage !== "none" ||
-      !["transparent", "rgba(0, 0, 0, 0)"].includes(style.backgroundColor) ||
-      style.boxShadow !== "none") return true;
-  if ([style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth].some((w) => parseFloat(w) > 0))
+  if (
+    style.backgroundImage !== "none" ||
+    !["transparent", "rgba(0, 0, 0, 0)"].includes(style.backgroundColor) ||
+    style.boxShadow !== "none"
+  )
     return true;
-  return Array.from(element.childNodes).some((child) => child.nodeType === 3 && !!child.textContent?.trim());
+  if (
+    [
+      style.borderTopWidth,
+      style.borderRightWidth,
+      style.borderBottomWidth,
+      style.borderLeftWidth,
+    ].some((w) => parseFloat(w) > 0)
+  )
+    return true;
+  return Array.from(element.childNodes).some(
+    (child) => child.nodeType === 3 && !!child.textContent?.trim(),
+  );
 }
 
 function cropPlan(
@@ -346,6 +366,12 @@ function cropPlan(
   };
 }
 
+const sameBounds = (a: Bounds, b: Bounds) =>
+  Math.abs(a.left - b.left) <= 1 &&
+  Math.abs(a.top - b.top) <= 1 &&
+  Math.abs(a.right - b.right) <= 1 &&
+  Math.abs(a.bottom - b.bottom) <= 1;
+
 export async function captureSurface(
   surface: Element,
   read: ReadSurface,
@@ -365,6 +391,8 @@ export async function captureSurface(
       (n) => n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight,
     )
     .map((n) => [n, n.scrollLeft, n.scrollTop] as const);
+  const winX = scrollX;
+  const winY = scrollY;
   try {
     const before = visibleBounds(surface, chain, viewportBounds(), original);
     const revealBox = geometry.reveal.getBoundingClientRect();
@@ -372,6 +400,8 @@ export async function captureSurface(
     if (
       reveal &&
       (!before ||
+        before.bottom - before.top < original.bottom - original.top - 1 ||
+        before.right - before.left < original.right - original.left - 1 ||
         !inViewport ||
         inViewport.bottom - inViewport.top < revealBox.height - 1)
     ) {
@@ -400,12 +430,17 @@ export async function captureSurface(
     const plan = cropPlan(surface, chain, maxDimension, box);
     if (!plan) return;
     const data = await bounded(read(plan), signal, 8000);
+    if (!data || !surface.isConnected) return;
+    // The screenshot was taken with the exact plan requested above. Accept it
+    // when the surface box and visible region still agree within a pixel;
+    // overlays and reveal animations can change the mask set without moving
+    // the surface, and a moving mask must not discard a valid capture.
+    const after = geometry.bounds();
+    const afterPlan = cropPlan(surface, chain, maxDimension, after);
     if (
-      !data ||
-      !surface.isConnected ||
-      JSON.stringify(box) !== JSON.stringify(geometry.bounds()) ||
-      JSON.stringify(plan) !==
-        JSON.stringify(cropPlan(surface, chain, maxDimension, box))
+      !afterPlan ||
+      !sameBounds(box, after) ||
+      !sameBounds(plan.region, afterPlan.region)
     )
       return;
     const { region } = plan;
@@ -436,13 +471,23 @@ export async function captureSurface(
     for (const [n, left, top] of offsets)
       if (n.isConnected && (n.scrollLeft !== left || n.scrollTop !== top))
         n.scrollTo({ left, top, behavior: "instant" });
+    // Revealing the surface scrolled the page; put the document back so the
+    // enclosing capture walk keeps measuring every sibling at one scroll offset.
+    if (scrollX !== winX || scrollY !== winY)
+      window.scrollTo({ left: winX, top: winY, behavior: "instant" });
   }
 }
 
 function viewportWithScrollbars(): Bounds {
   const viewport = viewportBounds();
-  const scrollbarX = Math.max(0, innerWidth - document.documentElement.clientWidth);
-  const scrollbarY = Math.max(0, innerHeight - document.documentElement.clientHeight);
+  const scrollbarX = Math.max(
+    0,
+    innerWidth - document.documentElement.clientWidth,
+  );
+  const scrollbarY = Math.max(
+    0,
+    innerHeight - document.documentElement.clientHeight,
+  );
   const scale = window.visualViewport?.scale ?? 1;
   return {
     ...viewport,
@@ -454,7 +499,12 @@ function viewportWithScrollbars(): Bounds {
 /** Bounds of an element inside a same-origin child frame, in top viewport CSS pixels. */
 export function frameBoundsInTop(el: Element): Bounds | undefined {
   const r = el.getBoundingClientRect();
-  let box: Bounds = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  let box: Bounds = {
+    left: r.left,
+    top: r.top,
+    right: r.right,
+    bottom: r.bottom,
+  };
   let win: Window | null = el.ownerDocument.defaultView;
   for (let depth = 0; win && win !== window; depth++) {
     let frame: Element | null = null;

@@ -245,10 +245,10 @@ test("active-tab local regression fixture", async (t) => {
     }
     for (let i = 0; i < 60; i++) {
       info = await state();
-      if (info.status.startsWith("Copied")) break;
+      if (/^(?:partial capture\. )?Copied/.test(info.status)) break;
       await page.waitForTimeout(50);
     }
-    assert.match(info.status, /^Copied/);
+    assert.match(info.status, /^(?:partial capture\. )?Copied/);
     await page.keyboard.press("Escape");
   }
   async function paste() {

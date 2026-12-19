@@ -1,4 +1,4 @@
-# Install To Figma 0.3.15
+# Install To Figma 0.3.16
 
 To Figma ships as a browser extension plus a Figma Desktop development plugin. The optional local
 bridge is only needed for repeated URL imports of localhost applications. No account, API key or
@@ -12,8 +12,10 @@ cloud conversion service is involved.
 - The built or extracted `extension/` and `plugin/` folders. Keep them in a stable place; both
   browsers and Figma remember the folder you select.
 
-The current source build is **0.3.15**. Package it with `npm ci && npm run package` to create archives in
-`dist/`, or download the latest published release archive from the
+The current source build is **0.3.16**. In a Git checkout, run `npm ci` and `npm run package` to create
+archives in `dist/`. From the portable source ZIP, run `npm ci`, `npm run build`, and
+`node scripts/package.mjs`. The full regression suite and documentation checks require a Git checkout.
+You can also download the latest published release archive from the
 [releases page](https://github.com/Dostam-07/To-Figma-Extension/releases/latest).
 Each archive contains its own folder: `extension/`, `plugin/` or `bridge/`. The matching
 `SHA256SUMS.txt` covers all four archives.
@@ -55,7 +57,7 @@ local preferences, dock position, history, onboarding/shortcuts and worker captu
 2. Choose **Plugins → Development → Import plugin from manifest**.
 3. Select `plugin/manifest.json` from the extracted release or `dist/plugin`.
 4. Run **Plugins → Development → To Figma · Local**. The plugin header should read **To Figma
-   0.3.15**.
+   0.3.16**.
 5. After updating plugin files, close the plugin, restart Figma if the old version remains cached,
    and run the plugin again.
 
@@ -68,7 +70,7 @@ Paste directly on the Figma canvas, not here**.
 
 Use Quick Copy (Beta) for one selected element, card or small subtree, or for an explicitly reviewed
 Full page with its size estimate (single screen size only). Component paste was re-verified in Figma
-Desktop 126.13.5 for 0.3.15; full-page and multi-size Desktop paste verification is still pending.
+Desktop 126.13.5 for the previous build; Desktop paste/import verification of the 0.3.16 payloads is still pending (see docs/prd/2026-12-19-capture-fidelity.md).
 
 1. Open a public page or localhost app and click the To Figma toolbar icon. Click the **Figma logo**
    for the Capture menu, choose **Capture page** or **Capture component**, and pick Desktop, Tablet,
@@ -119,7 +121,7 @@ complex vector sites, multiple screen sizes, design tokens or map states, use Co
 7. In Figma Desktop run **To Figma · Local**, open **Clipboard**, paste your capture and choose the
    viewports, or use **Open bundle file**.
 8. Turn **Generate design system** on if you want native styles and the `To Figma · Tokens` variable
-   collection. 0.3.15 fixed the stale-node-id crash in **Extract components** (`survivingMappings` in
+   collection. the previous build fixed the stale-node-id crash in **Extract components** (`survivingMappings` in
    `onReplace`) and covers it in regression tests; a fresh desktop re-verification on large
    multi-viewport bundles is still pending, so keep it off there.
 9. Review the report before editing. It lists layers, text segments, Auto Layout frames, SVG
@@ -167,7 +169,7 @@ service.
 | Missing fonts or invisible text after Quick Copy paste | Quick Copy defaults to **Use Arial** (legacy implicit-original and `inter` preferences migrate). If you chose **Keep original**, switch to **Fonts: Use Arial** and recopy, or replace fonts in Figma's dialog; closing it without replacing hides the affected text layers. Wrapping may change with Arial |
 | Quick Copy is disabled in the Copy panel | More than one screen size is selected. Use Copy to Figma or select one size |
 | `This window cannot be sized to …` | The display or browser zoom cannot fit that viewport. Try one size, a custom size, or enable **Reload page in a separate frame** only if safe |
-| `Import failed / in get_y: node with id … does not exist` | 0.3.15 fixed this **Extract components** crash in source and regression tests; desktop re-verification is pending. Keep Extract components off on large multi-viewport bundles |
+| `Import failed / in get_y: node with id … does not exist` | the previous build fixed this **Extract components** crash in source and regression tests; desktop re-verification is pending. Keep Extract components off on large multi-viewport bundles |
 | Clipboard size error | Keep the bundle under 24 MiB or choose **Save as file** and use **Open bundle file** |
 | Image Reference produced no layers | Full-viewport screenshots can yield zero regions. Crop to a section with clear cards, columns or buttons; OCR is not implemented |
 | Plugin or picker missing controls | Make sure you loaded the built `extension/` and `plugin/` folders from the current release, not source folders |

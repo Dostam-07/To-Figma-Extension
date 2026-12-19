@@ -1,3 +1,4 @@
+import { requestOptions } from "../shared/session";
 import { sanitizeSourceUrl } from "../shared/schema";
 import { routeKey, loopback, isLocalhost } from "../shared/identity";
 import {
@@ -349,6 +350,9 @@ async function runSessionJob(
         sourceUrl: sanitizeSourceUrl(url),
         routeKey: channel.key,
         scope,
+        fullPage: scope.mode === "full",
+        nestedScrollables: scope.mode !== "visible" && options.nestedScrollables !== false,
+        includeHiddenOpacity0: !!options.includeHiddenOpacity0,
         includeScrollable: options.includeScrollable !== false,
         ...(options.depth === "quick" || options.depth === "deep" ? { depth: options.depth } : {}),
         ...(typeof options.deepCapture === "boolean" ? { deepCapture: options.deepCapture } : {}),
@@ -433,39 +437,7 @@ async function runSessionJob(
           resolved: v.resolved,
         })),
         scope: session.config.scope,
-        options: {
-          includeScrollable: session.config.includeScrollable,
-          ...(session.config.depth ? { depth: session.config.depth } : {}),
-          ...(typeof session.config.deepCapture === "boolean"
-            ? { deepCapture: session.config.deepCapture }
-            : {}),
-          ...(typeof session.config.includeHorizontalScrollables === "boolean"
-            ? { includeHorizontalScrollables: session.config.includeHorizontalScrollables }
-            : {}),
-          ...(typeof session.config.includeVerticalScrollables === "boolean"
-            ? { includeVerticalScrollables: session.config.includeVerticalScrollables }
-            : {}),
-          ...(typeof session.config.loadLazyContent === "boolean"
-            ? { loadLazyContent: session.config.loadLazyContent }
-            : {}),
-          ...(typeof session.config.generatePrototype === "boolean"
-            ? { generatePrototype: session.config.generatePrototype }
-            : {}),
-          ...(typeof session.config.preserveScroll === "boolean"
-            ? { preserveScroll: session.config.preserveScroll }
-            : {}),
-          ...(session.config.maxScrollSteps ? { maxScrollSteps: session.config.maxScrollSteps } : {}),
-          ...(session.config.maxScrollDurationMs
-            ? { maxScrollDurationMs: session.config.maxScrollDurationMs }
-            : {}),
-          ...(session.config.maxScrollItems ? { maxScrollItems: session.config.maxScrollItems } : {}),
-          maxScrollExtent: session.config.maxScrollExtent,
-          maxNodes: session.config.maxNodes,
-          allowFrame: session.config.allowFrame,
-          captureMapStates: session.config.captureMapStates,
-          maxMapStates: session.config.maxMapStates,
-          ...(session.config.privacy ? { privacy: session.config.privacy } : {}),
-        },
+        options: requestOptions(session.config),
         existingResults: session.results,
       },
       {

@@ -125,11 +125,11 @@ test("Phase 1 capture fidelity settles opacity transitions, reveal-on-scroll, sk
     const ctrl = new AbortController();
     const initialScrollY = window.scrollY;
     const defaultCap = await window.ToFigmaFidelityTest.captureSelection(
-      [root],
+      [document.body],
       ctrl.signal,
       () => {},
       true,
-      { full: true, scroll: true },
+      { depth:"quick", fullPage:true },
     );
     const afterScrollY = window.scrollY;
     const retryCap = await window.ToFigmaFidelityTest.captureSelection(
@@ -168,7 +168,7 @@ test("Phase 1 capture fidelity settles opacity transitions, reveal-on-scroll, sk
 
   const retryFlat = flattenLayers(res.retryCap.root);
   const retryTextValues = retryFlat.filter((n) => n.kind === "text").map((n) => n.text.value);
-  assert.ok(retryTextValues.some((v) => v.includes("Hidden Zero Opacity Text")), "includeHiddenOpacity0 recovers opacity:0 text");
+  assert.ok(!retryTextValues.some((v) => v.includes("Hidden Zero Opacity Text")), "a longer reveal wait must never expose permanently hidden text");
 
   const skeletonLayers = flat.filter((n) => n.role === "skeleton");
   assert.ok(skeletonLayers.length >= 2, "aria-busy and empty .skeleton shimmer tagged with role=skeleton");

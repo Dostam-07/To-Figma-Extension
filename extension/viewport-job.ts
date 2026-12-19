@@ -35,26 +35,7 @@ export type Metrics = {
   key: string;
 };
 
-export type JobOptions = {
-  fullPage?: boolean;
-  nestedScrollables?: boolean;
-  includeScrollable?: boolean;
-  depth?: "quick" | "deep";
-  deepCapture?: boolean;
-  includeHorizontalScrollables?: boolean;
-  includeVerticalScrollables?: boolean;
-  loadLazyContent?: boolean;
-  generatePrototype?: boolean;
-  preserveScroll?: boolean;
-  maxScrollSteps?: number;
-  maxScrollDurationMs?: number;
-  maxScrollItems?: number;
-  maxScrollExtent?: number;
-  maxNodes?: number;
-  allowFrame?: boolean;
-  captureMapStates?: boolean;
-  maxMapStates?: number;
-};
+export type JobOptions = Partial<import("../shared/session").RequestOptions>;
 
 export type JobRequest = {
   sessionId: string;
@@ -478,7 +459,7 @@ export async function captureViewports(
         };
         results[viewport.id] = result;
         hooks.captured(viewport.id, result);
-        hooks.state(viewport.id, "captured", {
+        hooks.state(viewport.id, meta.status==="truncated" || meta.status==="partial" ? meta.status : "captured", {
           measured: result.measured,
           method,
         });

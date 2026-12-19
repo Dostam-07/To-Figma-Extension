@@ -1,6 +1,5 @@
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { pathToFileURL } from "node:url";
 
 export async function startAcceptanceApp(host = "127.0.0.1", port = 0) {
   const html = await readFile("fixtures/acceptance/index.html");
@@ -44,12 +43,4 @@ export async function startAcceptanceApp(host = "127.0.0.1", port = 0) {
         server.closeAllConnections();
       }),
   };
-}
-
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
-  const app = await startAcceptanceApp("127.0.0.1", Number(process.argv[2] ?? 4175));
-  console.log(app.url.replace("127.0.0.1", "localhost"));
 }

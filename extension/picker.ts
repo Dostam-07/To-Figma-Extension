@@ -1,4 +1,3 @@
-import { stable } from "./wait";
 import { routeKey } from "../shared/identity";
 import { copyCapture, copyQuickToFigma, type TransferResult } from "./transfer";
 import type { FigmaClipboardResult } from "../shared/figma-kiwi";
@@ -23,7 +22,10 @@ import { computeDistanceGuides, getBoxRegion } from "./toolkit/measure";
 import { formatTokensExport, type ColorTokenInventory } from "./toolkit/tokens";
 import { triggerAssetDownload, type PageAsset } from "./toolkit/assets";
 import { inspectElementAnimations } from "./toolkit/animation";
-import { generateCodeSnippet, type CodeExportFormat } from "./toolkit/code-export";
+import {
+  generateCodeSnippet,
+  type CodeExportFormat,
+} from "./toolkit/code-export";
 import {
   clearNonFavoriteHistory,
   DEFAULT_SHORTCUTS,
@@ -38,10 +40,19 @@ import {
   type CaptureHistoryEntry,
   type ShortcutConfig,
 } from "./toolkit/history";
-import { captureSelection, discoverBreakpoints, type CaptureOptions } from "./capture";
+import {
+  captureSelection,
+  discoverBreakpoints,
+  type CaptureOptions,
+} from "./capture";
 import { combineCaptureVariants } from "../shared/bundle";
 import { captureViewportInIframe } from "./responsive-frame";
-import { unpack, sanitizeSourceUrl, type Capture, type Layer } from "../shared/schema";
+import {
+  unpack,
+  sanitizeSourceUrl,
+  type Capture,
+  type Layer,
+} from "../shared/schema";
 import {
   payloadBytes,
   prefix,
@@ -59,6 +70,7 @@ import {
 import { resolveTarget, targetRef } from "./element-target";
 import {
   configKey,
+  requestOptions,
   type CaptureConfig,
   type Scope,
   type TargetRef,
@@ -175,7 +187,14 @@ let recordingBaseLayers: Map<Element, Layer> | undefined;
 let recordingBaseSignature = "";
 let recordingVariants: RecordingVariant[] = [];
 let recordingTransitions: RecordingTransition[] = [];
-let recordingCurrent: { variant: number; capture: Capture; layers: Map<Element, Layer>; signature: string } | undefined;
+let recordingCurrent:
+  | {
+      variant: number;
+      capture: Capture;
+      layers: Map<Element, Layer>;
+      signature: string;
+    }
+  | undefined;
 const recordingSigToVariant = new Map<string, number>();
 let recordingPrevSelectMode = true;
 let recordingSeq = 0;
@@ -220,12 +239,16 @@ type Prefs = {
   clipboardMB: number;
   showAllViewports: boolean;
   theme: "dark" | "light" | "system";
+  prefsVersion?: number;
 };
 
 const prefs: Prefs = {
   selected: [...DEFAULT_CAPTURE_VIEWPORTS],
   sizes: Object.fromEntries(
-    VIEWPORT_PRESETS.map((p) => [p.id, [p.width, p.height] as [number, number]]),
+    VIEWPORT_PRESETS.map((p) => [
+      p.id,
+      [p.width, p.height] as [number, number],
+    ]),
   ),
   custom: { on: false, width: 1024, height: 1366 },
   scope: "element",
@@ -239,16 +262,20 @@ const prefs: Prefs = {
   loadLazyContent: true,
   generatePrototype: true,
   preserveScroll: true,
-  maxScrollExtent: 12000,
+  maxScrollExtent: 16000,
   maxNodes: 2500,
   maxScrollSteps: 64,
-  maxScrollDurationMs: 3200,
+  maxScrollDurationMs: 45000,
   maxScrollItems: 500,
-  allowFrame: false,
+  // Multi-size captures use an independent live frame whenever the browser
+  // window cannot reach a requested size; requiring an explicit opt-in made
+  // every smaller display fail the first attempt.
+  allowFrame: true,
   mapStates: false,
   clipboardMB: 24,
   showAllViewports: false,
   theme: "dark",
+  prefsVersion: 2,
 };
 
 const breakpoints = discoverBreakpoints();
@@ -258,7 +285,8 @@ bpInfo.textContent = breakpoints.length
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 function flushPrefsNow() {
-  if (!saveTimer || typeof chrome === "undefined" || !chrome.storage?.local) return;
+  if (!saveTimer || typeof chrome === "undefined" || !chrome.storage?.local)
+    return;
   clearTimeout(saveTimer);
   saveTimer = undefined;
   const { scope: _nonPersistedScope, ...persisted } = prefs;
@@ -272,7 +300,9 @@ function savePrefs() {
   void _nonPersistedScope;
   saveTimer = setTimeout(() => {
     saveTimer = undefined;
-    void chrome.storage.local.set({ capturePrefs: persisted }).catch(() => {});
+    void chrome.storage.local
+      .set({ capturePrefs: { ...persisted, prefsVersion: 2 } })
+      .catch(() => {});
   }, 180);
 }
 
@@ -294,7 +324,8 @@ function closeAllPopovers(exceptSelector?: string) {
     get(popSel).classList.remove("open");
     if (!triggerId) continue;
     const trigger = btn(triggerId);
-    if (trigger.hasAttribute("aria-expanded")) trigger.setAttribute("aria-expanded", "false");
+    if (trigger.hasAttribute("aria-expanded"))
+      trigger.setAttribute("aria-expanded", "false");
     else trigger.setAttribute("aria-pressed", "false");
   }
 }
@@ -302,14 +333,22 @@ function closeAllPopovers(exceptSelector?: string) {
 function positionFloatingPanels() {
   const dock = get("#to-figma-dock").getBoundingClientRect();
   if (!dock.width || !dock.height) return;
-  const panels = Array.from(shadow.querySelectorAll<HTMLElement>(".popover.open:not(#panel-inspector)"));
+  const panels = Array.from(
+    shadow.querySelectorAll<HTMLElement>(".popover.open:not(#panel-inspector)"),
+  );
   const onboard = get("#onboard-bar");
   if (!onboard.hidden) panels.push(onboard);
   for (const panel of panels) {
     if (!panel.offsetWidth) continue;
     const gap = 8;
     const width = panel.offsetWidth;
-    const left = Math.max(8, Math.min(window.innerWidth - width - 8, dock.left + dock.width / 2 - width / 2));
+    const left = Math.max(
+      8,
+      Math.min(
+        window.innerWidth - width - 8,
+        dock.left + dock.width / 2 - width / 2,
+      ),
+    );
     const spaceAbove = Math.max(0, dock.top - 16);
     const spaceBelow = Math.max(0, window.innerHeight - dock.bottom - 16);
     const below = spaceAbove < 160 && spaceBelow > spaceAbove;
@@ -333,7 +372,8 @@ function togglePopover(popSel: string, triggerId: string | null): boolean {
   const open = el.classList.toggle("open");
   if (triggerId) {
     const trigger = btn(triggerId);
-    if (trigger.hasAttribute("aria-expanded")) trigger.setAttribute("aria-expanded", String(open));
+    if (trigger.hasAttribute("aria-expanded"))
+      trigger.setAttribute("aria-expanded", String(open));
     else trigger.setAttribute("aria-pressed", String(open));
   }
   if (open) {
@@ -343,11 +383,22 @@ function togglePopover(popSel: string, triggerId: string | null): boolean {
   return open;
 }
 
-attachDockChrome(shadow, () => closeAllPopovers(), lifetime.signal, positionFloatingPanels);
+attachDockChrome(
+  shadow,
+  () => closeAllPopovers(),
+  lifetime.signal,
+  positionFloatingPanels,
+);
 
 function syncCopyModeMenu() {
-  btn("quick-font-orig").setAttribute("aria-pressed", String(prefs.fontMode === "original"));
-  btn("quick-font-arial").setAttribute("aria-pressed", String(prefs.fontMode === "arial"));
+  btn("quick-font-orig").setAttribute(
+    "aria-pressed",
+    String(prefs.fontMode === "original"),
+  );
+  btn("quick-font-arial").setAttribute(
+    "aria-pressed",
+    String(prefs.fontMode === "arial"),
+  );
   const note = shadow.querySelector<HTMLElement>("#quick-font-note");
   if (note) {
     note.textContent =
@@ -367,14 +418,21 @@ function selectedViewports(): ViewportRequest[] {
     list.push(viewportRequest(preset.id, preset.label, w, h));
   }
   if (prefs.selected.includes("custom") && prefs.custom.on)
-    list.push(viewportRequest("custom", "Custom", prefs.custom.width, prefs.custom.height));
+    list.push(
+      viewportRequest(
+        "custom",
+        "Custom",
+        prefs.custom.width,
+        prefs.custom.height,
+      ),
+    );
   return list;
 }
 
 type SessionViewState = {
   id: string;
   label: string;
-  state: "pending" | "capturing" | "captured" | "failed" | "cancelled";
+  state: import("../shared/session").ViewportState;
   resolved?: { width: number; height: number };
   measured?: { width: number; height: number };
   method?: string;
@@ -396,7 +454,9 @@ let captureState: CaptureState | undefined;
 
 function scopeOf(): Scope {
   const refs: TargetRef[] = [];
-  const all = [target, ...extras].filter((el): el is Element => !!el && el.isConnected);
+  const all = [target, ...extras].filter(
+    (el): el is Element => !!el && el.isConnected,
+  );
   if (prefs.scope === "element" || prefs.scope === "visible")
     for (const el of all) refs.push(targetRef(el));
   if (prefs.scope === "visible") refs.length = 0;
@@ -404,7 +464,7 @@ function scopeOf(): Scope {
 }
 
 function captureDepth(): "quick" | "deep" {
-  return prefs.copyMode === "plugin" || selectedViewports().length > 1 ? "deep" : "quick";
+  return prefs.copyMode === "plugin" ? "deep" : "quick";
 }
 
 function privacyOptions() {
@@ -418,7 +478,9 @@ function captureRootsForScope(): Element[] {
   if (prefs.scope === "visible" || prefs.scope === "full") {
     return [document.body || document.documentElement];
   }
-  return [target, ...extras].filter((el): el is Element => !!el && el.isConnected);
+  return [target, ...extras].filter(
+    (el): el is Element => !!el && el.isConnected,
+  );
 }
 
 /** A real component selection, not the body placeholder used for page scopes. */
@@ -431,64 +493,24 @@ function componentTarget(): Element | undefined {
     : undefined;
 }
 
-function captureOptionsForScope(extra: Partial<CaptureOptions> = {}): CaptureOptions {
-  const deep = captureDepth() === "deep";
-  return {
-    includeScrollable: deep && prefs.includeScrollable,
-    fullPage: true,
-    nestedScrollables: deep && prefs.includeScrollable,
-    depth: deep ? "deep" : "quick",
-    deepCapture: deep,
-    includeHorizontalScrollables: deep && prefs.includeScrollable && prefs.includeHorizontalScrollables,
-    includeVerticalScrollables: deep && prefs.includeScrollable && prefs.includeVerticalScrollables,
-    loadLazyContent: deep && prefs.loadLazyContent,
-    maxScrollSteps: prefs.maxScrollSteps,
-    maxScrollDurationMs: prefs.maxScrollDurationMs,
-    maxScrollItems: prefs.maxScrollItems,
-    includeHiddenOpacity0: prefs.includeHiddenOpacity0,
-    maxScrollExtent: prefs.maxScrollExtent,
-    maxNodes: prefs.maxNodes,
-    visible: prefs.scope === "visible",
-    captureMapStates: deep && prefs.mapStates,
-    ...(deep ? { generatePrototype: prefs.generatePrototype, preserveScroll: prefs.preserveScroll } : {}),
-    privacy: privacyOptions(),
+function captureOptionsForScope(
+  extra: Partial<CaptureOptions> = {},
+): CaptureOptions {
+  const request = configSnapshot(makeId());
+  return Object.freeze({
+    ...requestOptions(request),
+    visible: request.scope.mode === "visible",
+    requestId: request.sessionId,
     ...extra,
-  };
+  });
 }
 
-function workerCaptureOptions() {
-  const opts = captureOptionsForScope({ fullPage: true });
-  return {
-    allowFrame: prefs.allowFrame,
-    includeScrollable: opts.includeScrollable,
-    fullPage: true,
-    nestedScrollables: opts.nestedScrollables,
-    depth: opts.depth,
-    deepCapture: opts.deepCapture,
-    includeHorizontalScrollables: opts.includeHorizontalScrollables,
-    includeVerticalScrollables: opts.includeVerticalScrollables,
-    loadLazyContent: opts.loadLazyContent,
-    ...(typeof opts.generatePrototype === "boolean"
-      ? { generatePrototype: opts.generatePrototype }
-      : {}),
-    ...(typeof opts.preserveScroll === "boolean"
-      ? { preserveScroll: opts.preserveScroll }
-      : {}),
-    maxScrollSteps: opts.maxScrollSteps,
-    maxScrollDurationMs: opts.maxScrollDurationMs,
-    maxScrollItems: opts.maxScrollItems,
-    includeHiddenOpacity0: prefs.includeHiddenOpacity0,
-    maxScrollExtent: opts.maxScrollExtent,
-    maxNodes: opts.maxNodes,
-    captureMapStates: opts.captureMapStates,
-    privacy: opts.privacy,
-  };
-}
-
-function configSnapshot(sessionId = captureState?.id ?? makeId()): CaptureConfig {
+function configSnapshot(
+  sessionId = captureState?.id ?? makeId(),
+): CaptureConfig {
   const viewports = selectedViewports();
   const deep = captureDepth() === "deep";
-  return {
+  return Object.freeze({
     sessionId,
     sourceUrl: sanitizeSourceUrl(location.href),
     routeKey: location.href,
@@ -502,7 +524,10 @@ function configSnapshot(sessionId = captureState?.id ?? makeId()): CaptureConfig
     includeVerticalScrollables: deep && prefs.includeVerticalScrollables,
     loadLazyContent: deep && prefs.loadLazyContent,
     ...(deep
-      ? { generatePrototype: prefs.generatePrototype, preserveScroll: prefs.preserveScroll }
+      ? {
+          generatePrototype: prefs.generatePrototype,
+          preserveScroll: prefs.preserveScroll,
+        }
       : {}),
     maxScrollSteps: prefs.maxScrollSteps,
     maxScrollDurationMs: prefs.maxScrollDurationMs,
@@ -512,15 +537,24 @@ function configSnapshot(sessionId = captureState?.id ?? makeId()): CaptureConfig
     allowFrame: prefs.allowFrame,
     captureMapStates: deep && prefs.mapStates,
     privacy: privacyOptions(),
-    viewports: viewports.map((v) => ({ id: v.id, label: v.label, width: v.width, height: v.height })),
+    viewports: viewports.map((v) => ({
+      id: v.id,
+      label: v.label,
+      width: v.width,
+      height: v.height,
+    })),
     // Capture settings
-    fullPage: true,
-    nestedScrollables: deep && prefs.includeScrollable,
-  };
+    fullPage: prefs.scope === "full",
+    includeHiddenOpacity0: prefs.includeHiddenOpacity0,
+    nestedScrollables:
+      prefs.scope !== "visible" && deep && prefs.includeScrollable,
+  });
 }
 const configFingerprint = () => configKey(configSnapshot());
-const freshSession = () => !!captureState && captureState.key === configFingerprint();
-const capturedStates = () => (captureState?.viewports ?? []).filter((v) => v.state === "captured");
+const freshSession = () =>
+  !!captureState && captureState.key === configFingerprint();
+const capturedStates = () =>
+  (captureState?.viewports ?? []).filter((v) => v.state === "captured");
 
 function deriveCopySessionState(): CopySessionState {
   if (running) return "capturing";
@@ -528,9 +562,17 @@ function deriveCopySessionState(): CopySessionState {
   if (!vps.length) return "disabled";
   if (captureState) {
     const captured = capturedStates().length;
-    const failedCount = captureState.viewports.filter((v) => v.state === "failed" || v.state === "cancelled").length;
+    const failedCount = captureState.viewports.filter(
+      (v) => v.state === "failed" || v.state === "cancelled",
+    ).length;
     if (!freshSession()) return "stale";
-    if (captured > 0 && failedCount > 0) return "partial";
+    if (
+      captureState.viewports.some(
+        (v) => v.state === "partial" || v.state === "truncated",
+      ) ||
+      (captured > 0 && failedCount > 0)
+    )
+      return "partial";
     if (captured === 0 && failedCount > 0) return "failed";
     if (lastTransferSucceeded) return "done";
     return "idle";
@@ -603,9 +645,18 @@ function updateCopyControls() {
   panelGo.disabled = cta.primaryDisabled;
 
   // Step 1: scope controls
-  btn("scope-element").setAttribute("aria-checked", String(prefs.scope === "element"));
-  btn("scope-full").setAttribute("aria-checked", String(prefs.scope === "full"));
-  btn("scope-visible").setAttribute("aria-checked", String(prefs.scope === "visible"));
+  btn("scope-element").setAttribute(
+    "aria-checked",
+    String(prefs.scope === "element"),
+  );
+  btn("scope-full").setAttribute(
+    "aria-checked",
+    String(prefs.scope === "full"),
+  );
+  btn("scope-visible").setAttribute(
+    "aria-checked",
+    String(prefs.scope === "visible"),
+  );
   btn("scope-element").disabled = !hasSelection;
   const scopeHint = get("#copy-scope-hint");
   if (prefs.scope === "element") {
@@ -613,7 +664,8 @@ function updateCopyControls() {
       const r = currentTarget.getBoundingClientRect();
       scopeHint.textContent = `Component: ${readableElementLabel(currentTarget)} (${Math.round(r.width)}×${Math.round(r.height)})`;
     } else {
-      scopeHint.textContent = "Click an element on the page to enable Component copy.";
+      scopeHint.textContent =
+        "Click an element on the page to enable Component copy.";
     }
   } else if (prefs.scope === "full") {
     scopeHint.textContent = "Entire scrollable page will be captured.";
@@ -636,10 +688,19 @@ function updateCopyControls() {
   get("#quick-sub").hidden = cta.effectiveRoute !== "quick";
 
   pluginCard.dataset.selected = String(cta.effectiveRoute === "plugin");
-  pluginBtn.setAttribute("aria-checked", String(cta.effectiveRoute === "plugin"));
+  pluginBtn.setAttribute(
+    "aria-checked",
+    String(cta.effectiveRoute === "plugin"),
+  );
   get("#adv-sub").hidden = !cta.sizeChipsVisible;
   if (cta.sizeChipsVisible) {
-    renderCopySizeChips(shadow, prefs.selected, prefs.sizes, prefs.custom, toggleCopyChip);
+    renderCopySizeChips(
+      shadow,
+      prefs.selected,
+      prefs.sizes,
+      prefs.custom,
+      toggleCopyChip,
+    );
   }
 
   // P1-7: Upfront Full Page Quick Copy size estimate
@@ -647,8 +708,12 @@ function updateCopyControls() {
   const budgetText = get("#quick-budget-text");
   const switchAdvBtn = btn("quick-switch-adv");
   if (cta.effectiveRoute === "quick" && prefs.scope === "full") {
-    const domCount = document.body ? document.body.querySelectorAll("*").length : 0;
-    const mediaCount = document.body ? document.body.querySelectorAll("img,svg,canvas").length : 0;
+    const domCount = document.body
+      ? document.body.querySelectorAll("*").length
+      : 0;
+    const mediaCount = document.body
+      ? document.body.querySelectorAll("img,svg,canvas").length
+      : 0;
     const approxBytes = domCount * 1150 + mediaCount * 18000;
     const est = estimateQuickCopyBudget(
       domCount,
@@ -658,9 +723,10 @@ function updateCopyControls() {
     );
     budgetNote.hidden = false;
     budgetNote.classList.toggle("warn", est.exceeds);
-    budgetText.textContent = est.exceeds && est.reason
-      ? `${est.label} · ${est.reason}`
-      : `Full page estimate: ${est.label} (limit ${prefs.maxNodes.toLocaleString()} nodes / ${prefs.clipboardMB} MB)`;
+    budgetText.textContent =
+      est.exceeds && est.reason
+        ? `${est.label} · ${est.reason}`
+        : `Full page estimate: ${est.label} (limit ${prefs.maxNodes.toLocaleString()} nodes / ${prefs.clipboardMB} MB)`;
     switchAdvBtn.hidden = !est.exceeds;
   } else {
     budgetNote.hidden = true;
@@ -692,7 +758,10 @@ function renderCaptureMenu() {
   const currentTarget = componentTarget();
   const hasSelection = !!currentTarget;
   pageChoice.setAttribute("aria-pressed", String(prefs.scope === "full"));
-  componentChoice.setAttribute("aria-pressed", String(prefs.scope === "element" && hasSelection));
+  componentChoice.setAttribute(
+    "aria-pressed",
+    String(prefs.scope === "element" && hasSelection),
+  );
   get("#capture-component-sub").textContent =
     prefs.scope === "element" && currentTarget
       ? `Selected: ${readableElementLabel(currentTarget).slice(0, 28)}`
@@ -706,7 +775,10 @@ function renderCaptureMenu() {
   ] as const) {
     btn(id).setAttribute("aria-checked", String(activeDevice === choice));
   }
-  btn("device-current").setAttribute("aria-pressed", String(activeDevice === "current"));
+  btn("device-current").setAttribute(
+    "aria-pressed",
+    String(activeDevice === "current"),
+  );
 
   const vps = selectedViewports();
   const scopeText =
@@ -805,20 +877,32 @@ function chooseCaptureScope(choice: "page" | "component") {
 }
 
 function renderViewportPopover() {
-  renderResponsiveCards(shadow, prefs.showAllViewports, prefs.selected, prefs.sizes, () => {
-    savePrefs();
-    reflectViewportSelection();
-  });
+  renderResponsiveCards(
+    shadow,
+    prefs.showAllViewports,
+    prefs.selected,
+    prefs.sizes,
+    () => {
+      savePrefs();
+      reflectViewportSelection();
+    },
+  );
   reflectViewportSelection();
 }
 
 function reflectViewportSelection() {
   const count = selectedViewports().length;
-  if (count > 1 && (recording || recordingVariants.length || recordingTransitions.length)) {
+  if (
+    count > 1 &&
+    (recording || recordingVariants.length || recordingTransitions.length)
+  ) {
     clearRecordedStates(true);
   }
-  get("#vp-summary").textContent = count === 1 ? "1 selected" : `${count} selected`;
-  for (const input of shadow.querySelectorAll<HTMLInputElement>("#vp-grid [data-vp]")) {
+  get("#vp-summary").textContent =
+    count === 1 ? "1 selected" : `${count} selected`;
+  for (const input of shadow.querySelectorAll<HTMLInputElement>(
+    "#vp-grid [data-vp]",
+  )) {
     const row = input.closest(".vp-row");
     row?.classList.toggle("selected", input.checked);
   }
@@ -856,7 +940,10 @@ function renderStates() {
   frameRetryButton.disabled = running;
   recaptureButton.hidden = !(captureState && !running);
   discardButton.hidden = !captureState;
-  downloadButton.classList.toggle("disabled", !(payload || captureState?.bundle));
+  downloadButton.classList.toggle(
+    "disabled",
+    !(payload || captureState?.bundle),
+  );
 }
 
 function syncSettingsUi() {
@@ -873,7 +960,9 @@ function syncSettingsUi() {
   const deepV = shadow.querySelector<HTMLInputElement>("#deep-vertical");
   const deepLazy = shadow.querySelector<HTMLInputElement>("#deep-lazy");
   const deepProto = shadow.querySelector<HTMLInputElement>("#deep-prototype");
-  const deepPreserve = shadow.querySelector<HTMLInputElement>("#deep-preserve-scroll");
+  const deepPreserve = shadow.querySelector<HTMLInputElement>(
+    "#deep-preserve-scroll",
+  );
   if (deepH) deepH.checked = prefs.includeHorizontalScrollables;
   if (deepV) deepV.checked = prefs.includeVerticalScrollables;
   if (deepLazy) deepLazy.checked = prefs.loadLazyContent;
@@ -881,7 +970,8 @@ function syncSettingsUi() {
   if (deepPreserve) deepPreserve.checked = prefs.preserveScroll;
   get<HTMLInputElement>("#clipboard-budget").value = String(prefs.clipboardMB);
   host.setAttribute("data-theme", prefs.theme);
-  btn("theme-cycle").textContent = `Theme: ${prefs.theme[0].toUpperCase() + prefs.theme.slice(1)}`;
+  btn("theme-cycle").textContent =
+    `Theme: ${prefs.theme[0].toUpperCase() + prefs.theme.slice(1)}`;
   syncCopyModeMenu();
 }
 
@@ -892,15 +982,24 @@ function loadPrefs() {
     .then((state) => {
       const saved = state?.capturePrefs as Partial<Prefs> | undefined;
       if (!saved || typeof saved !== "object" || running) return;
-      if (typeof saved.showAllViewports === "boolean") prefs.showAllViewports = saved.showAllViewports;
-      if (Number.isInteger(saved.clipboardMB) && saved.clipboardMB! >= 1 && saved.clipboardMB! <= 128)
+      if (typeof saved.showAllViewports === "boolean")
+        prefs.showAllViewports = saved.showAllViewports;
+      if (
+        Number.isInteger(saved.clipboardMB) &&
+        saved.clipboardMB! >= 1 &&
+        saved.clipboardMB! <= 128
+      )
         prefs.clipboardMB = saved.clipboardMB!;
       if (Array.isArray(saved.selected))
         prefs.selected.splice(
           0,
           prefs.selected.length,
           ...saved.selected.filter((id) =>
-            [...VIEWPORT_PRESETS.map((p) => p.id), "current", "custom"].includes(id),
+            [
+              ...VIEWPORT_PRESETS.map((p) => p.id),
+              "current",
+              "custom",
+            ].includes(id),
           ),
         );
       if (saved.sizes && typeof saved.sizes === "object")
@@ -918,7 +1017,10 @@ function loadPrefs() {
       // Older builds defaulted to the site's original fonts (or tried Inter,
       // which Figma Desktop does not resolve from a paste without a local
       // install). Migrate both to Arial; an explicit Keep original survives.
-      if (saved.fontMode === "arial" || (saved.fontMode as string | undefined) === "inter") {
+      if (
+        saved.fontMode === "arial" ||
+        (saved.fontMode as string | undefined) === "inter"
+      ) {
         prefs.fontMode = "arial";
         prefs.fontModeExplicit = saved.fontModeExplicit === true;
       } else if (saved.fontMode === "original") {
@@ -927,23 +1029,43 @@ function loadPrefs() {
       }
       if (typeof saved.includeHiddenOpacity0 === "boolean")
         prefs.includeHiddenOpacity0 = saved.includeHiddenOpacity0;
-      if (typeof saved.includeScrollable === "boolean") prefs.includeScrollable = saved.includeScrollable;
+      if (typeof saved.includeScrollable === "boolean")
+        prefs.includeScrollable = saved.includeScrollable;
       if (typeof saved.includeHorizontalScrollables === "boolean")
         prefs.includeHorizontalScrollables = saved.includeHorizontalScrollables;
       if (typeof saved.includeVerticalScrollables === "boolean")
         prefs.includeVerticalScrollables = saved.includeVerticalScrollables;
-      if (typeof saved.loadLazyContent === "boolean") prefs.loadLazyContent = saved.loadLazyContent;
-      if (typeof saved.generatePrototype === "boolean") prefs.generatePrototype = saved.generatePrototype;
-      if (typeof saved.preserveScroll === "boolean") prefs.preserveScroll = saved.preserveScroll;
-      if (Number(saved.maxScrollExtent) >= 400) prefs.maxScrollExtent = Number(saved.maxScrollExtent);
+      if (typeof saved.loadLazyContent === "boolean")
+        prefs.loadLazyContent = saved.loadLazyContent;
+      if (typeof saved.generatePrototype === "boolean")
+        prefs.generatePrototype = saved.generatePrototype;
+      if (typeof saved.preserveScroll === "boolean")
+        prefs.preserveScroll = saved.preserveScroll;
+      if (Number(saved.maxScrollExtent) >= 400)
+        prefs.maxScrollExtent = Number(saved.maxScrollExtent);
       if (Number(saved.maxNodes) >= 50) prefs.maxNodes = Number(saved.maxNodes);
-      if (Number(saved.maxScrollSteps) >= 1) prefs.maxScrollSteps = Number(saved.maxScrollSteps);
+      if (Number(saved.maxScrollSteps) >= 1)
+        prefs.maxScrollSteps = Number(saved.maxScrollSteps);
       if (Number(saved.maxScrollDurationMs) >= 100)
         prefs.maxScrollDurationMs = Number(saved.maxScrollDurationMs);
-      if (Number(saved.maxScrollItems) >= 1) prefs.maxScrollItems = Number(saved.maxScrollItems);
-      if (typeof saved.allowFrame === "boolean") prefs.allowFrame = saved.allowFrame;
-      if (typeof saved.mapStates === "boolean") prefs.mapStates = saved.mapStates;
-      if (saved.theme === "dark" || saved.theme === "light" || saved.theme === "system")
+      if (Number(saved.maxScrollItems) >= 1)
+        prefs.maxScrollItems = Number(saved.maxScrollItems);
+      // Builds before this one stored allowFrame=false by default, which made
+      // multi-size capture fail on displays smaller than 1440 × 900. Migrate
+      // that legacy default once; a later explicit toggle is preserved.
+      if (saved.prefsVersion === 2) {
+        if (typeof saved.allowFrame === "boolean")
+          prefs.allowFrame = saved.allowFrame;
+      } else {
+        prefs.allowFrame = true;
+      }
+      if (typeof saved.mapStates === "boolean")
+        prefs.mapStates = saved.mapStates;
+      if (
+        saved.theme === "dark" ||
+        saved.theme === "light" ||
+        saved.theme === "system"
+      )
         prefs.theme = saved.theme;
       renderViewportPopover();
       syncSettingsUi();
@@ -988,7 +1110,11 @@ function smartTarget(raw: Element, exact: boolean): Element {
   if (svg && svg !== raw) return svg;
   if (!exact) {
     const action = raw.closest("button, a, [role=button]");
-    if (action && action !== raw && !raw.matches("h1,h2,h3,h4,h5,h6,article,section,header,main"))
+    if (
+      action &&
+      action !== raw &&
+      !raw.matches("h1,h2,h3,h4,h5,h6,article,section,header,main")
+    )
       return action;
   }
   return raw;
@@ -996,7 +1122,8 @@ function smartTarget(raw: Element, exact: boolean): Element {
 
 function visibleParent(el: Element | null | undefined): Element | null {
   let cur = el?.parentElement ?? null;
-  while (cur && getComputedStyle(cur).display === "contents") cur = cur.parentElement;
+  while (cur && getComputedStyle(cur).display === "contents")
+    cur = cur.parentElement;
   return cur;
 }
 
@@ -1019,8 +1146,17 @@ function copyTextSnippet(value: string, label: string) {
 }
 
 function downloadCodeSnippet(value: string, format: CodeExportFormat): void {
-  const ext = format === "svg" ? "svg" : format === "json" ? "json" : format === "tailwind" || format === "react-tailwind" ? "html" : "js";
-  const blob = new Blob([value], { type: format === "json" ? "application/json" : "text/plain;charset=utf-8" });
+  const ext =
+    format === "svg"
+      ? "svg"
+      : format === "json"
+        ? "json"
+        : format === "tailwind" || format === "react-tailwind"
+          ? "html"
+          : "js";
+  const blob = new Blob([value], {
+    type: format === "json" ? "application/json" : "text/plain;charset=utf-8",
+  });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -1030,7 +1166,10 @@ function downloadCodeSnippet(value: string, format: CodeExportFormat): void {
   toast.show(`Downloaded ${format} code.`);
 }
 
-function renderMeasureOverlay(active: Element | undefined, inspectEl: Element | null) {
+function renderMeasureOverlay(
+  active: Element | undefined,
+  inspectEl: Element | null,
+) {
   const svg = get("#measure-svg");
   if (!measureMode || !active) {
     svg.style.display = "none";
@@ -1041,10 +1180,20 @@ function renderMeasureOverlay(active: Element | undefined, inspectEl: Element | 
   const ns = "http://www.w3.org/2000/svg";
   const frag = document.createDocumentFragment();
   const aRect = active.getBoundingClientRect();
-  const bRect = inspectEl && inspectEl !== active ? inspectEl.getBoundingClientRect() : null;
+  const bRect =
+    inspectEl && inspectEl !== active
+      ? inspectEl.getBoundingClientRect()
+      : null;
   const boxInfo = getBoxRegion(active);
 
-  const addRect = (x: number, y: number, w: number, h: number, fill: string, stroke = "none") => {
+  const addRect = (
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    fill: string,
+    stroke = "none",
+  ) => {
     if (w <= 0 || h <= 0) return;
     const rect = document.createElementNS(ns, "rect");
     rect.setAttribute("x", String(x));
@@ -1062,16 +1211,48 @@ function renderMeasureOverlay(active: Element | undefined, inspectEl: Element | 
   const [mt, mr, mb, ml] = boxInfo.margin;
   const [pt, pr, pb, pl] = boxInfo.padding;
   const r0 = boxInfo.rect;
-  if (mt > 0) addRect(r0.left, r0.top - mt, r0.width, mt, "rgba(237,121,95,0.22)");
-  if (mb > 0) addRect(r0.left, r0.top + r0.height, r0.width, mb, "rgba(237,121,95,0.22)");
-  if (ml > 0) addRect(r0.left - ml, r0.top, ml, r0.height, "rgba(237,121,95,0.22)");
-  if (mr > 0) addRect(r0.left + r0.width, r0.top, mr, r0.height, "rgba(237,121,95,0.22)");
+  if (mt > 0)
+    addRect(r0.left, r0.top - mt, r0.width, mt, "rgba(237,121,95,0.22)");
+  if (mb > 0)
+    addRect(r0.left, r0.top + r0.height, r0.width, mb, "rgba(237,121,95,0.22)");
+  if (ml > 0)
+    addRect(r0.left - ml, r0.top, ml, r0.height, "rgba(237,121,95,0.22)");
+  if (mr > 0)
+    addRect(r0.left + r0.width, r0.top, mr, r0.height, "rgba(237,121,95,0.22)");
   if (pt > 0) addRect(r0.left, r0.top, r0.width, pt, "rgba(245,158,11,0.18)");
-  if (pb > 0) addRect(r0.left, r0.top + r0.height - pb, r0.width, pb, "rgba(245,158,11,0.18)");
-  if (pl > 0) addRect(r0.left, r0.top + pt, pl, Math.max(0, r0.height - pt - pb), "rgba(245,158,11,0.18)");
-  if (pr > 0) addRect(r0.left + r0.width - pr, r0.top + pt, pr, Math.max(0, r0.height - pt - pb), "rgba(245,158,11,0.18)");
+  if (pb > 0)
+    addRect(
+      r0.left,
+      r0.top + r0.height - pb,
+      r0.width,
+      pb,
+      "rgba(245,158,11,0.18)",
+    );
+  if (pl > 0)
+    addRect(
+      r0.left,
+      r0.top + pt,
+      pl,
+      Math.max(0, r0.height - pt - pb),
+      "rgba(245,158,11,0.18)",
+    );
+  if (pr > 0)
+    addRect(
+      r0.left + r0.width - pr,
+      r0.top + pt,
+      pr,
+      Math.max(0, r0.height - pt - pb),
+      "rgba(245,158,11,0.18)",
+    );
 
-  const addLine = (x1: number, y1: number, x2: number, y2: number, color: string, dash?: string) => {
+  const addLine = (
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    color: string,
+    dash?: string,
+  ) => {
     const line = document.createElementNS(ns, "line");
     line.setAttribute("x1", String(x1));
     line.setAttribute("y1", String(y1));
@@ -1082,13 +1263,28 @@ function renderMeasureOverlay(active: Element | undefined, inspectEl: Element | 
     if (dash) line.setAttribute("stroke-dasharray", dash);
     frag.append(line);
   };
-  addLine(pointerX, 0, pointerX, window.innerHeight, "rgba(237,121,95,0.24)", "3 3");
-  addLine(0, pointerY, window.innerWidth, pointerY, "rgba(237,121,95,0.24)", "3 3");
+  addLine(
+    pointerX,
+    0,
+    pointerX,
+    window.innerHeight,
+    "rgba(237,121,95,0.24)",
+    "3 3",
+  );
+  addLine(
+    0,
+    pointerY,
+    window.innerWidth,
+    pointerY,
+    "rgba(237,121,95,0.24)",
+    "3 3",
+  );
 
   if (bRect) {
     const { segments, guides } = computeDistanceGuides(aRect, bRect);
     for (const g of guides) {
-      if (g.axis === "x") addLine(g.pos, g.start, g.pos, g.end, "#a3a3a3", "4 3");
+      if (g.axis === "x")
+        addLine(g.pos, g.start, g.pos, g.end, "#a3a3a3", "4 3");
       else addLine(g.start, g.pos, g.end, g.pos, "#a3a3a3", "4 3");
     }
     for (const seg of segments) {
@@ -1116,8 +1312,12 @@ function draw() {
     const r = active.getBoundingClientRect();
     place(box, r);
     const cs = getComputedStyle(active);
-    const hScroll = active.scrollWidth > active.clientWidth + 1 && /auto|scroll/.test(cs.overflowX);
-    const vScroll = active.scrollHeight > active.clientHeight + 1 && /auto|scroll/.test(cs.overflowY);
+    const hScroll =
+      active.scrollWidth > active.clientWidth + 1 &&
+      /auto|scroll/.test(cs.overflowX);
+    const vScroll =
+      active.scrollHeight > active.clientHeight + 1 &&
+      /auto|scroll/.test(cs.overflowY);
     if (hScroll || vScroll) {
       scrollTag.style.display = "block";
       scrollTag.textContent = `Scroll ${hScroll && vScroll ? "X+Y" : hScroll ? "X" : "Y"}`;
@@ -1125,25 +1325,36 @@ function draw() {
       scrollTag.style.display = "none";
     }
     const parent = locked ? visibleParent(active) : null;
-    if (parent && parent !== document.documentElement) place(parentBox, parent.getBoundingClientRect());
+    if (parent && parent !== document.documentElement)
+      place(parentBox, parent.getBoundingClientRect());
     else parentBox.style.display = "none";
 
-    const extraCount = extras.filter((n) => n !== active && n.isConnected).length;
+    const extraCount = extras.filter(
+      (n) => n !== active && n.isConnected,
+    ).length;
     if (locked && r.width > 8 && r.height > 8) {
       selBar.style.display = "flex";
       const label = readableElementLabel(active);
-      get("#sel-name").textContent = `${label} · ${Math.round(r.width)} × ${Math.round(r.height)}`;
+      get("#sel-name").textContent =
+        `${label} · ${Math.round(r.width)} × ${Math.round(r.height)}`;
       btn("sel-up").disabled = !visibleParent(active);
       btn("sel-down").disabled = !(history.length || active.firstElementChild);
       btn("sel-multi").hidden = extraCount === 0;
       get("#sel-multi-count").textContent = `+${extraCount}`;
       const fullHeight = r.top <= 48 && r.bottom >= window.innerHeight - 130;
       const barTop = fullHeight
-        ? Math.max(14, window.innerWidth >= 980 ? window.innerHeight - 64 : window.innerHeight - 122)
+        ? Math.max(
+            14,
+            window.innerWidth >= 980
+              ? window.innerHeight - 64
+              : window.innerHeight - 122,
+          )
         : r.top > 48
           ? r.top - 46
           : Math.min(window.innerHeight - 130, r.bottom + 8);
-      const barLeft = fullHeight ? 16 : Math.max(8, Math.min(window.innerWidth - 380, r.left));
+      const barLeft = fullHeight
+        ? 16
+        : Math.max(8, Math.min(window.innerWidth - 380, r.left));
       selBar.style.left = `${barLeft}px`;
       selBar.style.top = `${barTop}px`;
     } else {
@@ -1151,10 +1362,17 @@ function draw() {
     }
 
     if (get("#panel-inspector").classList.contains("open")) {
-      renderInspectorContent(shadow, active, inspectorTab, inspectorUnit, copyTextSnippet, (node) => {
-        history.length = 0;
-        void select(node);
-      });
+      renderInspectorContent(
+        shadow,
+        active,
+        inspectorTab,
+        inspectorUnit,
+        copyTextSnippet,
+        (node) => {
+          history.length = 0;
+          void select(node);
+        },
+      );
     }
   } else {
     box.style.display = "none";
@@ -1184,7 +1402,7 @@ function draw() {
     hud.style.display = "none";
   }
   renderMeasureOverlay(active, inspectEl);
-  updateDockStatus(selectedViewports().length > 1 ? "plugin" : prefs.copyMode);
+  updateDockStatus(prefs.copyMode);
 }
 
 function scheduleDraw() {
@@ -1196,7 +1414,82 @@ function scheduleDraw() {
   });
 }
 
-function countCaptureNodes(cap: Capture) {
+let diagnostic = "";
+let reportRequest = "";
+function safeIssue(value: string) {
+  return value
+    .split(" · ")
+    .pop()!
+    .replace(
+      /(?:https?|file):\/\/\S+|\S+@\S+|\S*[?&=]\S+|[A-Za-z0-9_-]{28,}/gi,
+      "[redacted]",
+    )
+    .slice(0, 400);
+}
+// Keep the report in the picker until the next request or document close.
+// Omit page text, selectors, paths, credentials and asset URLs.
+function reportCapture(
+  stage: string,
+  cap?: Capture,
+  error = "",
+  transfer?: TransferResult,
+) {
+  const entries = cap?.variants?.length ? cap.variants : cap ? [cap] : [];
+  const issues = [
+    ...(cap?.warnings ?? []),
+    ...(transfer?.direct?.result?.warnings ?? []),
+  ];
+  diagnostic = JSON.stringify(
+    {
+      requestId: cap?.meta?.requestId ?? reportRequest,
+      documentId: ownerId,
+      source: location.origin,
+      scope: prefs.scope,
+      depth: captureDepth(),
+      requested: selectedViewports().map(({ width, height }) => ({
+        width: width || innerWidth,
+        height: height || innerHeight,
+      })),
+      actual: entries.map((v) => v.meta?.viewport),
+      stage,
+      error: error ? safeIssue(error) : undefined,
+      viewports: captureState?.viewports.map((v) => ({
+        state: v.state,
+        requested: v.resolved,
+        actual: v.measured,
+        error: v.reason && safeIssue(v.reason),
+      })),
+      counts: entries.map((v) => ({
+        ...countCaptureNodes(v),
+        status: v.meta?.status,
+      })),
+      assets: cap?.assets.length ?? 0,
+      completeness:
+        cap?.meta?.status ??
+        (stage.includes("cancel") ? "cancelled" : "failed"),
+      warnings: issues.map(safeIssue),
+      clipboard: {
+        format: prefs.copyMode === "quick" ? "text/html" : "text/plain",
+        bytes:
+          transfer?.direct?.bytes ??
+          (prefs.copyMode === "plugin"
+            ? new TextEncoder().encode(captureState?.bundle || payload).length
+            : 0),
+        focused: document.hasFocus(),
+        activation: navigator.userActivation.isActive,
+      },
+    },
+    null,
+    2,
+  );
+  get("#diagnostics-report").textContent = diagnostic;
+}
+btn("copy-diagnostics").onclick = () => {
+  if (diagnostic) copyTextSnippet(diagnostic, "diagnostics");
+  else toast.show("No capture attempted yet.");
+};
+
+function countCaptureNodes(cap: Pick<Capture, "root">) {
   let layers = 0;
   let texts = 0;
   let images = 0;
@@ -1217,10 +1510,15 @@ function renderCapturePreviewBox() {
     return;
   }
   const c = countCaptureNodes(lastData);
-  const vp = lastData.meta?.viewport ?? { width: window.innerWidth, height: window.innerHeight };
+  const vp = lastData.meta?.viewport ?? {
+    width: window.innerWidth,
+    height: window.innerHeight,
+  };
   get("#preview-stats").textContent =
     `${vp.width}×${vp.height} · ${c.layers} layers · ${c.texts} text · ${c.images} images (${lastData.assets.length} assets)`;
-  get("#preview-warnings").textContent = lastData.warnings.slice(0, 4).join("\n");
+  get("#preview-warnings").textContent = lastData.warnings
+    .slice(0, 4)
+    .join("\n");
 }
 
 function renderHistoryList() {
@@ -1271,8 +1569,15 @@ function renderHistoryList() {
             void copyQuickToFigma(
               cap,
               signal,
-              { onResult: (res) => handleTransferResult("quick", res, "", item.bundle) },
-              { budget: prefs.clipboardMB * 1024 * 1024, rasterizeSmallSvgs: true, fontMode: prefs.fontMode, context: copyWindowContext("quick") },
+              {
+                onResult: (res) =>
+                  handleTransferResult("quick", res, "", item.bundle),
+              },
+              {
+                budget: prefs.clipboardMB * 1024 * 1024,
+                fontMode: prefs.fontMode,
+                context: copyWindowContext("quick"),
+              },
             );
           } catch {
             toast.show("Saved entry could not be unpacked.");
@@ -1309,7 +1614,11 @@ if (location.protocol === "file:") {
     assetRevision++;
     suppliedFiles.clear();
     for (const file of input.files || []) {
-      if (!file.type.startsWith("image/") || file.size > 25 * 1024 * 1024 || suppliedFiles.has(file.name)) {
+      if (
+        !file.type.startsWith("image/") ||
+        file.size > 25 * 1024 * 1024 ||
+        suppliedFiles.has(file.name)
+      ) {
         suppliedFiles.clear();
         toast.show("Choose unique image files under 25 MB.");
         return;
@@ -1333,7 +1642,9 @@ function downloadBundleText(text: string) {
   a.download = "to-figma-bundle.json";
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
-  toast.show(`Saved to-figma-bundle.json (${(payloadBytes(text) / (1024 * 1024)).toFixed(1)} MB).`);
+  toast.show(
+    `Saved to-figma-bundle.json (${(payloadBytes(text) / (1024 * 1024)).toFixed(1)} MB).`,
+  );
 }
 
 function downloadBundle() {
@@ -1371,19 +1682,23 @@ function switchToDeepCapture() {
   void executeTransfer("plugin");
 }
 
-function showQuickUnsupportedPrompt(summaryPrefix: string, bundleText?: string) {
+function showQuickUnsupportedPrompt(
+  summaryPrefix: string,
+  bundleText?: string,
+  reason?: string,
+) {
   const prefixText = summaryPrefix ? `${summaryPrefix} ` : "";
   toast.show(
-    `${prefixText}Quick Copy supports single-viewport captures only. Use Copy to Figma or Save as file.`,
+    prefixText +
+      (reason ||
+        "Quick Copy supports single-viewport captures only. Use Copy to Figma or Save as file."),
     {
-      actionLabel: bundleText ? "Use Copy to Figma" : undefined,
-      onAction: bundleText
-        ? () => {
-            switchToDeepCapture();
-          }
-        : undefined,
+      actionLabel: "Use Copy to Figma",
+      onAction: switchToDeepCapture,
       secondaryLabel: bundleText ? "Save as file" : undefined,
-      onSecondaryAction: bundleText ? () => downloadBundleText(bundleText) : undefined,
+      onSecondaryAction: bundleText
+        ? () => downloadBundleText(bundleText)
+        : undefined,
     },
   );
 }
@@ -1407,6 +1722,16 @@ function handleTransferResult(
 ) {
   if (res.direct?.result) lastKiwiResult = res.direct.result;
   const activeCap = capRef ?? lastData;
+  reportCapture(
+    res.status === "copied"
+      ? "clipboard written"
+      : res.status === "pending-popup"
+        ? "transfer prepared"
+        : "clipboard " + res.status,
+    activeCap,
+    res.status === "failed" ? res.message : "",
+    res,
+  );
   if (res.status === "copied") {
     lastFailedTransfer = null;
     lastTransferSucceeded = true;
@@ -1418,9 +1743,18 @@ function handleTransferResult(
         : "Copied. Open To Figma · Local in Figma and paste into the Clipboard tab.";
     const parts: string[] = [summaryPrefix || guide];
     if (summaryPrefix) parts.push(guide);
+    if (activeCap?.meta?.status && activeCap.meta.status !== "complete")
+      parts.unshift(activeCap.meta.status + " capture.");
+    const issueCount =
+      (activeCap?.warnings.length ?? 0) +
+      (res.direct?.result?.warnings.length ?? 0);
+    if (issueCount) parts.push(issueCount + " warnings.");
     if (ti) {
       const skipOp0 = ti.skipped.opacity0 ?? 0;
-      const skippedTotal = Object.values(ti.skipped).reduce((sum, n) => sum + (n || 0), 0);
+      const skippedTotal = Object.values(ti.skipped).reduce(
+        (sum, n) => sum + (n || 0),
+        0,
+      );
       parts.push(
         skippedTotal > 0
           ? `Captured ${ti.capturedTextLayers} text layers · ${skippedTotal} hidden or off-screen in this state${skipOp0 > 0 ? ` (${skipOp0} opacity: 0)` : ""}.`
@@ -1430,10 +1764,14 @@ function handleTransferResult(
     const omittedNodes = trunc?.nodesOmitted ?? 0;
     if (omittedNodes > 0) {
       const maxNodes = activeCap?.meta?.options?.maxNodes ?? prefs.maxNodes;
-      parts.push(`Truncated at ${maxNodes} nodes (${omittedNodes} elements omitted).`);
+      parts.push(
+        `Truncated at ${maxNodes} nodes (${omittedNodes} elements omitted).`,
+      );
     }
     if (mode === "quick" && res.direct?.result?.requestedFonts?.length) {
-      parts.push(`Figma may ask to replace ${res.direct.result.requestedFonts.join(", ")}. Choose a replacement and press Replace fonts.`);
+      parts.push(
+        `Figma may ask to replace ${res.direct.result.requestedFonts.join(", ")}. Choose a replacement and press Replace fonts.`,
+      );
     }
     const hasDetails =
       (activeCap?.warnings?.length ?? 0) > 0 ||
@@ -1442,12 +1780,15 @@ function handleTransferResult(
       (res.direct?.result?.warnings?.length ?? 0) > 0 ||
       omittedNodes > 0 ||
       !!trunc?.reasons?.length;
-    const canRetryHidden = !prefs.includeHiddenOpacity0 && (ti?.skipped.opacity0 ?? 0) > 0;
+    const canRetryHidden =
+      !prefs.includeHiddenOpacity0 && (ti?.skipped.opacity0 ?? 0) > 0;
     toast.show(parts.join(" "), {
       durationMs: hasDetails || canRetryHidden ? 8000 : 4500,
       actionLabel: hasDetails ? "View details" : undefined,
-      onAction: hasDetails ? () => openWarningsPanel(activeCap, res.direct?.result) : undefined,
-      secondaryLabel: canRetryHidden ? "Include hidden text" : undefined,
+      onAction: hasDetails
+        ? () => openWarningsPanel(activeCap, res.direct?.result)
+        : undefined,
+      secondaryLabel: canRetryHidden ? "Wait longer for reveals" : undefined,
       onSecondaryAction: canRetryHidden
         ? () => {
             void retryIncludingHiddenText();
@@ -1462,20 +1803,27 @@ function handleTransferResult(
     lastFailedTransfer = null;
     const label = mode === "quick" ? "Quick Copy" : "Copy to Figma";
     toast.show(
-      `${label} opened one extra confirmation window because this page cannot write this clipboard format directly. Click Copy there to finish.`,
+      mode === "quick"
+        ? `${label} opened a confirmation window. Click Copy now there to write the Figma clipboard data.`
+        : `${label} opened a confirmation window. Click Copy now there to finish.`,
       { durationMs: 0 },
     );
     return;
   }
   if (res.status === "unsupported") {
     lastFailedTransfer = null;
-    showQuickUnsupportedPrompt(summaryPrefix, bundleText);
+    showQuickUnsupportedPrompt(summaryPrefix, bundleText, res.message);
     return;
   }
   if (res.status === "over-budget") {
     lastFailedTransfer = null;
     toast.show(text, {
-      actionLabel: mode === "quick" && bundleText ? "Switch to Copy to Figma" : bundleText ? "Save as file" : undefined,
+      actionLabel:
+        mode === "quick" && bundleText
+          ? "Switch to Copy to Figma"
+          : bundleText
+            ? "Save as file"
+            : undefined,
       onAction:
         mode === "quick" && bundleText
           ? () => {
@@ -1484,8 +1832,12 @@ function handleTransferResult(
           : bundleText
             ? () => downloadBundleText(bundleText)
             : undefined,
-      secondaryLabel: mode === "quick" && bundleText ? "Save as file" : undefined,
-      onSecondaryAction: mode === "quick" && bundleText ? () => downloadBundleText(bundleText) : undefined,
+      secondaryLabel:
+        mode === "quick" && bundleText ? "Save as file" : undefined,
+      onSecondaryAction:
+        mode === "quick" && bundleText
+          ? () => downloadBundleText(bundleText)
+          : undefined,
     });
     return;
   }
@@ -1497,13 +1849,20 @@ function handleTransferResult(
         void retryLastTransfer();
       },
       secondaryLabel: bundleText ? "Save as file" : undefined,
-      onSecondaryAction: bundleText ? () => downloadBundleText(bundleText) : undefined,
+      onSecondaryAction: bundleText
+        ? () => downloadBundleText(bundleText)
+        : undefined,
     });
   }
 }
 
 function copyWindowContext(route: CopyMode) {
-  const scopeLabel = prefs.scope === "element" ? "Component" : prefs.scope === "full" ? "Full page" : "Visible area";
+  const scopeLabel =
+    prefs.scope === "element"
+      ? "Component"
+      : prefs.scope === "full"
+        ? "Full page"
+        : "Visible area";
   return {
     title: `${route === "quick" ? "Quick Copy" : "Copy to Figma"} · ${scopeLabel}`,
     route,
@@ -1525,7 +1884,10 @@ async function transferAsPluginBundle(
   await copyCapture(
     bundleText,
     signal,
-    { onResult: (res) => handleTransferResult("plugin", res, summaryPrefix, bundleText) },
+    {
+      onResult: (res) =>
+        handleTransferResult("plugin", res, summaryPrefix, bundleText),
+    },
     budget,
     context,
   );
@@ -1535,25 +1897,44 @@ function sessionSummary(): string {
   const state = captureState;
   if (!state) return "";
   const captured = state.viewports.filter((v) => v.state === "captured");
+  // A partial or truncated viewport still produced a capture; only failed and
+  // cancelled ones are missing. Counting partial as "0 of 1 complete" made a
+  // successful Quick Copy read as a failure.
+  const done = state.viewports.filter(
+    (v) =>
+      v.state === "captured" ||
+      v.state === "partial" ||
+      v.state === "truncated",
+  );
   const notes = state.viewports
     .filter((v) => v.state !== "captured")
-    .map((v) =>
-      v.reason
+    .map((v) => {
+      if (v.state === "partial" || v.state === "truncated")
+        return `${v.label} captured with warnings (${v.state}).`;
+      return v.reason
         ? `Not captured: ${v.label} — ${v.reason}`
-        : `Not captured: ${v.label}`,
-    );
+        : `Not captured: ${v.label}`;
+    });
+  const sizeWord = (n: number) => `screen size${n === 1 ? "" : "s"}`;
   const head =
-    captured.length === 0
-      ? "Nothing was captured."
-      : captured.length === state.viewports.length
-        ? `Captured ${captured.length} screen size${captured.length === 1 ? "" : "s"}.`
-        : `Captured ${captured.length} of ${state.viewports.length} screen sizes. Retry failed sizes or Save as file.`;
+    done.length === 0
+      ? "Capture failed. " +
+        (state.viewports.find((v) => v.reason)?.reason ?? "Capture cancelled.")
+      : done.length === state.viewports.length
+        ? captured.length === done.length
+          ? `Captured ${done.length} ${sizeWord(done.length)}.`
+          : `Captured ${done.length} ${sizeWord(done.length)} with warnings.`
+        : `Captured ${done.length} of ${state.viewports.length} ${sizeWord(state.viewports.length)}. Retry failed sizes or Save as file.`;
   return notes.length ? `${head}\n${notes.join("\n")}` : head;
 }
 
 function startSession(mode: "start" | "retry") {
   if (running) return;
   const viewports = selectedViewports();
+  if (prefs.copyMode === "quick" && viewports.length > 1) {
+    showQuickUnsupportedPrompt("");
+    return;
+  }
   if (!viewports.length) {
     toast.show("Select at least one viewport.");
     return;
@@ -1562,7 +1943,10 @@ function startSession(mode: "start" | "retry") {
     const snapshot = configSnapshot(makeId());
     if (captureState && captureState.id !== snapshot.sessionId) {
       try {
-        sessionPort?.postMessage({ type: "discard", sessionId: captureState.id });
+        sessionPort?.postMessage({
+          type: "discard",
+          sessionId: captureState.id,
+        });
       } catch {}
     }
     captureState = {
@@ -1573,7 +1957,10 @@ function startSession(mode: "start" | "retry") {
         id: v.id,
         label: v.label,
         state: "pending",
-        resolved: v.width && v.height ? { width: v.width, height: v.height } : undefined,
+        resolved:
+          v.width && v.height
+            ? { width: v.width, height: v.height }
+            : undefined,
       })),
       bundle: "",
       bytes: 0,
@@ -1599,6 +1986,7 @@ function startSession(mode: "start" | "retry") {
   }
 
   const state = captureState!;
+  reportRequest = state.id;
   job?.abort();
   job = undefined;
   running = true;
@@ -1618,13 +2006,18 @@ function startSession(mode: "start" | "retry") {
     sessionPort?.postMessage({ type: "cancel", sessionId: state.id });
   };
 
-  toast.show(mode === "retry" ? "Retrying failed viewports…" : "Capturing selected viewports…", {
-    durationMs: 0,
-    actionLabel: "Cancel",
-    onAction: () => {
-      sessionCancelHook?.();
+  toast.show(
+    mode === "retry"
+      ? "Retrying failed viewports…"
+      : "Capturing selected viewports…",
+    {
+      durationMs: 0,
+      actionLabel: "Cancel",
+      onAction: () => {
+        sessionCancelHook?.();
+      },
     },
-  });
+  );
 
   const finish = (message?: string) => {
     finished = true;
@@ -1636,8 +2029,19 @@ function startSession(mode: "start" | "retry") {
     } catch {}
     renderStates();
     updateCopyControls();
-    if (message) toast.show(message);
-    else toast.hide();
+    if (message) {
+      if (!state.bundle)
+        reportCapture(
+          cancellationRequested ? "cancelled" : "viewport capture failed",
+          undefined,
+          message,
+        );
+      toast.show(message, {
+        durationMs: 0,
+        actionLabel: "Copy diagnostics",
+        onAction: () => copyTextSnippet(diagnostic, "diagnostics"),
+      });
+    } else toast.hide();
   };
 
   channel.onMessage.addListener((msg: any) => {
@@ -1690,11 +2094,14 @@ function startSession(mode: "start" | "retry") {
       return;
     }
     if (msg?.type === "done") {
-      if (Array.isArray(msg.viewports)) state.viewports = msg.viewports.map((v: any) => ({ ...v }));
+      if (Array.isArray(msg.viewports))
+        state.viewports = msg.viewports.map((v: any) => ({ ...v }));
       state.failed = Array.isArray(msg.failed) ? msg.failed : [];
       state.cancelled = Array.isArray(msg.cancelled) ? msg.cancelled : [];
       state.restoration = String(msg.restoration ?? "");
-      retryIds = state.viewports.filter((v) => v.state === "failed" || v.state === "cancelled").map((v) => v.id);
+      retryIds = state.viewports
+        .filter((v) => v.state === "failed" || v.state === "cancelled")
+        .map((v) => v.id);
       if (!header || !chunks.length) {
         state.bundle = "";
         state.complete = false;
@@ -1708,15 +2115,32 @@ function startSession(mode: "start" | "retry") {
         finish(`Transfer integrity check failed (${verified.error}).`);
         return;
       }
-      state.bundle = verified.text;
-      state.bytes = header.bytes;
-      state.complete = retryIds.length === 0 && state.viewports.every((v) => v.state === "captured");
-      const summary = sessionSummary();
-      if (!state.complete || cancellationRequested) {
-        finish(`${summary} Ready to save.`);
+      try {
+        lastData = unpack(verified.text);
+      } catch (err) {
+        finish("Capture failed during bundle validation. " + String(err));
         return;
       }
-      const effectiveRoute: CopyMode = state.viewports.length > 1 ? "plugin" : prefs.copyMode;
+      state.bundle = verified.text;
+      reportCapture("transfer prepared", lastData);
+      renderWarningsDetails(shadow, { capture: lastData });
+      state.bytes = header.bytes;
+      state.complete =
+        retryIds.length === 0 &&
+        state.viewports.every((v) => v.state === "captured");
+      const summary = sessionSummary();
+      if (retryIds.length || cancellationRequested) {
+        finish();
+        toast.show(`${summary} Ready to save.`, {
+          durationMs: 0,
+          actionLabel: "Copy available sizes",
+          onAction: () => {
+            if (freshSession()) void executeTransfer(prefs.copyMode, summary);
+          },
+        });
+        return;
+      }
+      const effectiveRoute: CopyMode = prefs.copyMode;
       if (effectiveRoute === "quick") {
         if (state.viewports.length > 1) {
           finish();
@@ -1727,7 +2151,10 @@ function startSession(mode: "start" | "retry") {
         void executeTransfer("quick", summary);
         return;
       }
-      const route = transferRoute(state.bundle, prefs.clipboardMB * 1024 * 1024);
+      const route = transferRoute(
+        state.bundle,
+        prefs.clipboardMB * 1024 * 1024,
+      );
       if (route.route === "clipboard") {
         finish();
         void executeTransfer("plugin", summary);
@@ -1743,16 +2170,29 @@ function startSession(mode: "start" | "retry") {
     if (!finished) finish("Capture stopped unexpectedly.");
   });
 
-  const sc = scopeOf();
-  const opts = workerCaptureOptions();
+  const request = configSnapshot(state.id);
+  const sc = request.scope;
+  const opts = requestOptions(request);
   channel.postMessage(
     mode === "retry"
-      ? { type: "retry", sessionId: state.id, ownerId, ids: retryIds, scope: sc, options: opts }
+      ? {
+          type: "retry",
+          sessionId: state.id,
+          ownerId,
+          ids: retryIds,
+          scope: sc,
+          options: opts,
+        }
       : {
           type: "start",
           sessionId: state.id,
           ownerId,
-          viewports: viewports.map((v) => ({ id: v.id, label: v.label, width: v.width, height: v.height })),
+          viewports: viewports.map((v) => ({
+            id: v.id,
+            label: v.label,
+            width: v.width,
+            height: v.height,
+          })),
           scope: sc,
           options: opts,
         },
@@ -1772,10 +2212,13 @@ async function runCapture(retry = false): Promise<boolean> {
     locked = false;
     draw();
     updateCopyControls();
-    toast.show("Selected element was removed from the page. Select an element again.");
+    toast.show(
+      "Selected element was removed from the page. Select an element again.",
+    );
     return false;
   }
   const fingerprint = configFingerprint();
+  reportRequest = makeId();
   btn("retry").hidden = true;
   locked = true;
   draw();
@@ -1796,28 +2239,40 @@ async function runCapture(retry = false): Promise<boolean> {
       retry,
       captureOptionsForScope({
         suppliedFiles,
-        surfaceNeedsCapture: () => { surfaceNeedsCapture = true; },
+        requestId: reportRequest,
+        surfaceNeedsCapture: () => {
+          surfaceNeedsCapture = true;
+        },
       }),
     );
     if (signal.aborted) return false;
     lastData = data;
     lastSurfacePending = surfaceNeedsCapture;
     btn("preview-btn").disabled = false;
-    btn("retry").hidden = retry || !data.warnings.some((w) => w.includes("Unreadable or unloaded image"));
-    payload = surfaceNeedsCapture ? "" : prefix + JSON.stringify(attachRecordedStates(data));
+    btn("retry").hidden =
+      retry ||
+      !data.warnings.some((w) => w.includes("Unreadable or unloaded image"));
+    payload = surfaceNeedsCapture
+      ? ""
+      : prefix + JSON.stringify(attachRecordedStates(data));
     quickKey = fingerprint;
+    reportCapture("transfer prepared", data);
     if (payload) {
       const counts = countCaptureNodes(data);
       void saveHistoryEntry({
         title: document.title || data.root.name || "Selection",
         url: sanitizeSourceUrl(location.href) || "local",
-        viewport: data.meta?.viewport ?? { width: window.innerWidth, height: window.innerHeight },
+        viewport: data.meta?.viewport ?? {
+          width: window.innerWidth,
+          height: window.innerHeight,
+        },
         layers: counts.layers,
         texts: counts.texts,
         bundle: payload,
       }).then((list) => {
         cachedHistory = list;
-        if (get("#popover-more").classList.contains("open")) renderHistoryList();
+        if (get("#popover-more").classList.contains("open"))
+          renderHistoryList();
       });
     }
     renderStates();
@@ -1831,12 +2286,16 @@ async function runCapture(retry = false): Promise<boolean> {
   } catch (e) {
     if (!signal.aborted) {
       updateCopyControls();
-      toast.show(String(e));
+      reportCapture("extraction failed", undefined, String(e));
+      toast.show("Capture failed during extraction. " + String(e), {
+        durationMs: 0,
+        actionLabel: "Copy diagnostics",
+        onAction: () => copyTextSnippet(diagnostic, "diagnostics"),
+      });
     }
     return false;
   }
 }
-
 
 function hashText(text: string): string {
   let hash = 0x811c9dc5;
@@ -1851,11 +2310,18 @@ function stateSignature(root: Layer): string {
   const parts: string[] = [];
   const visit = (node: Layer) => {
     if (parts.length > 6000) return;
-    const fill = node.paint ? `${node.paint.r},${node.paint.g},${node.paint.b},${node.paint.a}` : "";
-    const extra = node.kind === "text" ? node.text.value.slice(0, 80) : node.background?.asset ?? "";
+    const fill = node.paint
+      ? `${node.paint.r},${node.paint.g},${node.paint.b},${node.paint.a}`
+      : "";
+    const extra =
+      node.kind === "text"
+        ? node.text.value.slice(0, 80)
+        : (node.background?.asset ?? "");
     parts.push(
       `${node.kind}|${node.name}|${Math.round(node.box.x)},${Math.round(node.box.y)},${Math.round(node.box.w)},${Math.round(node.box.h)}|${fill}|${extra}|${
-        node.scroll ? `${Math.round(node.scroll.x)},${Math.round(node.scroll.y)}` : ""
+        node.scroll
+          ? `${Math.round(node.scroll.x)},${Math.round(node.scroll.y)}`
+          : ""
       }`,
     );
     for (const child of node.children) visit(child);
@@ -1865,14 +2331,22 @@ function stateSignature(root: Layer): string {
   return `${joined.length}:${hashText(joined)}`;
 }
 
-function findLayerPath(root: Layer, wanted: Layer | undefined): number[] | undefined {
+function findLayerPath(
+  root: Layer,
+  wanted: Layer | undefined,
+): number[] | undefined {
   if (!wanted) return undefined;
-  const stack: Array<{ node: Layer; path: number[] }> = [{ node: root, path: [] }];
+  const stack: Array<{ node: Layer; path: number[] }> = [
+    { node: root, path: [] },
+  ];
   while (stack.length) {
     const current = stack.pop()!;
     if (current.node === wanted) return current.path;
     for (let i = current.node.children.length - 1; i >= 0; i--) {
-      stack.push({ node: current.node.children[i], path: [...current.path, i] });
+      stack.push({
+        node: current.node.children[i],
+        path: [...current.path, i],
+      });
     }
   }
   return undefined;
@@ -1929,9 +2403,16 @@ function attachRecordedStates(base: Capture): Capture {
   if (!recordingVariants.length && !recordingTransitions.length) return base;
   const captures: Array<{ label?: string; capture: Capture }> = [
     { label: "Default", capture: base },
-    ...recordingVariants.map((variant) => ({ label: variant.label, capture: variant.capture })),
+    ...recordingVariants.map((variant) => ({
+      label: variant.label,
+      capture: variant.capture,
+    })),
   ];
-  const combined = combineCaptureVariants(captures, base.meta?.requestId, "first");
+  const combined = combineCaptureVariants(
+    captures,
+    base.meta?.requestId,
+    "first",
+  );
   if (combined.variants) {
     combined.variants.forEach((variant, index) => {
       variant.kind = index === 0 ? "viewport" : "interaction";
@@ -2036,7 +2517,10 @@ function finishRecording(keep: boolean, silent = false) {
 
 function clearRecordedStates(notify = false) {
   if (recording) finishRecording(false, true);
-  const had = !!recordingBase || recordingVariants.length > 0 || recordingTransitions.length > 0;
+  const had =
+    !!recordingBase ||
+    recordingVariants.length > 0 ||
+    recordingTransitions.length > 0;
   resetRecordingTimers();
   recordingCaptureAbort?.abort();
   recordingCaptureAbort = undefined;
@@ -2051,24 +2535,40 @@ function clearRecordedStates(notify = false) {
     rebuildPayloadFromLastData();
     updateRecordUi();
   }
-  if (notify && had) toast.show("Recorded interaction states cleared after a capture setting change.");
+  if (notify && had)
+    toast.show(
+      "Recorded interaction states cleared after a capture setting change.",
+    );
 }
 
 function removeRecordedVariant(index: number) {
   if (recordingBusy || index < 1 || index > recordingVariants.length) return;
   recordingVariants.splice(index - 1, 1);
   recordingTransitions = recordingTransitions
-    .filter((transition) => transition.variant !== index && transition.fromVariant !== index)
+    .filter(
+      (transition) =>
+        transition.variant !== index && transition.fromVariant !== index,
+    )
     .map((transition) => ({
       ...transition,
-      variant: transition.variant > index ? transition.variant - 1 : transition.variant,
-      fromVariant: transition.fromVariant > index ? transition.fromVariant - 1 : transition.fromVariant,
+      variant:
+        transition.variant > index
+          ? transition.variant - 1
+          : transition.variant,
+      fromVariant:
+        transition.fromVariant > index
+          ? transition.fromVariant - 1
+          : transition.fromVariant,
     }));
   recordingSigToVariant.clear();
   recordingSigToVariant.set(recordingBaseSignature, 0);
-  recordingVariants.forEach((variant, idx) => recordingSigToVariant.set(variant.signature, idx + 1));
+  recordingVariants.forEach((variant, idx) =>
+    recordingSigToVariant.set(variant.signature, idx + 1),
+  );
   if (recordingCurrent) {
-    const next = snapshotForVariant(Math.min(recordingCurrent.variant, recordingVariants.length));
+    const next = snapshotForVariant(
+      Math.min(recordingCurrent.variant, recordingVariants.length),
+    );
     recordingCurrent = next;
   }
   rebuildPayloadFromLastData();
@@ -2084,7 +2584,16 @@ function updateRecordUi() {
   const list = shadow.querySelector<HTMLUListElement>("#record-list");
   const bar = shadow.querySelector<HTMLElement>("#record-bar");
   const barText = shadow.querySelector<HTMLElement>("#record-bar-text");
-  if (!startBtn || !stopBtn || !discardBtn || !statusEl || !list || !bar || !barText) return;
+  if (
+    !startBtn ||
+    !stopBtn ||
+    !discardBtn ||
+    !statusEl ||
+    !list ||
+    !bar ||
+    !barText
+  )
+    return;
   const multi = selectedViewports().length > 1;
   const stateCount = recordingVariants.length;
   const transitionCount = recordingTransitions.length;
@@ -2134,11 +2643,18 @@ function inferRecordStateHint(action: RecordAction): string {
   if (expanded === "true") return "expanded";
   if (expanded === "false") return "collapsed";
   if (el.closest("[aria-selected='true'],[aria-current]")) return "selected";
-  if (el.closest("[aria-pressed='true'],[aria-checked='true']")) return "selected";
-  if (document.querySelector('dialog[open],[role="dialog"]:not([hidden]),[aria-modal="true"]:not([hidden])')) return "open";
+  if (el.closest("[aria-pressed='true'],[aria-checked='true']"))
+    return "selected";
+  if (
+    document.querySelector(
+      'dialog[open],[role="dialog"]:not([hidden]),[aria-modal="true"]:not([hidden])',
+    )
+  )
+    return "open";
   const details = el.closest("details");
   if (details) return details.hasAttribute("open") ? "expanded" : "collapsed";
-  const pressed = el.getAttribute("aria-pressed") ?? el.getAttribute("aria-checked");
+  const pressed =
+    el.getAttribute("aria-pressed") ?? el.getAttribute("aria-checked");
   if (pressed === "true") return "selected";
   if (/(close|dismiss|collapse)/i.test(action.label)) return "closed";
   return "interaction";
@@ -2161,26 +2677,37 @@ function describeRecordedState(action: RecordAction, hint: string): string {
   }
 }
 
-async function captureRecordedSnapshot(): Promise<{ capture: Capture; layers: Map<Element, Layer> }> {
+async function captureRecordedSnapshot(): Promise<{
+  capture: Capture;
+  layers: Map<Element, Layer>;
+}> {
   const layers = new Map<Element, Layer>();
   const ctrl = new AbortController();
   recordingCaptureAbort = ctrl;
   try {
-    const capture = await captureSelection(captureRootsForScope(), ctrl.signal, () => {}, false, {
-      ...captureOptionsForScope({
-        depth: "deep",
-        deepCapture: true,
-        includeScrollable: prefs.includeScrollable,
-        nestedScrollables: prefs.includeScrollable,
-        includeHorizontalScrollables: prefs.includeScrollable && prefs.includeHorizontalScrollables,
-        includeVerticalScrollables: prefs.includeScrollable && prefs.includeVerticalScrollables,
-        loadLazyContent: false,
-        captureMapStates: false,
-        settle: false,
-        elementLayers: layers,
-        maxScrollDurationMs: Math.min(prefs.maxScrollDurationMs, 700),
-      }),
-    });
+    const capture = await captureSelection(
+      captureRootsForScope(),
+      ctrl.signal,
+      () => {},
+      false,
+      {
+        ...captureOptionsForScope({
+          depth: "deep",
+          deepCapture: true,
+          includeScrollable: prefs.includeScrollable,
+          nestedScrollables: prefs.includeScrollable,
+          includeHorizontalScrollables:
+            prefs.includeScrollable && prefs.includeHorizontalScrollables,
+          includeVerticalScrollables:
+            prefs.includeScrollable && prefs.includeVerticalScrollables,
+          loadLazyContent: false,
+          captureMapStates: false,
+          settle: false,
+          elementLayers: layers,
+          maxScrollDurationMs: Math.min(prefs.maxScrollDurationMs, 700),
+        }),
+      },
+    );
     return { capture, layers };
   } finally {
     if (recordingCaptureAbort === ctrl) recordingCaptureAbort = undefined;
@@ -2193,7 +2720,9 @@ async function runRecordedAction(action: RecordAction) {
   if (layerPath === undefined) {
     if (!safetyNoticeShown) {
       safetyNoticeShown = true;
-      toast.show("Action target was outside the captured scope; that interaction was not recorded.");
+      toast.show(
+        "Action target was outside the captured scope; that interaction was not recorded.",
+      );
     }
     return;
   }
@@ -2202,7 +2731,9 @@ async function runRecordedAction(action: RecordAction) {
     return;
   }
   if (recordingVariants.length >= 12) {
-    toast.show("Recorded state limit (12) reached. Stop recording to review the states.");
+    toast.show(
+      "Recorded state limit (12) reached. Stop recording to review the states.",
+    );
     return;
   }
   recordingBusy = true;
@@ -2228,7 +2759,8 @@ async function runRecordedAction(action: RecordAction) {
       recordingSigToVariant.set(signature, dest);
     }
     if (dest === action.sourceVariant) return;
-    const destLabel = dest === 0 ? "Default" : recordingVariants[dest - 1].label;
+    const destLabel =
+      dest === 0 ? "Default" : recordingVariants[dest - 1].label;
     const verb = action.trigger === "ON_HOVER" ? "Hover" : "Click";
     const duplicate = recordingTransitions.some(
       (transition) =>
@@ -2261,7 +2793,9 @@ async function runRecordedAction(action: RecordAction) {
     rebuildPayloadFromLastData();
   } catch (error) {
     if (!recordingCaptureAbort?.signal.aborted && recording) {
-      toast.show("Recorded state capture failed: " + String(error).slice(0, 140));
+      toast.show(
+        "Recorded state capture failed: " + String(error).slice(0, 140),
+      );
     }
   } finally {
     recordingBusy = false;
@@ -2271,7 +2805,11 @@ async function runRecordedAction(action: RecordAction) {
       pendingAfterBusy = undefined;
       if (recordingCurrent) {
         next.sourceVariant = recordingCurrent.variant;
-        next.layerPath = sourcePathForElement(recordingCurrent.layers, recordingCurrent.capture.root, next.target);
+        next.layerPath = sourcePathForElement(
+          recordingCurrent.layers,
+          recordingCurrent.capture.root,
+          next.target,
+        );
       }
       void runRecordedAction(next);
     }
@@ -2283,7 +2821,11 @@ function recordActionFor(
   targetEl: Element,
 ): RecordAction | undefined {
   if (!recording || !recordingReady || !recordingCurrent) return undefined;
-  const layerPath = sourcePathForElement(recordingCurrent.layers, recordingCurrent.capture.root, targetEl);
+  const layerPath = sourcePathForElement(
+    recordingCurrent.layers,
+    recordingCurrent.capture.root,
+    targetEl,
+  );
   if (layerPath === undefined) return undefined;
   const rawText = (
     targetEl.getAttribute("aria-label") ||
@@ -2297,7 +2839,11 @@ function recordActionFor(
     trigger,
     sourceVariant: recordingCurrent.variant,
     layerPath,
-    label: (rawText || readableElementLabel(targetEl) || targetEl.localName).slice(0, 64),
+    label: (
+      rawText ||
+      readableElementLabel(targetEl) ||
+      targetEl.localName
+    ).slice(0, 64),
     target: targetEl,
   };
 }
@@ -2349,8 +2895,10 @@ async function startRecording() {
         deepCapture: true,
         includeScrollable: prefs.includeScrollable,
         nestedScrollables: prefs.includeScrollable,
-        includeHorizontalScrollables: prefs.includeScrollable && prefs.includeHorizontalScrollables,
-        includeVerticalScrollables: prefs.includeScrollable && prefs.includeVerticalScrollables,
+        includeHorizontalScrollables:
+          prefs.includeScrollable && prefs.includeHorizontalScrollables,
+        includeVerticalScrollables:
+          prefs.includeScrollable && prefs.includeVerticalScrollables,
         loadLazyContent: prefs.loadLazyContent,
         captureMapStates: false,
         elementLayers: layers,
@@ -2361,14 +2909,23 @@ async function startRecording() {
     recordingBaseLayers = layers;
     recordingBaseSignature = stateSignature(base.root);
     recordingSigToVariant.set(recordingBaseSignature, 0);
-    recordingCurrent = { variant: 0, capture: base, layers, signature: recordingBaseSignature };
+    recordingCurrent = {
+      variant: 0,
+      capture: base,
+      layers,
+      signature: recordingBaseSignature,
+    };
     recordingReady = true;
     rebuildPayloadFromLastData();
-    toast.show("Recording interactions. Interact with the page, then press Stop & keep in the bar.");
+    toast.show(
+      "Recording interactions. Interact with the page, then press Stop & keep in the bar.",
+    );
   } catch (error) {
     if (recording) {
       finishRecording(false, true);
-      toast.show("Could not capture recording baseline: " + String(error).slice(0, 140));
+      toast.show(
+        "Could not capture recording baseline: " + String(error).slice(0, 140),
+      );
     }
   } finally {
     if (recordingCaptureAbort === ctrl) recordingCaptureAbort = undefined;
@@ -2393,11 +2950,13 @@ function recordNotice(message: string) {
 }
 
 function recordTargetBlocked(el: Element): string | null {
-  if (el.closest(RECORD_SENSITIVE)) return "Sensitive or editable fields are never recorded.";
+  if (el.closest(RECORD_SENSITIVE))
+    return "Sensitive or editable fields are never recorded.";
   const button = el.closest("button,input");
   if (button && button.closest("form")) {
     const type = (button.getAttribute("type") || "submit").toLowerCase();
-    if (type !== "button") return "Form submission controls are never recorded.";
+    if (type !== "button")
+      return "Form submission controls are never recorded.";
   }
   const anchor = el.closest("a[href]");
   if (anchor) {
@@ -2406,7 +2965,10 @@ function recordTargetBlocked(el: Element): string | null {
       return "Page-navigation links are skipped during recording.";
     }
   }
-  if (RECORD_DANGEROUS.test(el.getAttribute("aria-label") || "") || RECORD_DANGEROUS.test(el.textContent || "")) {
+  if (
+    RECORD_DANGEROUS.test(el.getAttribute("aria-label") || "") ||
+    RECORD_DANGEROUS.test(el.textContent || "")
+  ) {
     return "Payment, deletion and submission actions are never recorded.";
   }
   return null;
@@ -2414,12 +2976,17 @@ function recordTargetBlocked(el: Element): string | null {
 
 function eventInsidePicker(event: Event): boolean {
   if (event.target === host) return true;
-  if (typeof event.composedPath === "function" && event.composedPath().includes(host)) return true;
+  if (
+    typeof event.composedPath === "function" &&
+    event.composedPath().includes(host)
+  )
+    return true;
   return false;
 }
 
 function handleRecordClick(event: MouseEvent) {
-  if (!recording || !recordingReady || !event.isTrusted || event.button !== 0) return;
+  if (!recording || !recordingReady || !event.isTrusted || event.button !== 0)
+    return;
   if (eventInsidePicker(event) || !(event.target instanceof Element)) return;
   if (recordingBusy) return;
   const raw = event.target as Element;
@@ -2431,7 +2998,9 @@ function handleRecordClick(event: MouseEvent) {
   }
   const action = recordActionFor("ON_CLICK", interactive);
   if (!action) {
-    recordNotice("Action target was outside the captured scope; that interaction was not recorded.");
+    recordNotice(
+      "Action target was outside the captured scope; that interaction was not recorded.",
+    );
     return;
   }
   if (hoverRecordTimer) clearTimeout(hoverRecordTimer);
@@ -2463,14 +3032,21 @@ function handleRecordHover(event: PointerEvent) {
     pendingHoverAction = undefined;
     if (!pending || !recording || !recordingReady || recordingBusy) return;
     if (clickRecordTimer || pendingClickAction) return;
-    if (!pending.target.isConnected || !pending.target.matches(":hover")) return;
+    if (!pending.target.isConnected || !pending.target.matches(":hover"))
+      return;
     const fresh = recordActionFor("ON_HOVER", pending.target) ?? pending;
     void runRecordedAction(fresh);
   }, 420);
 }
 
 async function select(el: Element, retry = false, isFullOrVisible = false) {
-  if ((el !== target || prefs.scope !== "element") && (recording || recordingBase || recordingVariants.length || recordingTransitions.length)) {
+  if (
+    (el !== target || prefs.scope !== "element") &&
+    (recording ||
+      recordingBase ||
+      recordingVariants.length ||
+      recordingTransitions.length)
+  ) {
     clearRecordedStates();
   }
   target = el;
@@ -2478,6 +3054,17 @@ async function select(el: Element, retry = false, isFullOrVisible = false) {
     prefs.scope = "element";
   }
   updateCopyControls();
+  if (isFullOrVisible) {
+    job?.abort();
+    lastData = undefined;
+    payload = quickKey = "";
+    locked = true;
+    draw();
+    toast.show(
+      prefs.scope === "full" ? "Full page selected." : "Visible area selected.",
+    );
+    return;
+  }
   await runCapture(retry);
 }
 
@@ -2499,12 +3086,16 @@ async function retryIncludingHiddenText() {
   savePrefs();
   if (!target && prefs.scope === "element") return;
   await runCapture(false);
-  if (lastData) await executeTransfer(selectedViewports().length > 1 ? "plugin" : prefs.copyMode);
+  if (lastData) await executeTransfer(prefs.copyMode);
 }
 
 async function executeTransfer(kind: CopyMode, summaryPrefix = "") {
   const vps = selectedViewports();
-  const effectiveKind: CopyMode = vps.length > 1 ? "plugin" : kind;
+  const effectiveKind = kind;
+  if (kind === "quick" && vps.length > 1) {
+    showQuickUnsupportedPrompt("");
+    return;
+  }
   const single = vps.length === 1 && vps[0].id === "current";
   if (captureState && freshSession() && captureState.bundle) {
     if (effectiveKind === "quick") {
@@ -2523,10 +3114,18 @@ async function executeTransfer(kind: CopyMode, summaryPrefix = "") {
       await copyQuickToFigma(
         cap,
         signal,
-        { onResult: (res) => handleTransferResult("quick", res, summaryPrefix, captureState?.bundle, cap) },
+        {
+          onResult: (res) =>
+            handleTransferResult(
+              "quick",
+              res,
+              summaryPrefix,
+              captureState?.bundle,
+              cap,
+            ),
+        },
         {
           budget: prefs.clipboardMB * 1024 * 1024,
-          rasterizeSmallSvgs: true,
           fontMode: prefs.fontMode,
           context: copyWindowContext("quick"),
         },
@@ -2537,6 +3136,15 @@ async function executeTransfer(kind: CopyMode, summaryPrefix = "") {
     return;
   }
 
+  if (
+    single &&
+    !lastData &&
+    prefs.scope === "full" &&
+    document.querySelector("iframe,canvas")
+  ) {
+    startSession("start");
+    return;
+  }
   if (!single && vps.length > 0) {
     startSession("start");
     return;
@@ -2553,7 +3161,9 @@ async function executeTransfer(kind: CopyMode, summaryPrefix = "") {
     locked = false;
     draw();
     updateCopyControls();
-    toast.show("Selected element was removed from the page. Select an element first.");
+    toast.show(
+      "Selected element was removed from the page. Select an element first.",
+    );
     return;
   }
 
@@ -2576,10 +3186,12 @@ async function executeTransfer(kind: CopyMode, summaryPrefix = "") {
     await copyQuickToFigma(
       lastData,
       signal,
-      { onResult: (res) => handleTransferResult("quick", res, summaryPrefix, payload, lastData) },
+      {
+        onResult: (res) =>
+          handleTransferResult("quick", res, summaryPrefix, payload, lastData),
+      },
       {
         budget: prefs.clipboardMB * 1024 * 1024,
-        rasterizeSmallSvgs: true,
         fontMode: prefs.fontMode,
         context: copyWindowContext("quick"),
       },
@@ -2588,7 +3200,9 @@ async function executeTransfer(kind: CopyMode, summaryPrefix = "") {
   }
 
   if (!payload) {
-    toast.show("Capture produced no transferable payload. Select an element and try again.");
+    toast.show(
+      "Capture produced no transferable payload. Select an element and try again.",
+    );
     return;
   }
   await transferAsPluginBundle(payload, summaryPrefix);
@@ -2597,7 +3211,10 @@ async function executeTransfer(kind: CopyMode, summaryPrefix = "") {
 async function retryLastTransfer() {
   if (lastFailedTransfer === "quick" && (lastData || captureState?.bundle)) {
     await executeTransfer("quick");
-  } else if (lastFailedTransfer === "bundle" && (payload || captureState?.bundle)) {
+  } else if (
+    lastFailedTransfer === "bundle" &&
+    (payload || captureState?.bundle)
+  ) {
     await executeTransfer("plugin");
   }
 }
@@ -2627,7 +3244,11 @@ btn("sel-inspect").onclick = () => btn("inspect").click();
 btn("tool-select").onclick = () => {
   selectMode = !selectMode;
   btn("tool-select").setAttribute("aria-pressed", String(selectMode));
-  toast.show(selectMode ? "Select mode active." : "Browse mode active — interact with the page normally.");
+  toast.show(
+    selectMode
+      ? "Select mode active."
+      : "Browse mode active — interact with the page normally.",
+  );
   if (!selectMode) {
     hovered = undefined;
     draw();
@@ -2637,10 +3258,17 @@ btn("tool-select").onclick = () => {
 btn("inspect").onclick = () => {
   const open = togglePopover("#panel-inspector", "inspect");
   if (open) {
-    renderInspectorContent(shadow, target, inspectorTab, inspectorUnit, copyTextSnippet, (node) => {
-      history.length = 0;
-      void select(node);
-    });
+    renderInspectorContent(
+      shadow,
+      target,
+      inspectorTab,
+      inspectorUnit,
+      copyTextSnippet,
+      (node) => {
+        history.length = 0;
+        void select(node);
+      },
+    );
   }
 };
 btn("insp-close").onclick = () => closeAllPopovers();
@@ -2648,30 +3276,58 @@ btn("insp-tab-el").onclick = () => {
   inspectorTab = "el";
   btn("insp-tab-el").setAttribute("aria-pressed", "true");
   btn("insp-tab-page").setAttribute("aria-pressed", "false");
-  renderInspectorContent(shadow, target, inspectorTab, inspectorUnit, copyTextSnippet, (n) => void select(n));
+  renderInspectorContent(
+    shadow,
+    target,
+    inspectorTab,
+    inspectorUnit,
+    copyTextSnippet,
+    (n) => void select(n),
+  );
 };
 btn("insp-tab-page").onclick = () => {
   inspectorTab = "page";
   btn("insp-tab-el").setAttribute("aria-pressed", "false");
   btn("insp-tab-page").setAttribute("aria-pressed", "true");
-  renderInspectorContent(shadow, target, inspectorTab, inspectorUnit, copyTextSnippet, (n) => void select(n));
+  renderInspectorContent(
+    shadow,
+    target,
+    inspectorTab,
+    inspectorUnit,
+    copyTextSnippet,
+    (n) => void select(n),
+  );
 };
 btn("unit-toggle").onclick = () => {
   const order: LengthUnit[] = ["px", "rem", "em"];
   inspectorUnit = order[(order.indexOf(inspectorUnit) + 1) % order.length];
   btn("unit-toggle").textContent = inspectorUnit;
-  renderInspectorContent(shadow, target, inspectorTab, inspectorUnit, copyTextSnippet, (n) => void select(n));
+  renderInspectorContent(
+    shadow,
+    target,
+    inspectorTab,
+    inspectorUnit,
+    copyTextSnippet,
+    (n) => void select(n),
+  );
 };
 
 const activateMeasure = () => {
   measureMode = !measureMode;
   if (measureMode) closeAllPopovers();
   btn("tool-measure").setAttribute("aria-pressed", String(measureMode));
-  toast.show(measureMode ? "Measure active — hover elements to inspect distances." : "Measure off.");
+  toast.show(
+    measureMode
+      ? "Measure active — hover elements to inspect distances."
+      : "Measure off.",
+  );
   draw();
 };
 btn("tool-measure").onclick = activateMeasure;
-btn("ovf-measure").onclick = () => { closeAllPopovers(); activateMeasure(); };
+btn("ovf-measure").onclick = () => {
+  closeAllPopovers();
+  activateMeasure();
+};
 
 const openColors = () => {
   const open = togglePopover("#popover-colors", "tool-colors");
@@ -2681,7 +3337,11 @@ btn("tool-colors").onclick = openColors;
 btn("ovf-colors").onclick = openColors;
 btn("color-close").onclick = () => closeAllPopovers();
 btn("color-eyedropper").onclick = async () => {
-  const Ctor = (window as unknown as { EyeDropper?: new () => { open: () => Promise<{ sRGBHex: string }> } }).EyeDropper;
+  const Ctor = (
+    window as unknown as {
+      EyeDropper?: new () => { open: () => Promise<{ sRGBHex: string }> };
+    }
+  ).EyeDropper;
   if (!Ctor) {
     toast.show("EyeDropper unavailable in this browser.");
     return;
@@ -2693,28 +3353,76 @@ btn("color-eyedropper").onclick = async () => {
     toast.show("Eyedropper cancelled.");
   }
 };
-btn("color-exp-css").onclick = () => copyTextSnippet(formatTokensExport(colorInventory ?? renderColorsPanel(shadow, target, copyTextSnippet), "css"), "CSS tokens");
-btn("color-exp-json").onclick = () => copyTextSnippet(formatTokensExport(colorInventory ?? renderColorsPanel(shadow, target, copyTextSnippet), "json"), "JSON tokens");
-btn("color-exp-tw").onclick = () => copyTextSnippet(formatTokensExport(colorInventory ?? renderColorsPanel(shadow, target, copyTextSnippet), "tailwind"), "Tailwind config");
+btn("color-exp-css").onclick = () =>
+  copyTextSnippet(
+    formatTokensExport(
+      colorInventory ?? renderColorsPanel(shadow, target, copyTextSnippet),
+      "css",
+    ),
+    "CSS tokens",
+  );
+btn("color-exp-json").onclick = () =>
+  copyTextSnippet(
+    formatTokensExport(
+      colorInventory ?? renderColorsPanel(shadow, target, copyTextSnippet),
+      "json",
+    ),
+    "JSON tokens",
+  );
+btn("color-exp-tw").onclick = () =>
+  copyTextSnippet(
+    formatTokensExport(
+      colorInventory ?? renderColorsPanel(shadow, target, copyTextSnippet),
+      "tailwind",
+    ),
+    "Tailwind config",
+  );
 
 const openAssets = () => {
   const open = togglePopover("#popover-assets", "tool-assets");
-  if (open) discoveredAssets = renderAssetsPanel(shadow, assetFilter, (markup, name) => copyTextSnippet(markup, name));
+  if (open)
+    discoveredAssets = renderAssetsPanel(shadow, assetFilter, (markup, name) =>
+      copyTextSnippet(markup, name),
+    );
 };
 btn("tool-assets").onclick = openAssets;
 btn("ovf-assets").onclick = openAssets;
 btn("asset-close").onclick = () => closeAllPopovers();
-for (const fBtn of shadow.querySelectorAll<HTMLButtonElement>("[data-asset-filter]")) {
+for (const fBtn of shadow.querySelectorAll<HTMLButtonElement>(
+  "[data-asset-filter]",
+)) {
   fBtn.onclick = () => {
     assetFilter = fBtn.dataset.assetFilter as typeof assetFilter;
-    for (const b of shadow.querySelectorAll<HTMLButtonElement>("[data-asset-filter]"))
+    for (const b of shadow.querySelectorAll<HTMLButtonElement>(
+      "[data-asset-filter]",
+    ))
       b.setAttribute("aria-pressed", String(b === fBtn));
-    discoveredAssets = renderAssetsPanel(shadow, assetFilter, (markup, name) => copyTextSnippet(markup, name));
+    discoveredAssets = renderAssetsPanel(shadow, assetFilter, (markup, name) =>
+      copyTextSnippet(markup, name),
+    );
   };
 }
 btn("asset-download-all").onclick = () => {
-  const items = discoveredAssets.length ? discoveredAssets : renderAssetsPanel(shadow, assetFilter);
-  const blob = new Blob([JSON.stringify(items.map(({ name, kind, format, width, height, downloadName }) => ({ name, kind, format, width, height, downloadName })), null, 2)], { type: "application/json" });
+  const items = discoveredAssets.length
+    ? discoveredAssets
+    : renderAssetsPanel(shadow, assetFilter);
+  const blob = new Blob(
+    [
+      JSON.stringify(
+        items.map(({ name, kind, format, width, height, downloadName }) => ({
+          name,
+          kind,
+          format,
+          width,
+          height,
+          downloadName,
+        })),
+        null,
+        2,
+      ),
+    ],
+    { type: "application/json" },
+  );
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = "to-figma-assets-manifest.json";
@@ -2734,8 +3442,16 @@ btn("vp-more").onclick = () => {
   renderViewportPopover();
 };
 btn("vp-all").onclick = () => {
-  const shown = prefs.showAllViewports ? VIEWPORT_PRESETS.map((p) => p.id) : ["desktop", "tablet-portrait", "mobile"];
-  prefs.selected.splice(0, prefs.selected.length, "current", ...shown, ...(prefs.showAllViewports && prefs.custom.on ? ["custom"] : []));
+  const shown = prefs.showAllViewports
+    ? VIEWPORT_PRESETS.map((p) => p.id)
+    : ["desktop", "tablet-portrait", "mobile"];
+  prefs.selected.splice(
+    0,
+    prefs.selected.length,
+    "current",
+    ...shown,
+    ...(prefs.showAllViewports && prefs.custom.on ? ["custom"] : []),
+  );
   savePrefs();
   renderViewportPopover();
 };
@@ -2752,7 +3468,9 @@ btn("vp-preview-btn").onclick = () => {
     stage.replaceChildren();
     return;
   }
-  const vps = selectedViewports().filter((v) => v.id !== "current").slice(0, 3);
+  const vps = selectedViewports()
+    .filter((v) => v.id !== "current")
+    .slice(0, 3);
   if (!vps.length) {
     stage.textContent = "Select Desktop, Tablet, or Mobile presets to preview.";
     return;
@@ -2760,16 +3478,19 @@ btn("vp-preview-btn").onclick = () => {
   stage.replaceChildren(
     ...vps.map((vp) => {
       const card = document.createElement("div");
-      card.style.cssText = "flex:none;border:1px solid var(--ui-border);border-radius:8px;overflow:hidden;background:var(--ui-bg)";
+      card.style.cssText =
+        "flex:none;border:1px solid var(--ui-border);border-radius:8px;overflow:hidden;background:var(--ui-bg)";
       const head = document.createElement("div");
-      head.style.cssText = "padding:3px 6px;font-size:11px;border-bottom:1px solid var(--ui-border)";
+      head.style.cssText =
+        "padding:3px 6px;font-size:11px;border-bottom:1px solid var(--ui-border)";
       head.textContent = `${vp.label} (${vp.width}×${vp.height})`;
       const scale = Math.min(0.24, 180 / Math.max(240, vp.width));
       const wrap = document.createElement("div");
       wrap.style.cssText = `width:${Math.round(vp.width * scale)}px;height:${Math.round(vp.height * scale)}px;overflow:hidden`;
       if (location.protocol === "file:") {
         wrap.textContent = "Live iframe preview unavailable on file://";
-        wrap.style.cssText += ";padding:6px;font-size:11px;color:var(--ui-muted)";
+        wrap.style.cssText +=
+          ";padding:6px;font-size:11px;color:var(--ui-muted)";
       } else {
         const frame = document.createElement("iframe");
         frame.src = location.href;
@@ -2804,7 +3525,9 @@ btn("recapture").onclick = () => {
 };
 btn("discard").onclick = () => {
   if (captureState) {
-    try { sessionPort?.postMessage({ type: "discard", sessionId: captureState.id }); } catch {}
+    try {
+      sessionPort?.postMessage({ type: "discard", sessionId: captureState.id });
+    } catch {}
   }
   captureState = undefined;
   retryIds = [];
@@ -2817,8 +3540,17 @@ btn("discard").onclick = () => {
 
 // Unified Copy split action & explicit Copy panel
 const triggerPrimaryCopy = () => {
-  const effective: CopyMode = selectedViewports().length > 1 ? "plugin" : prefs.copyMode;
-  void executeTransfer(effective);
+  if (prefs.copyMode === "quick" && selectedViewports().length > 1) {
+    showQuickUnsupportedPrompt("");
+    return;
+  }
+  // A new Copy reads the live page. Retry, Save and History explicitly use prepared data.
+  if (!recordingBase && !recordingVariants.length) {
+    captureState = undefined;
+    lastData = undefined;
+    quickKey = "";
+  }
+  void executeTransfer(prefs.copyMode);
 };
 copyPrimary.onclick = (e) => {
   if (!e.isTrusted || running) return;
@@ -2846,7 +3578,12 @@ btn("capture-menu-more").onclick = () => {
   togglePopover("#popover-copy", "copy-chevron");
 };
 btn("capture-menu-go").onclick = (e) => {
-  if (!e.isTrusted || running || (e.currentTarget as HTMLButtonElement).disabled) return;
+  if (
+    !e.isTrusted ||
+    running ||
+    (e.currentTarget as HTMLButtonElement).disabled
+  )
+    return;
   closeAllPopovers();
   triggerPrimaryCopy();
 };
@@ -2867,8 +3604,7 @@ btn("warn-switch-adv").onclick = () => {
   savePrefs();
   updateCopyControls();
   closeAllPopovers();
-  if (payload) void transferAsPluginBundle(payload, "");
-  else void executeTransfer("plugin");
+  switchToDeepCapture();
 };
 btn("scope-element").onclick = () => {
   clearRecordedStates();
@@ -2940,13 +3676,20 @@ btn("download").onclick = () => {
 // More menu (Tools, History, Settings, Localhost Bridge)
 {
   const h = location.hostname.toLowerCase();
-  const isLocal = h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]" || location.protocol === "file:";
+  const isLocal =
+    h === "localhost" ||
+    h === "127.0.0.1" ||
+    h === "::1" ||
+    h === "[::1]" ||
+    location.protocol === "file:";
   btn("bridge-btn").hidden = !isLocal;
 }
 btn("bridge-btn").onclick = async (e) => {
   if (!e.isTrusted) return;
   const r = await chrome.runtime.sendMessage({ type: "open-pair" });
-  toast.show(r?.ok ? "Pair browser tab in the popup window." : "Unable to open pairing.");
+  toast.show(
+    r?.ok ? "Pair browser tab in the popup window." : "Unable to open pairing.",
+  );
 };
 btn("more-btn").onclick = () => {
   const open = togglePopover("#popover-more", "more-btn");
@@ -2967,9 +3710,17 @@ for (const [tabId, paneId] of [
   ["more-tab-settings", "more-pane-settings"],
 ] as const) {
   btn(tabId).onclick = () => {
-    for (const tid of ["more-tab-tools", "more-tab-history", "more-tab-settings"])
+    for (const tid of [
+      "more-tab-tools",
+      "more-tab-history",
+      "more-tab-settings",
+    ])
       btn(tid).setAttribute("aria-pressed", String(tid === tabId));
-    for (const pid of ["more-pane-tools", "more-pane-history", "more-pane-settings"])
+    for (const pid of [
+      "more-pane-tools",
+      "more-pane-history",
+      "more-pane-settings",
+    ])
       get(`#${pid}`).hidden = pid !== paneId;
     if (paneId === "more-pane-history") renderHistoryList();
   };
@@ -2984,10 +3735,23 @@ function renderGridOverlay() {
     overlay.replaceChildren();
     return;
   }
-  const cols = Math.max(1, Math.min(24, Number(get<HTMLInputElement>("#grid-cols").value) || 12));
-  const gutter = Math.max(0, Math.min(64, Number(get<HTMLInputElement>("#grid-gutter").value) || 16));
-  const margin = Math.max(0, Math.min(200, Number(get<HTMLInputElement>("#grid-margin").value) || 24));
-  const opacity = Math.max(5, Math.min(80, Number(get<HTMLInputElement>("#grid-opacity").value) || 14)) / 100;
+  const cols = Math.max(
+    1,
+    Math.min(24, Number(get<HTMLInputElement>("#grid-cols").value) || 12),
+  );
+  const gutter = Math.max(
+    0,
+    Math.min(64, Number(get<HTMLInputElement>("#grid-gutter").value) || 16),
+  );
+  const margin = Math.max(
+    0,
+    Math.min(200, Number(get<HTMLInputElement>("#grid-margin").value) || 24),
+  );
+  const opacity =
+    Math.max(
+      5,
+      Math.min(80, Number(get<HTMLInputElement>("#grid-opacity").value) || 14),
+    ) / 100;
   overlay.style.cssText = `position:fixed;inset:0;pointer-events:none;z-index:0;display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));gap:${gutter}px;padding:0 ${margin}px;`;
   overlay.replaceChildren(
     ...Array.from({ length: cols }, () => {
@@ -2998,10 +3762,18 @@ function renderGridOverlay() {
   );
 }
 btn("grid-toggle").onclick = () => {
-  btn("grid-toggle").setAttribute("aria-pressed", String(btn("grid-toggle").getAttribute("aria-pressed") !== "true"));
+  btn("grid-toggle").setAttribute(
+    "aria-pressed",
+    String(btn("grid-toggle").getAttribute("aria-pressed") !== "true"),
+  );
   renderGridOverlay();
 };
-for (const gid of ["#grid-cols", "#grid-gutter", "#grid-margin", "#grid-opacity"])
+for (const gid of [
+  "#grid-cols",
+  "#grid-gutter",
+  "#grid-margin",
+  "#grid-opacity",
+])
   get(gid).addEventListener("input", renderGridOverlay);
 
 btn("anim-btn").onclick = () => {
@@ -3012,11 +3784,21 @@ btn("anim-btn").onclick = () => {
   if (!open) return;
   const anim = inspectElementAnimations(target || document.body);
   const rows: Array<[string, string]> = [
-    ...anim.transitions.map((t): [string, string] => [`Transition (${t.property})`, `${t.duration} · ${t.timing}`]),
-    ...anim.cssAnimations.map((a): [string, string] => [`Keyframes ${a.name}`, `${a.duration} · ${a.timing}`]),
-    ...anim.waapi.map((w): [string, string] => [`WAAPI ${w.animationName}`, `${w.durationMs}ms`]),
+    ...anim.transitions.map((t): [string, string] => [
+      `Transition (${t.property})`,
+      `${t.duration} · ${t.timing}`,
+    ]),
+    ...anim.cssAnimations.map((a): [string, string] => [
+      `Keyframes ${a.name}`,
+      `${a.duration} · ${a.timing}`,
+    ]),
+    ...anim.waapi.map((w): [string, string] => [
+      `WAAPI ${w.animationName}`,
+      `${w.durationMs}ms`,
+    ]),
   ];
-  if (!rows.length) rows.push(["Motion", "No transitions or animations on selection."]);
+  if (!rows.length)
+    rows.push(["Motion", "No transitions or animations on selection."]);
   animBox.replaceChildren(
     ...rows.map(([k, v]) => {
       const r = document.createElement("div");
@@ -3028,7 +3810,10 @@ btn("anim-btn").onclick = () => {
 };
 
 function renderCodePreview() {
-  get("#code-pre").textContent = generateCodeSnippet(target || document.body, activeCodeFormat);
+  get("#code-pre").textContent = generateCodeSnippet(
+    target || document.body,
+    activeCodeFormat,
+  );
 }
 btn("code-btn").onclick = () => {
   const open = btn("code-btn").getAttribute("aria-pressed") !== "true";
@@ -3039,13 +3824,17 @@ btn("code-btn").onclick = () => {
 for (const b of shadow.querySelectorAll<HTMLButtonElement>("[data-code-fmt]")) {
   b.onclick = () => {
     activeCodeFormat = b.dataset.codeFmt as CodeExportFormat;
-    for (const other of shadow.querySelectorAll<HTMLButtonElement>("[data-code-fmt]"))
+    for (const other of shadow.querySelectorAll<HTMLButtonElement>(
+      "[data-code-fmt]",
+    ))
       other.setAttribute("aria-pressed", String(other === b));
     renderCodePreview();
   };
 }
-btn("code-copy").onclick = () => copyTextSnippet(get("#code-pre").textContent || "", activeCodeFormat);
-btn("code-download").onclick = () => downloadCodeSnippet(get("#code-pre").textContent || "", activeCodeFormat);
+btn("code-copy").onclick = () =>
+  copyTextSnippet(get("#code-pre").textContent || "", activeCodeFormat);
+btn("code-download").onclick = () =>
+  downloadCodeSnippet(get("#code-pre").textContent || "", activeCodeFormat);
 btn("preview-btn").onclick = () => {
   const box = get("#panel-preview");
   box.hidden = !box.hidden;
@@ -3073,10 +3862,16 @@ btn("theme-capture-btn").onclick = async (e) => {
   const hadDark = rootEl.classList.contains("dark");
   const origBg = getComputedStyle(document.body || rootEl).backgroundColor;
   const ctrl = new AbortController();
-  const baseCap = await captureSelection([targetEl], ctrl.signal, () => {}, false, {
-    suppliedFiles,
-    ...captureOptionsForScope({ captureMapStates: false }),
-  });
+  const baseCap = await captureSelection(
+    [targetEl],
+    ctrl.signal,
+    () => {},
+    false,
+    {
+      suppliedFiles,
+      ...captureOptionsForScope({ captureMapStates: false }),
+    },
+  );
   let altCap: Capture | undefined;
   let altLabel = "Alternate theme";
   try {
@@ -3084,15 +3879,24 @@ btn("theme-capture-btn").onclick = async (e) => {
     altLabel = wantsLight ? "Light theme" : "Dark theme";
     rootEl.setAttribute("data-theme", wantsLight ? "light" : "dark");
     rootEl.classList.toggle("dark", !wantsLight);
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    await new Promise((r) =>
+      requestAnimationFrame(() => requestAnimationFrame(r)),
+    );
     if (getComputedStyle(document.body || rootEl).backgroundColor !== origBg) {
-      altCap = await captureSelection([targetEl], ctrl.signal, () => {}, false, {
-        suppliedFiles,
-        ...captureOptionsForScope({ captureMapStates: false }),
-      });
+      altCap = await captureSelection(
+        [targetEl],
+        ctrl.signal,
+        () => {},
+        false,
+        {
+          suppliedFiles,
+          ...captureOptionsForScope({ captureMapStates: false }),
+        },
+      );
     }
   } finally {
-    if (hadAttr && origAttr !== null) rootEl.setAttribute("data-theme", origAttr);
+    if (hadAttr && origAttr !== null)
+      rootEl.setAttribute("data-theme", origAttr);
     else rootEl.removeAttribute("data-theme");
     rootEl.classList.toggle("dark", hadDark);
   }
@@ -3102,7 +3906,10 @@ btn("theme-capture-btn").onclick = async (e) => {
   }
   lastData = combineCaptureVariants(
     [
-      { label: origAttr === "dark" || hadDark ? "Dark theme" : "Light theme", capture: baseCap },
+      {
+        label: origAttr === "dark" || hadDark ? "Dark theme" : "Light theme",
+        capture: baseCap,
+      },
       { label: altLabel, capture: altCap },
     ],
     undefined,
@@ -3115,7 +3922,10 @@ btn("theme-capture-btn").onclick = async (e) => {
   void saveHistoryEntry({
     title: `${document.title || "Page"} (Light + Dark)`,
     url: sanitizeSourceUrl(location.href) || "local",
-    viewport: lastData.meta?.viewport ?? { width: window.innerWidth, height: window.innerHeight },
+    viewport: lastData.meta?.viewport ?? {
+      width: window.innerWidth,
+      height: window.innerHeight,
+    },
     layers: counts.layers,
     texts: counts.texts,
     bundle: payload,
@@ -3128,26 +3938,52 @@ btn("theme-capture-btn").onclick = async (e) => {
 };
 
 btn("exit").onclick = stop;
-btn("retry").onclick = (e) => { if (e.isTrusted && target) void runCapture(true); };
-scrollOpt.onchange = () => { clearRecordedStates(true); prefs.includeScrollable = scrollOpt.checked; savePrefs(); updateCopyControls(); if (target) void runCapture(); };
-mapStatesInput.onchange = () => { clearRecordedStates(true); prefs.mapStates = mapStatesInput.checked; savePrefs(); updateCopyControls(); if (target) void runCapture(); };
-hiddenOpacityInput.onchange = () => { clearRecordedStates(true); prefs.includeHiddenOpacity0 = hiddenOpacityInput.checked; savePrefs(); if (target) void runCapture(); };
+btn("retry").onclick = (e) => {
+  if (e.isTrusted && target) void runCapture(true);
+};
+scrollOpt.onchange = () => {
+  clearRecordedStates(true);
+  prefs.includeScrollable = scrollOpt.checked;
+  savePrefs();
+  updateCopyControls();
+  if (target) void runCapture();
+};
+mapStatesInput.onchange = () => {
+  clearRecordedStates(true);
+  prefs.mapStates = mapStatesInput.checked;
+  savePrefs();
+  updateCopyControls();
+  if (target) void runCapture();
+};
+hiddenOpacityInput.onchange = () => {
+  clearRecordedStates(true);
+  prefs.includeHiddenOpacity0 = hiddenOpacityInput.checked;
+  savePrefs();
+  if (target) void runCapture();
+};
 
 // Deep capture and recording controls
-get<HTMLButtonElement>("#record-start").onclick = () => { void startRecording(); };
+get<HTMLButtonElement>("#record-start").onclick = () => {
+  void startRecording();
+};
 get<HTMLButtonElement>("#record-stop").onclick = () => finishRecording(true);
 get<HTMLButtonElement>("#record-discard").onclick = () => {
   if (recording) {
     finishRecording(false);
     return;
   }
-  const had = !!recordingBase || recordingVariants.length > 0 || recordingTransitions.length > 0;
+  const had =
+    !!recordingBase ||
+    recordingVariants.length > 0 ||
+    recordingTransitions.length > 0;
   clearRecordedStates();
   if (had) toast.show("Recorded interaction states discarded.");
   updateCopyControls();
 };
-get<HTMLButtonElement>("#record-bar-stop").onclick = () => finishRecording(true);
-get<HTMLButtonElement>("#record-bar-discard").onclick = () => finishRecording(false);
+get<HTMLButtonElement>("#record-bar-stop").onclick = () =>
+  finishRecording(true);
+get<HTMLButtonElement>("#record-bar-discard").onclick = () =>
+  finishRecording(false);
 for (const [id, key] of [
   ["#deep-horizontal", "includeHorizontalScrollables"],
   ["#deep-vertical", "includeVerticalScrollables"],
@@ -3190,14 +4026,21 @@ for (const privId of ["#priv-emails", "#priv-tokens"]) {
     if (target) void runCapture();
   };
 }
-allowFrameInput.onchange = () => { prefs.allowFrame = allowFrameInput.checked; savePrefs(); updateCopyControls(); };
+allowFrameInput.onchange = () => {
+  prefs.allowFrame = allowFrameInput.checked;
+  savePrefs();
+  updateCopyControls();
+};
 get("#clipboard-budget").addEventListener("change", () => {
   const el = get<HTMLInputElement>("#clipboard-budget");
   prefs.clipboardMB = Math.min(128, Math.max(1, Number(el.value) || 24));
   el.value = String(prefs.clipboardMB);
   savePrefs();
 });
-for (const [element, key, floor] of [[maxScrollEl, "maxScrollExtent", 400], [maxNodesEl, "maxNodes", 50]] as const) {
+for (const [element, key, floor] of [
+  [maxScrollEl, "maxScrollExtent", 400],
+  [maxNodesEl, "maxNodes", 50],
+] as const) {
   element.addEventListener("change", () => {
     clearRecordedStates(true);
     prefs[key] = Math.max(floor, Number(element.value) || floor);
@@ -3206,7 +4049,11 @@ for (const [element, key, floor] of [[maxScrollEl, "maxScrollExtent", 400], [max
     if (target) void runCapture();
   });
 }
-for (const [id, key] of [["#vp-custom-on", "on"], ["#vp-custom-w", "width"], ["#vp-custom-h", "height"]] as const) {
+for (const [id, key] of [
+  ["#vp-custom-on", "on"],
+  ["#vp-custom-w", "width"],
+  ["#vp-custom-h", "height"],
+] as const) {
   get<HTMLInputElement>(id).addEventListener("change", (ev) => {
     const input = ev.target as HTMLInputElement;
     if (key === "on") {
@@ -3228,9 +4075,18 @@ for (const [id, key] of [["#vp-custom-on", "on"], ["#vp-custom-w", "width"], ["#
     reflectViewportSelection();
   });
 }
-for (const [id, key] of [["#sc-select", "select"], ["#sc-inspect", "inspect"], ["#sc-measure", "measure"], ["#sc-colors", "colors"], ["#sc-quick", "quickCopy"]] as const) {
+for (const [id, key] of [
+  ["#sc-select", "select"],
+  ["#sc-inspect", "inspect"],
+  ["#sc-measure", "measure"],
+  ["#sc-colors", "colors"],
+  ["#sc-quick", "quickCopy"],
+] as const) {
   get<HTMLInputElement>(id).addEventListener("change", (ev) => {
-    const val = ((ev.target as HTMLInputElement).value || "").trim().toLowerCase().slice(0, 1);
+    const val = ((ev.target as HTMLInputElement).value || "")
+      .trim()
+      .toLowerCase()
+      .slice(0, 1);
     if (!val) return;
     activeShortcuts = { ...activeShortcuts, [key]: val };
     (ev.target as HTMLInputElement).value = val;
@@ -3242,8 +4098,12 @@ btn("onboard-dismiss").onclick = () => {
   get("#onboard-bar").hidden = true;
   void markOnboardingSeen();
 };
-void loadOnboardingSeen().then((seen) => { if (!seen) get("#onboard-bar").hidden = false; });
-void loadHistory().then((list) => { cachedHistory = list; });
+void loadOnboardingSeen().then((seen) => {
+  if (!seen) get("#onboard-bar").hidden = false;
+});
+void loadHistory().then((list) => {
+  cachedHistory = list;
+});
 void loadShortcuts().then((sc) => {
   activeShortcuts = sc;
   get<HTMLInputElement>("#sc-select").value = sc.select;
@@ -3260,7 +4120,8 @@ updateCopyControls();
 
 // Chrome background worker messaging (viewport runner & iframe capture)
 if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
-  let active: { id: string; ctrl: AbortController; done: Promise<void> } | undefined;
+  let active:
+    { id: string; ctrl: AbortController; done: Promise<void> } | undefined;
   let saved: { id: string; offsets: [Element, number, number][] } | undefined;
   const restoredIds = new Set<string>();
   function restore(id: string) {
@@ -3270,14 +4131,23 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
     for (const [el, x, y] of offsets)
       if (el.isConnected && (el.scrollTop !== y || el.scrollLeft !== x))
         el.scrollTo({ left: x, top: y, behavior: "instant" });
-    const ok = offsets.every(([el, x, y]) => el.isConnected && Math.abs(el.scrollLeft - x) < 1 && Math.abs(el.scrollTop - y) < 1);
+    const ok = offsets.every(
+      ([el, x, y]) =>
+        el.isConnected &&
+        Math.abs(el.scrollLeft - x) < 1 &&
+        Math.abs(el.scrollTop - y) < 1,
+    );
     if (ok) {
       saved = undefined;
       restoredIds.add(id);
     }
     return ok;
   }
-  const listener = (msg: any, sender: chrome.runtime.MessageSender, reply: (o: any) => void) => {
+  const listener = (
+    msg: any,
+    sender: chrome.runtime.MessageSender,
+    reply: (o: any) => void,
+  ) => {
     if (sender.id !== chrome.runtime.id) return;
     const id = msg?.requestId;
     if (msg?.type === "read-metrics") {
@@ -3299,7 +4169,9 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
     }
     if (msg?.type === "confirm-rendered-surface") {
       const current = active;
-      reply({ ok: !!current && current.id === id && !current.ctrl.signal.aborted });
+      reply({
+        ok: !!current && current.id === id && !current.ctrl.signal.aborted,
+      });
       return;
     }
     if (msg?.type === "cancel-capture") {
@@ -3316,8 +4188,14 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
       restoredIds.delete(id);
       const offsets: [Element, number, number][] = [];
       for (const el of document.querySelectorAll("*"))
-        if (el.scrollTop || el.scrollLeft) offsets.push([el, el.scrollLeft, el.scrollTop]);
-      if (window.scrollX || window.scrollY) offsets.push([document.documentElement, window.scrollX, window.scrollY]);
+        if (el.scrollTop || el.scrollLeft)
+          offsets.push([el, el.scrollLeft, el.scrollTop]);
+      if (window.scrollX || window.scrollY)
+        offsets.push([
+          document.documentElement,
+          window.scrollX,
+          window.scrollY,
+        ]);
       saved = { id, offsets };
       reply({ ok: true });
       return;
@@ -3326,7 +4204,8 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
       reply({ ok: restore(id) });
       return;
     }
-    if (!["capture-live-tab", "capture-iframe-viewport"].includes(msg?.type)) return;
+    if (!["capture-live-tab", "capture-iframe-viewport"].includes(msg?.type))
+      return;
     if (active || saved?.id !== id) {
       reply({ ok: false, error: "Capture already running or cancelled." });
       return;
@@ -3335,18 +4214,28 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
     let settle!: () => void;
     active = { id, ctrl, done: new Promise<void>((r) => (settle = r)) };
     const url = location.href;
-    const outlines = Array.from(shadow.querySelectorAll<HTMLElement>("#box,#multi,#hover-box,#parent-box,#hud,#sel-bar,#measure-svg,#grid-overlay"));
-    for (const node of outlines) node.style.setProperty("visibility", "hidden", "important");
+    const outlines = Array.from(
+      shadow.querySelectorAll<HTMLElement>(
+        "#box,#multi,#hover-box,#parent-box,#hud,#sel-bar,#measure-svg,#grid-overlay",
+      ),
+    );
+    for (const node of outlines)
+      node.style.setProperty("visibility", "hidden", "important");
     async function run() {
-      const opts = { ...msg.options, requestId: id, visible: msg.scope?.mode === "visible" };
+      const opts = {
+        ...msg.options,
+        requestId: id,
+        visible: msg.scope?.mode === "visible",
+      };
       const targetWarnings: string[] = [];
       if ((await routeKey(url)) !== msg.key) throw Error("Wrong page");
       const signal = ctrl.signal;
-      await stable(window, signal);
       signal.throwIfAborted();
       if (location.href !== url) throw Error("Tab navigated");
       const targets: Element[] = [];
-      for (const ref of msg.type === "capture-live-tab" ? msg.scope?.targets || [] : []) {
+      for (const ref of msg.type === "capture-live-tab"
+        ? msg.scope?.targets || []
+        : []) {
         const found = resolveTarget(document, ref);
         if (!found.ok) throw Error(found.reason);
         if (found.warning) targetWarnings.push(found.warning);
@@ -3354,7 +4243,11 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
       }
       const roots = targets.length ? targets : [document.body];
       const readSurface: import("./surface").ReadSurface = async (crop) => {
-        const data = await chrome.runtime.sendMessage({ type: "read-rendered-surface", requestId: id, crop });
+        const data = await chrome.runtime.sendMessage({
+          type: "read-rendered-surface",
+          requestId: id,
+          crop,
+        });
         return typeof data === "string" ? data : undefined;
       };
       const hideSurfaceOverlay = () => {
@@ -3369,9 +4262,18 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
               readSurface,
               hideSurfaceOverlay,
             })
-          : await captureViewportInIframe(msg.width, msg.height, signal, () => {}, false, { ...opts, readSurface, hideSurfaceOverlay }, msg.scope);
+          : await captureViewportInIframe(
+              msg.width,
+              msg.height,
+              signal,
+              () => {},
+              false,
+              { ...opts, readSurface, hideSurfaceOverlay },
+              msg.scope,
+            );
       signal.throwIfAborted();
-      if (location.href !== url || cap.meta?.routeKey !== msg.key) throw Error("Tab navigated during capture");
+      if (location.href !== url || cap.meta?.routeKey !== msg.key)
+        throw Error("Tab navigated during capture");
       if (targetWarnings.length) cap.warnings.push(...targetWarnings);
       return cap;
     }
@@ -3381,7 +4283,10 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
         settle();
         for (const node of outlines) node.style.removeProperty("visibility");
       })
-      .then((capture) => reply({ ok: true, capture }), (e) => reply({ ok: false, error: String(e) }));
+      .then(
+        (capture) => reply({ ok: true, capture }),
+        (e) => reply({ ok: false, error: String(e) }),
+      );
     return true;
   };
   chrome.runtime.onMessage.addListener(listener);
@@ -3398,46 +4303,73 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
 
 // Page pointer/keyboard handlers
 const capOpts = { capture: true, signal: lifetime.signal };
-window.addEventListener("pointermove", (e) => {
-  if (recording) return;
-  if (!selectMode && !measureMode) return;
-  pointerX = e.clientX;
-  pointerY = e.clientY;
-  if (e.target instanceof Element && e.target !== host) {
-    hovered = smartTarget(e.target, e.altKey);
-    if (!locked && selectMode) target = hovered;
-    scheduleDraw();
-  }
-}, capOpts);
-
-for (const type of ["pointerdown", "mousedown", "mouseup", "pointerup", "click"]) {
-  window.addEventListener(type, (e) => {
-    if (recording || !selectMode || running || !e.isTrusted || !(e.target instanceof Element) || e.target === host) return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    if (type === "click" && e instanceof MouseEvent) {
-      const picked = smartTarget(e.target, e.altKey);
-      prefs.scope = "element";
-      if (e.shiftKey && target) {
-        const i = extras.indexOf(picked);
-        if (i >= 0) extras.splice(i, 1);
-        else if (picked !== target) extras.push(picked);
-        updateCopyControls();
-        void runCapture();
-      } else {
-        extras.length = 0;
-        history.length = 0;
-        void select(picked);
-      }
+window.addEventListener(
+  "pointermove",
+  (e) => {
+    if (recording) return;
+    if (!selectMode && !measureMode) return;
+    pointerX = e.clientX;
+    pointerY = e.clientY;
+    if (e.target instanceof Element && e.target !== host) {
+      hovered = smartTarget(e.target, e.altKey);
+      if (!locked && selectMode) target = hovered;
+      scheduleDraw();
     }
-  }, capOpts);
+  },
+  capOpts,
+);
+
+for (const type of [
+  "pointerdown",
+  "mousedown",
+  "mouseup",
+  "pointerup",
+  "click",
+]) {
+  window.addEventListener(
+    type,
+    (e) => {
+      if (
+        recording ||
+        !selectMode ||
+        running ||
+        !e.isTrusted ||
+        !(e.target instanceof Element) ||
+        e.target === host
+      )
+        return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (type === "click" && e instanceof MouseEvent) {
+        const picked = smartTarget(e.target, e.altKey);
+        prefs.scope = "element";
+        if (e.shiftKey && target) {
+          const i = extras.indexOf(picked);
+          if (i >= 0) extras.splice(i, 1);
+          else if (picked !== target) extras.push(picked);
+          updateCopyControls();
+          void runCapture();
+        } else {
+          extras.length = 0;
+          history.length = 0;
+          void select(picked);
+        }
+      }
+    },
+    capOpts,
+  );
 }
 
 let hudInputFocused = false;
 shadow.addEventListener("focusin", (e) => {
-  hudInputFocused = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || (e.target as HTMLElement)?.isContentEditable;
+  hudInputFocused =
+    e.target instanceof HTMLInputElement ||
+    e.target instanceof HTMLTextAreaElement ||
+    (e.target as HTMLElement)?.isContentEditable;
 });
-shadow.addEventListener("focusout", () => { hudInputFocused = false; });
+shadow.addEventListener("focusout", () => {
+  hudInputFocused = false;
+});
 
 function isEditableTarget(e: KeyboardEvent): boolean {
   if (hudInputFocused) return true;
@@ -3459,43 +4391,64 @@ function isEditableTarget(e: KeyboardEvent): boolean {
 window.addEventListener("click", handleRecordClick, true);
 window.addEventListener("pointerover", handleRecordHover, true);
 
-window.addEventListener("keydown", (e) => {
-  if (!e.isTrusted) return;
-  if (recording) return;
-  if (e.key === "Escape") {
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    if (running) {
-      sessionCancelHook?.();
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if (!e.isTrusted) return;
+    if (recording) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (running) {
+        sessionCancelHook?.();
+        return;
+      }
+      const anyOpen = Object.keys(POPOVER_BUTTONS).some((s) =>
+        get(s).classList.contains("open"),
+      );
+      if (anyOpen) closeAllPopovers();
+      else stop();
       return;
     }
-    const anyOpen = Object.keys(POPOVER_BUTTONS).some((s) => get(s).classList.contains("open"));
-    if (anyOpen) closeAllPopovers();
-    else stop();
-    return;
-  }
-  if (isEditableTarget(e)) return;
-  if (["ArrowUp", "ArrowDown"].includes(e.key)) {
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    if (!running) e.key === "ArrowUp" ? parentLayer() : childLayer();
-    return;
-  }
-  if (!e.ctrlKey && !e.metaKey && !e.altKey && !running) {
-    const k = e.key.toLowerCase();
-    if (k === activeShortcuts.select) { btn("tool-select").click(); e.preventDefault(); }
-    else if (k === activeShortcuts.inspect) { btn("inspect").click(); e.preventDefault(); }
-    else if (k === activeShortcuts.measure) { btn("tool-measure").click(); e.preventDefault(); }
-    else if (k === activeShortcuts.colors) { btn("tool-colors").click(); e.preventDefault(); }
-    else if (k === activeShortcuts.quickCopy && !copyPrimary.disabled) { triggerPrimaryCopy(); e.preventDefault(); }
-  }
-}, capOpts);
+    if (isEditableTarget(e)) return;
+    if (["ArrowUp", "ArrowDown"].includes(e.key)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!running) e.key === "ArrowUp" ? parentLayer() : childLayer();
+      return;
+    }
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && !running) {
+      const k = e.key.toLowerCase();
+      if (k === activeShortcuts.select) {
+        btn("tool-select").click();
+        e.preventDefault();
+      } else if (k === activeShortcuts.inspect) {
+        btn("inspect").click();
+        e.preventDefault();
+      } else if (k === activeShortcuts.measure) {
+        btn("tool-measure").click();
+        e.preventDefault();
+      } else if (k === activeShortcuts.colors) {
+        btn("tool-colors").click();
+        e.preventDefault();
+      } else if (k === activeShortcuts.quickCopy && !copyPrimary.disabled) {
+        triggerPrimaryCopy();
+        e.preventDefault();
+      }
+    }
+  },
+  capOpts,
+);
 
-window.addEventListener("resize", () => {
-  const size = shadow.querySelector("#vp-current-size");
-  if (size) size.textContent = `${window.innerWidth}×${window.innerHeight}`;
-  positionFloatingPanels();
-  scheduleDraw();
-}, { signal: lifetime.signal, passive: true });
+window.addEventListener(
+  "resize",
+  () => {
+    const size = shadow.querySelector("#vp-current-size");
+    if (size) size.textContent = `${window.innerWidth}×${window.innerHeight}`;
+    positionFloatingPanels();
+    scheduleDraw();
+  },
+  { signal: lifetime.signal, passive: true },
+);
 window.addEventListener("scroll", scheduleDraw, capOpts);
 window.addEventListener("pagehide", stop, capOpts);

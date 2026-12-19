@@ -1,3 +1,4 @@
+import { reconcileScrollTree } from "../shared/scroll-geometry";
 import type { Capture, Layer, Color, Gradient, CaptureMeta, CapturedTextStyle } from "../shared/schema";
 import { applyResponsiveSizing, measureTypography, type Mapping } from "./responsive";
 import { inferGrid, inferStack, prepareDocumentFlow } from "../shared/layout";
@@ -893,6 +894,11 @@ export async function render(
       try {
         let sourceLayer = entry.layer;
         const viewportForRoot = entry.viewport ?? data.meta?.viewport;
+        const fullDocument = data.meta?.scope === "full" && (!entry.kind || entry.kind === "viewport");
+        reconcileScrollTree(sourceLayer,fullDocument);
+        if (fullDocument && (!options.wrapFullPageViewport || options.preserveScroll === false)) {
+          sourceLayer = {...sourceLayer, scroll:undefined};
+        }
         const deepRoot = data.meta?.options?.depth === "deep" || data.meta?.options?.deepCapture === true;
         if (entry.kind === "interaction" || entry.kind === "component-state") {
           const rootScroll = sourceLayer.scroll;
@@ -933,14 +939,13 @@ export async function render(
         if (
           deepRoot &&
           options.wrapFullPageViewport === true &&
+          fullDocument &&
           options.preserveScroll !== false &&
           viewportForRoot &&
           !options.designSystemOnly &&
           sourceLayer.scroll &&
-          sourceLayer.scroll.vertical &&
-          sourceLayer.box.h > viewportForRoot.height + 1 &&
-          sourceLayer.box.w <= viewportForRoot.width + 2 &&
-          sourceLayer.box.h >= sourceLayer.scroll.height - 2
+          ((sourceLayer.scroll.vertical && sourceLayer.box.h > viewportForRoot.height + 1) ||
+           (sourceLayer.scroll.horizontal && sourceLayer.box.w > viewportForRoot.width + 1))
         ) {
           // Full-page deep capture: wrap the whole document in a fixed-size
           // viewport frame with native vertical scrolling and an editable
@@ -948,7 +953,7 @@ export async function render(
           const viewportHeight = Math.max(1, Math.min(sourceLayer.box.h, viewportForRoot.height));
           sourceLayer = {
             ...sourceLayer,
-            box: { x: 0, y: 0, w: sourceLayer.box.w, h: viewportHeight },
+            box: { x: 0, y: 0, w: viewportForRoot.width, h: viewportHeight },
             clip: true,
             scroll: {
               ...sourceLayer.scroll,
@@ -956,7 +961,7 @@ export async function render(
                 ? Math.max(sourceLayer.scroll.width, sourceLayer.box.w)
                 : sourceLayer.box.w,
               height: Math.max(sourceLayer.box.h, sourceLayer.scroll.height),
-              vertical: true,
+              vertical: sourceLayer.scroll.vertical && sourceLayer.box.h > viewportHeight,
             },
           };
         }

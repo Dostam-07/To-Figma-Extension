@@ -1,7 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execFile } from "node:child_process";
@@ -50,30 +58,29 @@ async function bundleExport(entryCode, globals = {}) {
 
 test("failed clipboard writes never report false success via execCommand or failed popup", async () => {
   // Even if document.execCommand("copy") returns true without handling the event,
-  // copyDirectFigmaPaste must fail honestly instead of reporting success.
-  let execCalled = false;
-  const fakeWindow = { isSecureContext: false };
+  // the copy window must fail honestly instead of reporting success.
+  let attemptedPageClipboard = false;
+  const fakeWindow = { isSecureContext: true };
   const fakeDoc = {
     execCommand() {
-      execCalled = true;
       return true;
     },
     addEventListener() {},
     removeEventListener() {},
   };
   const fakeClipboard = {
-    async write() {
+    async writeText() {
+      attemptedPageClipboard = true;
       throw new Error("NotAllowedError: Clipboard blocked");
     },
   };
   const mod = await bundleExport(
-    `export { copyDirectFigmaPaste } from "./extension/figma-clipboard.ts";
-     export { copyQuickToFigma } from "./extension/transfer.ts";`,
+    `export { writeFigmaHtmlFromCopyEvent } from "./extension/clipboard-html.ts";
+     export { copyCapture, copyQuickToFigma } from "./extension/transfer.ts";`,
     {
       window: fakeWindow,
       document: fakeDoc,
-      navigator: { clipboard: fakeClipboard },
-      ClipboardItem: class {},
+      navigator: { clipboard: fakeClipboard, userActivation: { isActive: false } },
       chrome: {
         runtime: {
           id: "ext-id",
@@ -109,10 +116,11 @@ test("failed clipboard writes never report false success via execCommand or fail
     warnings: [],
   };
 
-  const direct = await mod.copyDirectFigmaPaste(sampleCapture, new AbortController().signal);
-  assert.equal(direct.ok, false);
-  assert.equal(execCalled, false, "must not rely on document.execCommand('copy') false-positive");
-  assert.match(direct.message, /failed/i);
+  assert.equal(
+    mod.writeFigmaHtmlFromCopyEvent("<span>capture</span>"),
+    false,
+    "must not rely on document.execCommand('copy') false-positive",
+  );
 
   const events = [];
   const res = await mod.copyQuickToFigma(
@@ -121,9 +129,22 @@ test("failed clipboard writes never report false success via execCommand or fail
     { onResult: (r) => events.push(r) },
   );
   assert.equal(res.status, "failed");
-  assert.ok(events.every((e) => !/Copied/i.test(e.message)), "must never report copied when popup failed to open");
+  assert.ok(
+    events.every((e) => !/Copied/i.test(e.message)),
+    "must never report copied when popup failed to open",
+  );
   assert.equal(events.at(-1).status, "failed");
   assert.match(events.at(-1).message, /Could not open the copy window/);
+
+  const bundleEvents = [];
+  const bundleResult = await mod.copyCapture(
+    "TO-FIGMA/1 {}",
+    new AbortController().signal,
+    { onResult: (r) => bundleEvents.push(r) },
+  );
+  assert.equal(attemptedPageClipboard, false, "an expired gesture requires a fresh click");
+  assert.deepEqual(bundleEvents.map(({ status }) => status), ["pending-popup", "failed"]);
+  assert.equal(bundleResult.status, "failed");
 });
 
 test("popup disconnect before copy confirmation reports failure instead of silence or success", async () => {
@@ -139,19 +160,30 @@ test("popup disconnect before copy confirmation reports failure instead of silen
           id: "ext-id",
           getURL: (p) => `chrome-extension://ext-id/${p}`,
           onConnect: {
-            addListener(fn) { listeners.add(fn); },
-            removeListener(fn) { listeners.delete(fn); },
+            addListener(fn) {
+              listeners.add(fn);
+            },
+            removeListener(fn) {
+              listeners.delete(fn);
+            },
           },
           async sendMessage(message) {
             const { nonce } = message;
             for (const fn of [...listeners]) {
               fn({
                 name: nonce,
-                sender: { id: "ext-id", url: `chrome-extension://ext-id/copy.html#1/${nonce}` },
+                sender: {
+                  id: "ext-id",
+                  url: `chrome-extension://ext-id/copy.html#1/${nonce}`,
+                },
                 postMessage() {},
                 disconnect() {},
                 onMessage: { addListener() {} },
-                onDisconnect: { addListener(cb) { portDisconnectListeners.add(cb); } },
+                onDisconnect: {
+                  addListener(cb) {
+                    portDisconnectListeners.add(cb);
+                  },
+                },
               });
             }
             return true;
@@ -200,13 +232,21 @@ test("Quick Copy popup fallback preserves native text/html MIME on non-HTTPS ori
   });
   t.after(() => ctx.close());
 
-  const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent("serviceworker", { timeout: 20000 }));
+  const sw =
+    ctx.serviceWorkers()[0] ||
+    (await ctx.waitForEvent("serviceworker", { timeout: 20000 }));
   const page = ctx.pages()[0] || (await ctx.newPage());
   await page.route(`http://plain-http.test:${port}/**`, async (route) => {
     const resp = await fetch(`http://127.0.0.1:${port}/`);
-    await route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: await resp.text() });
+    await route.fulfill({
+      status: 200,
+      contentType: "text/html; charset=utf-8",
+      body: await resp.text(),
+    });
   });
-  await page.goto(`http://plain-http.test:${port}/`, { waitUntil: "domcontentloaded" });
+  await page.goto(`http://plain-http.test:${port}/`, {
+    waitUntil: "domcontentloaded",
+  });
   assert.equal(await page.evaluate(() => window.isSecureContext), false);
 
   const tabId = await activate(ctx, sw, page);
@@ -218,7 +258,9 @@ test("Quick Copy popup fallback preserves native text/html MIME on non-HTTPS ori
     const [out] = await chrome.scripting.executeScript({
       target: { tabId: id },
       func: () => {
-        const root = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"));
+        const root = chrome.dom.openOrClosedShadowRoot(
+          document.querySelector("[data-to-figma-overlay]"),
+        );
         root.querySelector("#copy-chevron").click();
         root.querySelector("#mode-quick").click();
         const r = root.querySelector("#copy-primary").getBoundingClientRect();
@@ -231,14 +273,30 @@ test("Quick Copy popup fallback preserves native text/html MIME on non-HTTPS ori
   const popupPromise = ctx.waitForEvent("page", { timeout: 10000 });
   await page.mouse.click(copyPoint.x, copyPoint.y);
   const popup = await popupPromise;
-  assert.ok(popup.url().includes("/copy.html#"), "Quick Copy on insecure origin must open extension copy.html");
+  assert.ok(
+    popup.url().includes("/copy.html#"),
+    "Quick Copy on insecure origin must open extension copy.html",
+  );
   await popup.waitForLoadState();
   await popup.bringToFront();
-  assert.equal(await popup.title(), "Quick Copy · Component · To Figma", "fallback window title reflects route and scope");
-  assert.equal((await popup.locator("h1").textContent()).trim(), "Quick Copy · Component");
-  assert.equal((await popup.locator("button").textContent()).trim(), "Copy now");
+  assert.equal(
+    await popup.title(),
+    "Quick Copy · Component · To Figma",
+    "fallback window title reflects route and scope",
+  );
+  assert.equal(
+    (await popup.locator("h1").textContent()).trim(),
+    "Quick Copy · Component",
+  );
+  assert.equal(
+    (await popup.locator("button").textContent()).trim(),
+    "Copy now",
+  );
   const statusInPopup = await popup.locator("p[role=status]").textContent();
-  assert.match(statusInPopup, /One more click:.*confirm copying native Figma HTML/i);
+  assert.match(
+    statusInPopup,
+    /One more click:.*confirm copying native Figma HTML/i,
+  );
   const closed = popup.waitForEvent("close", { timeout: 10000 });
   await popup.locator("button:enabled").click();
   await closed;
@@ -251,14 +309,28 @@ test("Quick Copy popup fallback preserves native text/html MIME on non-HTTPS ori
   );
   await reader.bringToFront();
   await reader.locator("#ed").click();
-  await reader.keyboard.press(process.platform === "darwin" ? "Meta+v" : "Control+v");
+  await reader.keyboard.press(
+    process.platform === "darwin" ? "Meta+v" : "Control+v",
+  );
   const clip = await reader.evaluate(() => window.clip);
-  assert.ok(clip?.types.includes("text/html"), "popup must preserve text/html MIME type");
-  assert.ok(!clip.plain.startsWith("TO-FIGMA/1 "), "Quick Copy must never convert native HTML into plugin bundle text");
+  assert.ok(
+    clip?.types.includes("text/html"),
+    "popup must preserve text/html MIME type",
+  );
+  assert.ok(
+    !clip.plain.startsWith("TO-FIGMA/1 "),
+    "Quick Copy must never convert native HTML into plugin bundle text",
+  );
   const parsed = parseClipboardHtml(clip.html);
+  assert.match(clip.html, /data-buffer="<!--\(figma\)[A-Za-z0-9+/=]+\(\/figma\)-->"/);
   const decoded = decodeFigmaData(parsed.fig);
   assert.equal(decoded.message.type, "NODE_CHANGES");
-  assert.ok(decoded.message.nodeChanges.some((n) => n.type === "TEXT" && n.textData?.characters === "Insecure Origin Card"));
+  assert.ok(
+    decoded.message.nodeChanges.some(
+      (n) =>
+        n.type === "TEXT" && n.textData?.characters === "Insecure Origin Card",
+    ),
+  );
 });
 
 test("multi-viewport Quick Copy routing guard, mode preservation, privacy invalidation, and cancel recovery", async (t) => {
@@ -272,60 +344,84 @@ test("multi-viewport Quick Copy routing guard, mode preservation, privacy invali
   const { ui, page, worker, tabId, captureViaUi, paste } = host;
 
   // 1. Switch to Quick Copy mode, then select 2 screen sizes. The Copy panel must
-  // disable Quick Copy with a reason, switch the effective route to Copy to Figma,
-  // and keep the stored Quick Copy preference once a single size is selected again.
+  // preserve the route until the user explicitly chooses Copy to Figma.
   await worker.evaluate(async (id) => {
     await chrome.scripting.executeScript({
       target: { tabId: id },
       func: () => {
-        const root = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"));
+        const root = chrome.dom.openOrClosedShadowRoot(
+          document.querySelector("[data-to-figma-overlay]"),
+        );
         root.querySelector("#copy-chevron").click();
         root.querySelector("#mode-quick").click();
       },
     });
   }, tabId);
 
-  await ui("select", { on: ["desktop", "mobile"], off: ["current"], scope: "full", allowFrame: true });
+  await ui("select", {
+    on: ["desktop", "mobile"],
+    off: ["current"],
+    scope: "full",
+    allowFrame: true,
+  });
   const multiState = await worker.evaluate(async (id) => {
     const [out] = await chrome.scripting.executeScript({
       target: { tabId: id },
       func: () => {
-        const root = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"));
+        const root = chrome.dom.openOrClosedShadowRoot(
+          document.querySelector("[data-to-figma-overlay]"),
+        );
         return {
           label: root.querySelector("#copy-primary").textContent,
           quickDisabled: root.querySelector("#mode-quick").disabled,
-          quickChecked: root.querySelector("#mode-quick").getAttribute("aria-checked"),
-          reason: root.querySelector("#quick-disabled-reason").hidden ? "" : root.querySelector("#quick-disabled-reason").textContent,
+          quickChecked: root
+            .querySelector("#mode-quick")
+            .getAttribute("aria-checked"),
+          reason: root.querySelector("#quick-disabled-reason").hidden
+            ? ""
+            : root.querySelector("#quick-disabled-reason").textContent,
           quickSubHidden: root.querySelector("#quick-sub").hidden,
           advSubHidden: root.querySelector("#adv-sub").hidden,
-          saveVisible: !root.querySelector("#download").hidden,
+          saveVisible: !root.querySelector("#download").closest("[hidden]"),
         };
       },
     });
     return out.result;
   }, tabId);
-  assert.match(multiState.label, /^Copy to Figma · Full page · 2 screen sizes/);
+  assert.match(multiState.label, /^Quick Copy · Full page · 2 screen sizes/);
   assert.equal(multiState.quickDisabled, true);
-  assert.equal(multiState.quickChecked, "false", "multi-viewport selection uses Copy to Figma even when Quick Copy is preferred");
-  assert.match(multiState.reason, /Quick Copy supports one screen size\. Use Copy to Figma or select 1 size\./);
-  assert.equal(multiState.quickSubHidden, true);
-  assert.equal(multiState.advSubHidden, false);
-  assert.equal(multiState.saveVisible, true, "Copy to Figma exposes Save as file");
-
+  assert.equal(multiState.quickChecked, "true");
+  assert.match(multiState.reason, /Quick Copy supports one screen size/);
+  assert.equal(multiState.quickSubHidden, false);
+  assert.equal(multiState.advSubHidden, true);
+  assert.equal(multiState.saveVisible, false);
+  await ui("set-route", { route: "plugin" });
   const firstRun = await captureViaUi({ route: "keep" });
   assert.match(firstRun.status, /Copied|Captured \d|Ready to save|Saved/);
   const pasted = await paste();
-  assert.ok(pasted.startsWith("TO-FIGMA/1 "), "multi-viewport capture transfers an Copy to Figma bundle without a mode-switch toast");
+  assert.ok(
+    pasted.startsWith("TO-FIGMA/1 "),
+    "multi-viewport capture transfers an Copy to Figma bundle after explicit route selection",
+  );
 
-  await ui("select", { on: ["current"], off: ["desktop", "mobile"], scope: "visible" });
+  await ui("select", {
+    on: ["current"],
+    off: ["desktop", "mobile"],
+    scope: "visible",
+  });
+  await ui("set-route", { route: "quick" });
   const singleState = await worker.evaluate(async (id) => {
     const [out] = await chrome.scripting.executeScript({
       target: { tabId: id },
       func: () => {
-        const root = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"));
+        const root = chrome.dom.openOrClosedShadowRoot(
+          document.querySelector("[data-to-figma-overlay]"),
+        );
         return {
           label: root.querySelector("#copy-primary").textContent,
-          quickChecked: root.querySelector("#mode-quick").getAttribute("aria-checked"),
+          quickChecked: root
+            .querySelector("#mode-quick")
+            .getAttribute("aria-checked"),
           quickDisabled: root.querySelector("#mode-quick").disabled,
         };
       },
@@ -333,11 +429,19 @@ test("multi-viewport Quick Copy routing guard, mode preservation, privacy invali
     return out.result;
   }, tabId);
   assert.match(singleState.label, /^Quick Copy · Visible area/);
-  assert.equal(singleState.quickChecked, "true", "one-screen selection restores the stored Quick Copy preference");
+  assert.equal(
+    singleState.quickChecked,
+    "true",
+    "one-screen selection restores the stored Quick Copy preference",
+  );
   assert.equal(singleState.quickDisabled, false);
 
   // 2. Stale payload prevention when privacy toggle changes on single viewport
-  await ui("select", { on: ["current"], off: ["desktop", "mobile"], scope: "element" });
+  await ui("select", {
+    on: ["current"],
+    off: ["desktop", "mobile"],
+    scope: "element",
+  });
   const heading = await ui("rect", { selector: "h1" });
   await page.bringToFront();
   await page.mouse.click(heading.x + 8, heading.y + 8);
@@ -346,7 +450,9 @@ test("multi-viewport Quick Copy routing guard, mode preservation, privacy invali
     await chrome.scripting.executeScript({
       target: { tabId: id },
       func: () => {
-        const root = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"));
+        const root = chrome.dom.openOrClosedShadowRoot(
+          document.querySelector("[data-to-figma-overlay]"),
+        );
         root.querySelector("#copy-chevron").click();
         root.querySelector("#mode-plugin").click();
         const emails = root.querySelector("#priv-emails");
@@ -364,44 +470,92 @@ test("release verification rejects package inconsistency, missing build files, a
   const work = await mkdtemp(join(tmpdir(), "to-figma-pkg-"));
   t.after(() => rm(work, { recursive: true, force: true }));
 
-  for (const item of ["package.json", "INSTALL.md", "extension", "plugin", "shared", "scripts", "docs", "README.md", "ROADMAP.md", "KNOWN_LIMITATIONS.md", "CHANGELOG.md", "AGENTS.md", "CONTRIBUTING.md", "SECURITY.md"]) {
+  for (const item of [
+    "package.json",
+    "INSTALL.md",
+    "extension",
+    "plugin",
+    "shared",
+    "scripts",
+    "docs",
+    "README.md",
+    "ROADMAP.md",
+    "KNOWN_LIMITATIONS.md",
+    "CHANGELOG.md",
+    "AGENTS.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+  ]) {
     await cp(resolve(item), join(work, item), { recursive: true });
   }
-  await symlink(resolve("node_modules"), join(work, "node_modules"), process.platform === "win32" ? "junction" : "dir");
+  await symlink(
+    resolve("node_modules"),
+    join(work, "node_modules"),
+    process.platform === "win32" ? "junction" : "dir",
+  );
   await mkdir(join(work, "dist"), { recursive: true });
-  await cp(resolve("dist/extension"), join(work, "dist/extension"), { recursive: true });
-  await cp(resolve("dist/plugin"), join(work, "dist/plugin"), { recursive: true });
+  await cp(resolve("dist/extension"), join(work, "dist/extension"), {
+    recursive: true,
+  });
+  await cp(resolve("dist/plugin"), join(work, "dist/plugin"), {
+    recursive: true,
+  });
   await cp(resolve("dist/build-info.json"), join(work, "dist/build-info.json"));
-  const info = JSON.parse(await readFile(join(work, "dist/build-info.json"), "utf8"));
+  const info = JSON.parse(
+    await readFile(join(work, "dist/build-info.json"), "utf8"),
+  );
   delete info.revision;
-  await writeFile(join(work, "dist/build-info.json"), JSON.stringify(info, null, 2));
+  await writeFile(
+    join(work, "dist/build-info.json"),
+    JSON.stringify(info, null, 2),
+  );
 
   // Package cleanly in isolated temp workdir
   await execFileAsync(process.execPath, ["scripts/package.mjs"], { cwd: work });
-  await execFileAsync(process.execPath, ["scripts/verify-release.mjs"], { cwd: work });
+  await execFileAsync(process.execPath, ["scripts/verify-release.mjs"], {
+    cwd: work,
+  });
 
   // 1. Package inconsistency: mutate dist/plugin/ui.html after packaging -> verify-release must fail
-  await writeFile(join(work, "dist/plugin/ui.html"), (await readFile(join(work, "dist/plugin/ui.html"), "utf8")) + "<!-- drift -->");
+  await writeFile(
+    join(work, "dist/plugin/ui.html"),
+    (await readFile(join(work, "dist/plugin/ui.html"), "utf8")) +
+      "<!-- drift -->",
+  );
   await assert.rejects(
-    () => execFileAsync(process.execPath, ["scripts/verify-release.mjs"], { cwd: work }),
+    () =>
+      execFileAsync(process.execPath, ["scripts/verify-release.mjs"], {
+        cwd: work,
+      }),
     /plugin\/ui\.html/,
   );
 
   // 2. Missing generated files: remove dist/build-info.json -> package.mjs and verify-release.mjs must fail
   await rm(join(work, "dist/build-info.json"), { force: true });
-  await assert.rejects(
-    () => execFileAsync(process.execPath, ["scripts/package.mjs"], { cwd: work }),
+  await assert.rejects(() =>
+    execFileAsync(process.execPath, ["scripts/package.mjs"], { cwd: work }),
   );
-  await assert.rejects(
-    () => execFileAsync(process.execPath, ["scripts/verify-release.mjs"], { cwd: work }),
+  await assert.rejects(() =>
+    execFileAsync(process.execPath, ["scripts/verify-release.mjs"], {
+      cwd: work,
+    }),
   );
 
   // 3. Failed build cleanup: break plugin/ui.html syntax and run build.mjs -> stale dist/extension, dist/plugin, dist/*.zip must be removed
-  await writeFile(join(work, "plugin/ui.html"), "<html><script>const broken = (;</script></html>");
-  await assert.rejects(
-    () => execFileAsync(process.execPath, ["scripts/build.mjs"], { cwd: work }),
+  await writeFile(
+    join(work, "plugin/ui.html"),
+    "<html><script>const broken = (;</script></html>",
   );
-  for (const stale of ["dist/extension", "dist/plugin", "dist/build-info.json", "dist/To-Figma-Complete.zip", "dist/SHA256SUMS.txt"]) {
+  await assert.rejects(() =>
+    execFileAsync(process.execPath, ["scripts/build.mjs"], { cwd: work }),
+  );
+  for (const stale of [
+    "dist/extension",
+    "dist/plugin",
+    "dist/build-info.json",
+    "dist/To-Figma-Complete.zip",
+    "dist/SHA256SUMS.txt",
+  ]) {
     let exists = true;
     try {
       await readFile(join(work, stale));

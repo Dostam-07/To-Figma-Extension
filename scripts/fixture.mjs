@@ -1,6 +1,5 @@
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { pathToFileURL } from "node:url";
 
 export function serve(port = 0) {
   return new Promise((resolve, reject) => {
@@ -29,5 +28,3 @@ export function serve(port = 0) {
     );
   });
 }
-if (import.meta.url === pathToFileURL(process.argv[1]).href)
-  console.log((await serve(4173)).url);

@@ -124,8 +124,19 @@ test("session retry preserves ordering, duplicate labels and completed results o
   );
   state = s.applyResults(state, {}, {}, ["three"]);
   assert.equal(s.capturedCount(state), 2);
+    assert.equal(JSON.parse(s.sessionBundle(state).slice(11)).meta.status,"partial");
   state = s.applyResults(state, {}, { three: "failed again" });
   state = s.applyResults(state, { three: result(3) }, {});
+  const truncated = result(2);
+  truncated.capture.meta.captureCompleteness={complete:false,truncated:true};
+  const partial = result(3);
+  partial.capture.meta.status="partial";
+  const incomplete = s.applyResults(state,{two:truncated,three:partial},{});
+    assert.equal(s.capturedCount(incomplete),1);
+  assert.deepEqual(incomplete.viewports.map(v=>v.state),["captured","truncated","partial"]);
+  assert.equal(JSON.parse(s.sessionBundle(incomplete).slice(11)).meta.status,"truncated");
+  assert.notEqual(s.configKey(config),s.configKey({...config,includeHiddenOpacity0:true}));
+  assert.equal(s.requestOptions({...config,includeHiddenOpacity0:true}).includeHiddenOpacity0,true);
   assert.deepEqual(
     JSON.parse(s.sessionBundle(state).slice(11)).variants.map(
       (v) => v.meta.captureId,

@@ -1,4 +1,8 @@
-export function bounded<T>(promise: PromiseLike<T>, signal: AbortSignal, ms = 4000) {
+export function bounded<T>(
+  promise: PromiseLike<T>,
+  signal: AbortSignal,
+  ms = 4000,
+) {
   signal.throwIfAborted();
   return new Promise<T>((resolve, reject) => {
     const done = () => {
@@ -27,74 +31,8 @@ export function bounded<T>(promise: PromiseLike<T>, signal: AbortSignal, ms = 40
   });
 }
 
-export async function stable(win: Window, signal: AbortSignal) {
-  const doc = win.document;
-  await bounded(
-    Promise.all([
-      doc.fonts.ready,
-      ...Array.from(doc.images)
-        .filter((i) => i.loading !== "lazy")
-        .map((i) => i.decode().catch(() => {})),
-    ]),
-    signal,
-  );
-  let last = "";
-  let same = 0;
-  for (let i = 0; i < 18; i++) {
-    await bounded(new Promise((r) => setTimeout(r, 60)), signal);
-    const key = [
-      win.innerWidth,
-      win.innerHeight,
-      doc.body.scrollHeight,
-      doc.body.scrollWidth,
-      doc.body.childElementCount,
-    ].join("/");
-    same = last === key ? same + 1 : 0;
-    if (same >= 2) return;
-    last = key;
-  }
-  throw Error("Unstable layout");
-}
-
 const SKELETON_SELECTOR =
   '[aria-busy="true"], [class*="skeleton" i], [class*="shimmer" i], [class*="placeholder" i], [data-skeleton], [data-loading="true"]';
-
-function hasAnimatedGradientPlaceholder(doc: Document, win: Window): boolean {
-  if (typeof doc.getAnimations !== "function") return false;
-  for (const anim of doc.getAnimations()) {
-    if (anim.playState !== "running") continue;
-    const effect = anim.effect as KeyframeEffect | null;
-    const el = effect?.target;
-    if (!(el instanceof Element)) continue;
-    const r = el.getBoundingClientRect();
-    if (r.width < 32 || r.height < 12) continue;
-    const s = win.getComputedStyle(el);
-    if (s.display !== "none" && s.visibility === "visible" && /gradient/i.test(s.backgroundImage)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function hasBusyOrSkeletonState(doc: Document, win: Window): boolean {
-  const candidates = doc.querySelectorAll(SKELETON_SELECTOR);
-  for (const el of Array.from(candidates)) {
-    const r = el.getBoundingClientRect();
-    if (r.width >= 32 && r.height >= 12) {
-      const s = win.getComputedStyle(el);
-      if (s.display !== "none" && s.visibility === "visible") return true;
-    }
-  }
-  return hasAnimatedGradientPlaceholder(doc, win);
-}
-
-export type SettleOptions = {
-  fullPage?: boolean;
-  scrollThrough?: boolean;
-  animationCapMs?: number;
-  busyCapMs?: number;
-  maxScrollExtent?: number;
-};
 
 export type SettleOutcome = {
   settled: boolean;
@@ -117,124 +55,131 @@ function pauseWithAbort(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-async function waitForFiniteAnimations(doc: Document, signal: AbortSignal, capMs: number): Promise<boolean> {
-  if (typeof doc.getAnimations !== "function") return true;
-  const animations = doc.getAnimations().filter((anim) => {
-    if (anim.playState !== "running") return false;
-    const timing = anim.effect?.getComputedTiming();
-    if (!timing) return false;
-    return timing.iterations !== Infinity && Number.isFinite(timing.duration);
-  });
-  if (!animations.length) return true;
-  let timedOut = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    await Promise.race([
-      Promise.allSettled(animations.map((a) => a.finished.catch(() => {}))),
-      new Promise<void>((resolve, reject) => {
-        const onAbort = () => {
-          if (timer) clearTimeout(timer);
-          reject(signal.reason);
-        };
-        timer = setTimeout(() => {
-          signal.removeEventListener("abort", onAbort);
-          timedOut = true;
-          resolve();
-        }, capMs);
-        signal.addEventListener("abort", onAbort, { once: true });
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-  return !timedOut;
-}
-
-/** Settle fonts, finite CSS/WAAPI animations, reveal-on-scroll targets, and loading placeholders. */
+/** Observe only the requested subtree. Asset and motion deadlines are advisory. */
 export async function settleForCapture(
   win: Window,
   target: Element,
   signal: AbortSignal,
-  options: SettleOptions = {},
+  { capMs = 1400, scrolling = false, viewportOnly = false } = {},
 ): Promise<SettleOutcome> {
-  const doc = win.document;
-  let settledTimedOut = false;
-  let scrolledThrough = false;
-
-  await bounded(
-    Promise.all([
-      doc.fonts.ready,
-      ...Array.from(doc.images)
-        .filter((i) => i.loading !== "lazy")
-        .map((i) => i.decode().catch(() => {})),
-    ]),
-    signal,
-    4000,
-  ).catch((err) => {
-    if (signal.aborted) throw err;
-    settledTimedOut = true;
+  const start = performance.now();
+  let changed = start;
+  let last = "";
+  let settled = false;
+  const observer = new MutationObserver((records) => {
+    if (
+      records.some((r) => {
+        const el =
+          r.target.nodeType === 1
+            ? (r.target as Element)
+            : r.target.parentElement;
+        return el && !el.closest("[data-to-figma-overlay]") && visible(el);
+      })
+    )
+      changed = performance.now();
   });
-
-  const animCap = options.animationCapMs ?? 3000;
-  if (!(await waitForFiniteAnimations(doc, signal, animCap))) {
-    settledTimedOut = true;
-  }
-
-  const shouldScroll = options.scrollThrough ?? !!options.fullPage;
-  const maxExtent = options.maxScrollExtent ?? 12000;
-  if (shouldScroll && doc.scrollingElement) {
-    const targetRect = target.getBoundingClientRect();
-    const savedX = win.scrollX;
-    const savedY = win.scrollY;
-    const rootScroll =
-      options.fullPage === true || target === doc.body || target === doc.documentElement;
-    const startY = rootScroll
-      ? 0
-      : Math.max(0, Math.floor(savedY + targetRect.top));
-    const targetBottom = Math.min(
-      maxExtent,
-      rootScroll
-        ? doc.scrollingElement.scrollHeight
-        : Math.max(startY, Math.ceil(savedY + targetRect.bottom)),
+  observer.observe(target, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: [
+      "src",
+      "srcset",
+      "class",
+      "hidden",
+      "aria-busy",
+      "data-loading",
+    ],
+  });
+  const visible = (el: Element) => {
+    const b = el.getBoundingClientRect();
+    if (
+      !b.width ||
+      !b.height ||
+      win.getComputedStyle(el).visibility !== "visible"
+    )
+      return false;
+    if (!scrolling && !viewportOnly) return true;
+    const t = target.getBoundingClientRect();
+    const doc =
+      target === win.document.body || target === win.document.documentElement;
+    return (
+      b.bottom > (doc ? 0 : t.top) &&
+      b.top < (doc ? win.innerHeight : t.bottom) &&
+      b.right > (doc ? 0 : t.left) &&
+      b.left < (doc ? win.innerWidth : t.right)
     );
-    const step = Math.max(360, Math.round((win.innerHeight || 800) * 0.85));
-    if (targetBottom > (win.innerHeight || 800) + 40 || startY > 0) {
-      scrolledThrough = true;
-      try {
-        let steps = 0;
-        for (let y = startY; y <= targetBottom && steps < 18; y += step) {
-          signal.throwIfAborted();
-          win.scrollTo({ left: savedX, top: y, behavior: "instant" });
-          await pauseWithAbort(45, signal);
-          steps++;
-        }
-        // Wait briefly for newly triggered reveal animations triggered by scrolling.
-        if (!(await waitForFiniteAnimations(doc, signal, Math.min(1200, animCap)))) {
-          settledTimedOut = true;
-        }
-      } finally {
-        win.scrollTo({ left: savedX, top: savedY, behavior: "instant" });
-        await pauseWithAbort(16, signal).catch(() => {});
-      }
-    }
-  }
-
-  const busyCap = options.busyCapMs ?? 5000;
-  if (hasBusyOrSkeletonState(doc, win)) {
-    const deadline = performance.now() + busyCap;
-    while (hasBusyOrSkeletonState(doc, win)) {
-      signal.throwIfAborted();
-      if (performance.now() >= deadline) {
-        settledTimedOut = true;
-        break;
-      }
-      await pauseWithAbort(150, signal);
-    }
-  }
-
-  return {
-    settled: !settledTimedOut,
-    settledTimedOut,
-    scrolledThrough,
   };
+  try {
+    do {
+      signal.throwIfAborted();
+      const b = target.getBoundingClientRect();
+      const key = [
+        Math.round(b.width),
+        Math.round(b.height),
+        target.scrollWidth,
+        target.scrollHeight,
+        target.childElementCount,
+      ].join("/");
+      if (key !== last) {
+        last = key;
+        changed = performance.now();
+      }
+      const now = performance.now();
+      if (now - changed >= (scrolling ? 85 : 120)) {
+        const images = target.matches("img")
+          ? [target as HTMLImageElement]
+          : Array.from(target.querySelectorAll("img"));
+        const busy =
+          Array.from(target.querySelectorAll(SKELETON_SELECTOR)).some(
+            visible,
+          ) ||
+          target.matches('[aria-busy="true"]') ||
+          images.some(
+            (i) =>
+              !i.complete && visible(i) && (scrolling || i.loading !== "lazy"),
+          ) ||
+          target.getAnimations?.({ subtree: true }).some((a) => {
+            const el = (a.effect as KeyframeEffect | null)?.target;
+            return (
+              el &&
+              a.playState === "running" &&
+              a.effect?.getComputedTiming().iterations !== Infinity &&
+              visible(el)
+            );
+          });
+        // FontFaceSet.ready can depend on fonts used elsewhere. Check local faces only.
+        const fontsPending =
+          win.document.fonts.status === "loading" &&
+          [
+            target,
+            ...Array.from(
+              target.querySelectorAll("p,span,h1,h2,a,button"),
+            ).slice(0, 48),
+          ].some((el) => {
+            try {
+              const s = win.getComputedStyle(el);
+              return (
+                visible(el) &&
+                !win.document.fonts.check(s.fontSize + " " + s.fontFamily)
+              );
+            } catch {
+              return false;
+            }
+          });
+        if (!busy && !fontsPending) {
+          settled = true;
+          break;
+        }
+      }
+      await pauseWithAbort(
+        Math.min(45, Math.max(1, capMs - (now - start))),
+        signal,
+      );
+    } while (performance.now() - start < capMs);
+  } finally {
+    observer.disconnect();
+  }
+  return { settled, settledTimedOut: !settled, scrolledThrough: scrolling };
 }

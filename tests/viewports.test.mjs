@@ -83,11 +83,8 @@ test("a multi-size capture blocked by window limits offers one-click separate-fr
         scope: "full",
         allowFrame: false,
       });
-      for (let i = 0; i < 200; i++) {
-        const current = await ui("panel");
-        if (/Selection captured|Captured/.test(current.status)) break;
-        await page.waitForTimeout(100);
-      }
+      assert.match((await ui("panel")).copy, /^Quick Copy · Full page/);
+      await ui("set-route",{route:"plugin"});
       const ready = await ui("panel");
       assert.match(ready.copy, /^Copy to Figma · Full page · 2 screen sizes/);
       const failed = await captureViaUi({ route: "keep" });
@@ -154,15 +151,15 @@ test("the extension captures desktop, tablet and mobile in one job", async (t) =
       );
       assert.equal(
         panel.allowFrame,
-        false,
-        "Reload page in a separate frame is off by default",
+        true,
+        "Independent live frames are enabled by default so multi-size capture works on displays smaller than 1440 × 900",
       );
       const chosen = await ui("select", {
         on: ["desktop", "tablet-portrait", "mobile"],
         off: ["current"],
         allowFrame: true,
       });
-      assert.match(chosen.copy, /^Copy to Figma · Component · 3 screen sizes/);
+      assert.match(chosen.copy, /^Quick Copy · Component · 3 screen sizes/);
       assert.match(chosen.summary, /3 selected/);
       const original = panel.window;
 
@@ -355,7 +352,10 @@ test("the extension captures desktop, tablet and mobile in one job", async (t) =
       );
       // An incomplete bundle is never copied automatically: the user copies what
       // finished, deliberately.
-      await copyExisting();
+      await ui("toast-action");
+      await page.waitForFunction(() => document.hasFocus());
+      for (let i=0;i<100 && !/Copied/.test((await ui("panel")).status);i++) await page.waitForTimeout(100);
+      assert.match((await ui("panel")).status,/Copied/);
       const partial = bundleOf(await paste());
       assert.equal(partial.variants.length, 1);
       assert.equal(partial.variants[0].viewport.width, 1440);

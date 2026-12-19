@@ -1,14 +1,14 @@
 {
   "name": "to-figma-local",
   "private": true,
-  "version": "0.3.15",
+  "version": "0.3.16",
   "type": "module",
   "scripts": {
     "package": "npm run check && npm run build && npm run verify:plugin && node scripts/package.mjs && node scripts/verify-release.mjs",
     "build": "node scripts/build.mjs",
     "format": "prettier --write extension shared plugin scripts tests",
     "check": "tsc -p extension && tsc -p plugin && node scripts/verify-docs.mjs && node scripts/verify-version.mjs && node scripts/manifest-validator.mjs",
-    "test": "npm run check && npm run build && node --test --test-concurrency=3 tests/*.test.mjs",
+    "test": "npm run check && npm run build && node --test --test-concurrency=1 tests/*.test.mjs",
     "bridge": "node scripts/bridge.mjs",
     "local": "npm run build && node --test tests/local.test.mjs",
     "diff": "node scripts/diff.mjs",
@@ -23,6 +23,8 @@
     "media": "node scripts/media.mjs",
     "native:diagnose": "node scripts/native-diagnose.mjs",
     "package:source": "node scripts/package-source.mjs",
+    "test:live": "node scripts/live-recovery.mjs",
+    "verify:live": "node scripts/verify-live.mjs",
     "media:deep": "node scripts/media-deep.mjs"
   },
   "devDependencies": {

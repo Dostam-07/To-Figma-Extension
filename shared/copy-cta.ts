@@ -47,11 +47,11 @@ export function formatCopyCta(input: CopyCtaInput): CopyCtaOutput {
   const quickDisabledReason = multi
     ? "Quick Copy supports one screen size. Use Copy to Figma or select 1 size."
     : null;
-  const effectiveRoute: CopyRoute = multi ? "plugin" : input.route;
+  const effectiveRoute: CopyRoute = input.route;
   const routeLabel = effectiveRoute === "quick" ? "Quick Copy" : "Copy to Figma";
 
   const primaryLabel = multi
-    ? `Copy to Figma · ${scopeLabel} · ${input.viewportCount} screen sizes`
+    ? `${routeLabel} · ${scopeLabel} · ${input.viewportCount} screen sizes`
     : `${routeLabel} · ${scopeLabel}`;
 
   const needsElement = input.scope === "element" && !input.hasSelection;
@@ -98,6 +98,7 @@ export function formatCopyCta(input: CopyCtaInput): CopyCtaOutput {
     panelStatus = "Creates a structured bundle for the To Figma plugin.";
   }
 
+  if (multi && effectiveRoute === "quick" && input.state === "idle") panelStatus = quickDisabledReason!;
   return {
     effectiveRoute,
     routeLabel,

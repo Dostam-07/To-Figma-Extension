@@ -237,6 +237,7 @@ export function buildFigmaClipboardPayload(
   capture: Capture,
   options?: {
     svgRasterAssets?: Map<string, string>;
+    svgShapes?: Map<string,{type:"RECTANGLE"|"ELLIPSE";color:Color}>;
     fileKey?: string;
     pasteID?: number;
     fontMode?: "original" | "arial";
@@ -556,6 +557,13 @@ export function buildFigmaClipboardPayload(
     }
 
     if (layer.kind === "svg") {
+      const primitive = options?.svgShapes?.get(layer.svg);
+      if (primitive) {
+        stats.nodes++;
+        if (primitive.type==="RECTANGLE") stats.rectangles++;
+        nodeChanges.push({...base,type:primitive.type,fillPaints:[solidPaint(primitive.color)]});
+        return;
+      }
       const rasterDataUrl = options?.svgRasterAssets?.get(layer.svg);
       if (rasterDataUrl) {
         stats.rectangles += 1;
@@ -576,7 +584,7 @@ export function buildFigmaClipboardPayload(
             },
           ],
         });
-        warnings.add("Inline SVG icon rasterized for direct canvas paste; use Copy to Figma for editable vectors.");
+        warnings.add(`SVG #${guid.localID} rasterized because its geometry or paint is unsupported by Quick Copy. Use Copy to Figma for editable vectors.`);
         return;
       }
       stats.complexSvgs += 1;

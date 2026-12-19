@@ -58,8 +58,8 @@ test("Record interactions captures click and hover states, blocks sensitive acti
   await ui("select", { scope: "full" });
   await waitFor(
     () => ui("panel"),
-    (info) => /Selection captured|Copied/.test(info.status) && !/^Capturing/.test(info.copy),
-    "initial full-page capture",
+    (info) => /Full page selected/.test(info.status) && !/^Capturing/.test(info.copy),
+    "initial full-page selection",
   );
   await ui("set-route", { route: "advanced" });
   await ui("open-copy");

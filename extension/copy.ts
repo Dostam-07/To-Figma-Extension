@@ -1,4 +1,5 @@
 import { verifyPayload, type PayloadHeader } from "../shared/transfer";
+import { writeFigmaHtmlFromCopyEvent } from "./clipboard-html";
 // A page-owned copy event could reveal the design to site scripts on HTTP.
 // Keep fallback writes inside a dedicated extension document instead.
 const [id, nonce, encodedContext] = location.hash.slice(1).split("/");
@@ -61,12 +62,9 @@ button.onclick = async (e) => {
   if (!e.isTrusted || !payload) return;
   try {
     if (format === "html") {
-      if (typeof ClipboardItem === "undefined" || typeof navigator.clipboard?.write !== "function") {
-        throw new Error("ClipboardItem HTML API unavailable in this browser");
+      if (!writeFigmaHtmlFromCopyEvent(payload)) {
+        throw new Error("The browser could not write the Figma HTML copy event");
       }
-      await navigator.clipboard.write([
-        new ClipboardItem({ "text/html": new Blob([payload], { type: "text/html" }) }),
-      ]);
     } else {
       await navigator.clipboard.writeText(payload);
     }

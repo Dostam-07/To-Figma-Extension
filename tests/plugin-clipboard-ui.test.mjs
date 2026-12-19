@@ -59,7 +59,7 @@ test("Clipboard tab immediately exposes Viewports, Extraction, Font fallback, Ac
     ...desktopCap,
     variants: [
       { label: "Desktop", viewport: { width: 1440, height: 900 }, root: desktopCap.root, meta: desktopCap.meta },
-      { label: "Tablet", viewport: { width: 768, height: 1024 }, root: tabletCap.root, meta: tabletCap.meta },
+      { label: "Tablet", viewport: { width: 768, height: 1024 }, root: tabletCap.root, meta: { ...tabletCap.meta, status: "truncated" } },
       { label: "Mobile", viewport: { width: 390, height: 844 }, root: mobileCap.root, meta: mobileCap.meta },
     ],
   };
@@ -246,13 +246,42 @@ test("Clipboard tab immediately exposes Viewports, Extraction, Font fallback, Ac
   const repeatedSent = await page.evaluate(() => window.__posted.at(-1));
   assert.equal(repeatedSent.mode, "smart");
 
+  await page.evaluate(({ channel, requestId }) => {
+    window.dispatchEvent(new MessageEvent("message", {
+      data: { pluginMessage: {
+        channel,
+        requestId,
+        confirmNeeded: true,
+        estimate: { layers: 1450, estimatedVramBytes: 5242880, reasons: ["Large layer count"] },
+        status: "Confirmation needed",
+      } },
+    }));
+  }, repeatedSent);
+  assert.equal(await page.locator("#clip-state-pill").textContent(), "Confirmation needed");
+  assert.ok(await page.locator("#risk-go").evaluate((button) => {
+    const bounds = button.getBoundingClientRect();
+    return bounds.top >= 0 && bounds.bottom <= innerHeight;
+  }));
+  await page.locator("#risk-go").click();
+  assert.equal(await page.evaluate(() => window.__posted.at(-1).confirmed), true);
+
   // Complete repeated import.
   await page.evaluate(({ ch, reqId }) => {
     window.dispatchEvent(new MessageEvent("message", {
-      data: { pluginMessage: { channel: ch, requestId: reqId, done: true, jobState: "completed", status: "Done" } },
+      data: {
+        pluginMessage: {
+          channel: ch,
+          requestId: reqId,
+          done: true,
+          jobState: "completed",
+          status: "Done",
+          report: { layoutStatus: "structural-defects", viewports: ["Desktop"], scrolls: [] },
+        },
+      },
     }));
   }, { ch: repeatedSent.channel, reqId: repeatedSent.requestId });
-  assert.equal(await page.locator("#clip-state-pill").textContent(), "Import completed");
+  assert.equal(await page.locator("#clip-state-pill").textContent(), "Imported with structural defects");
+  assert.match(await page.locator("#clip-summary").textContent(), /Imported with structural defects/);
   assert.equal(await page.locator("#clip-import").isDisabled(), false);
 
   // Open multi-viewport saved bundle via Open bundle file -> uses exact same pipeline & preserves preferences!
@@ -266,7 +295,10 @@ test("Clipboard tab immediately exposes Viewports, Extraction, Font fallback, Ac
   assert.equal(await page.evaluate(() => window.__posted.length), beforeFileCount, "Saved bundle must not auto-import");
   assert.equal(await page.locator("#opt-ds").isChecked(), true);
   assert.equal(await page.locator("#opt-fallback-font").inputValue(), "Roboto");
+  assert.equal(await page.locator("#clip-state-pill").textContent(), "Truncated capture ready");
+  assert.equal(await page.locator("#clip-import").isDisabled(), false);
   await page.locator("#clip-vp-list input").nth(1).uncheck();
+  assert.equal(await page.locator("#clip-state-pill").textContent(), "Capture ready");
   await page.locator("#clip-import").click();
   const multiSent = await page.evaluate(() => window.__posted.at(-1));
   assert.deepEqual(multiSent.selectedViewportIndices, [0, 2]);

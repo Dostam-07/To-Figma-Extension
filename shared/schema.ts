@@ -53,7 +53,11 @@ const textStyle = z.object({
   color,
   decoration: z.enum(["UNDERLINE", "STRIKETHROUGH"]).optional(),
   textCase: z.enum(["UPPER", "LOWER"]).optional(),
-  href: z.string().max(4096).regex(/^https?:\/\//).optional(),
+  href: z
+    .string()
+    .max(4096)
+    .regex(/^https?:\/\//)
+    .optional(),
 });
 const textRun = textStyle.extend({
   start: size.int(),
@@ -61,35 +65,42 @@ const textRun = textStyle.extend({
   // Per-run line height for precise typography control
   line: number.positive().optional(),
 });
-const text = textStyle.extend({
-  value: z.string(),
-  align: z.enum(["left", "center", "right", "justify"]),
-  runs: z.array(textRun).max(2048).optional(),
-  metrics: z.object({
-    owner: z.string().max(96).optional(),
-    segments: size.int().positive(),
-    rects: z.array(box).max(2048),
-    content: box,
-    direction: z.enum(["ltr", "rtl"]),
-    whiteSpace: z.string().max(64),
-    wordSpacing: number,
-    wordBreak: z.string().max(64),
-    overflowWrap: z.string().max(64),
-    writingMode: z.string().max(64),
-    sizing: z.enum(["wrap", "intrinsic", "clipped"]),
-  }).optional(),
-}).superRefine(({ value, runs }, ctx) => {
-  let end = 0;
-  for (const run of runs ?? []) {
-    if (run.start !== end || run.end <= run.start || run.end > value.length) {
-      ctx.addIssue({ code: "custom", message: "Invalid or overlapping text range" });
-      return;
+const text = textStyle
+  .extend({
+    value: z.string(),
+    align: z.enum(["left", "center", "right", "justify"]),
+    runs: z.array(textRun).max(2048).optional(),
+    metrics: z
+      .object({
+        owner: z.string().max(96).optional(),
+        segments: size.int().positive(),
+        rects: z.array(box).max(2048),
+        content: box,
+        direction: z.enum(["ltr", "rtl"]),
+        whiteSpace: z.string().max(64),
+        wordSpacing: number,
+        wordBreak: z.string().max(64),
+        overflowWrap: z.string().max(64),
+        writingMode: z.string().max(64),
+        sizing: z.enum(["wrap", "intrinsic", "clipped"]),
+      })
+      .optional(),
+  })
+  .superRefine(({ value, runs }, ctx) => {
+    let end = 0;
+    for (const run of runs ?? []) {
+      if (run.start !== end || run.end <= run.start || run.end > value.length) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Invalid or overlapping text range",
+        });
+        return;
+      }
+      end = run.end;
     }
-    end = run.end;
-  }
-  if (runs?.length && end !== value.length)
-    ctx.addIssue({ code: "custom", message: "Incomplete text ranges" });
-});
+    if (runs?.length && end !== value.length)
+      ctx.addIssue({ code: "custom", message: "Incomplete text ranges" });
+  });
 export type CapturedTextStyle = z.infer<typeof textStyle>;
 const base = z.object({
   name: z.string(),
@@ -118,7 +129,9 @@ const base = z.object({
   grow: z.boolean(),
   widthPolicy: z.enum(["auto", "relative", "fixed"]).optional(),
   heightPolicy: z.enum(["auto", "relative", "fixed"]).optional(),
-  role: z.enum(["action", "heading", "paragraph", "label", "skeleton"]).optional(),
+  role: z
+    .enum(["action", "heading", "paragraph", "label", "skeleton"])
+    .optional(),
   justify: z.enum(["start", "end", "between", "center"]).optional(),
   align: z.enum(["start", "center", "end"]).optional(),
   flow: z.enum(["row", "column", "infer", "free"]),
@@ -151,12 +164,15 @@ const base = z.object({
       overflowX: z.string().max(48).optional(),
       overflowY: z.string().max(48).optional(),
       snapType: z.string().max(96).optional(),
-      position: z.enum(["static", "relative", "absolute", "fixed", "sticky"]).optional(),
+      position: z
+        .enum(["static", "relative", "absolute", "fixed", "sticky"])
+        .optional(),
       itemIdentities: z.array(z.string().max(160)).max(512).optional(),
       traversal: z
         .object({
           steps: size.int(),
           discovered: size.int(),
+          retained: size.int().optional(),
           durationMs: size,
           truncated: z.boolean().optional(),
           restored: z.boolean().optional(),
@@ -168,8 +184,12 @@ const base = z.object({
   flexWrap: z.enum(["nowrap", "wrap", "wrap-reverse"]).optional(),
   rowGap: size.optional(),
   columnGap: size.optional(),
-  flexDirection: z.enum(["row", "row-reverse", "column", "column-reverse"]).optional(),
-  gridAutoFlow: z.enum(["row", "column", "dense", "row dense", "column dense"]).optional(),
+  flexDirection: z
+    .enum(["row", "row-reverse", "column", "column-reverse"])
+    .optional(),
+  gridAutoFlow: z
+    .enum(["row", "column", "dense", "row dense", "column dense"])
+    .optional(),
   gridAutoRows: z.string().optional(),
   gridAutoColumns: z.string().optional(),
   gridTemplateColumns: z.string().optional(),
@@ -292,9 +312,14 @@ const prototypeInteraction = z.object({
       "STATE_CHANGE",
     ]),
     destinationId: z.string().optional(),
-    navigation: z.enum(["NAVIGATE", "SWAP", "PUSH", "OVERLAY", "SCROLL_TO", "CHANGE_TO"]).optional(),
+    navigation: z
+      .enum(["NAVIGATE", "SWAP", "PUSH", "OVERLAY", "SCROLL_TO", "CHANGE_TO"])
+      .optional(),
     scrollBehavior: z.enum(["INSTANT", "AUTO"]).optional(),
-    targetLayerPath: z.array(z.number().int().min(0).max(4096)).max(64).optional(),
+    targetLayerPath: z
+      .array(z.number().int().min(0).max(4096))
+      .max(64)
+      .optional(),
     inferred: z.boolean().optional(),
   }),
 });
@@ -358,6 +383,7 @@ const meta = z
     options: z
       .object({
         fullPage: z.boolean().optional(),
+        includeHiddenOpacity0: z.boolean().optional(),
         nestedScrollables: z.boolean().optional(),
         includeScrollable: z.boolean().optional(),
         includeHorizontalScrollables: z.boolean().optional(),
@@ -420,7 +446,9 @@ const variant = z.object({
   viewport: z.object({ width: size, height: size }),
   root: layer,
   meta: meta.optional(),
-  kind: z.enum(["viewport", "interaction", "component-state", "map-state"]).optional(),
+  kind: z
+    .enum(["viewport", "interaction", "component-state", "map-state"])
+    .optional(),
   baseVariant: z.number().int().min(0).max(64).optional(),
   state: z.string().max(80).optional(),
   observed: z.boolean().optional(),
@@ -445,7 +473,14 @@ const mapInteraction = z.object({
     "SCROLL",
   ]),
   action: z
-    .enum(["NAVIGATE", "STATE_CHANGE", "OPEN_OVERLAY", "CLOSE_OVERLAY", "SCROLL_TO", "CHANGE_TO"])
+    .enum([
+      "NAVIGATE",
+      "STATE_CHANGE",
+      "OPEN_OVERLAY",
+      "CLOSE_OVERLAY",
+      "SCROLL_TO",
+      "CHANGE_TO",
+    ])
     .optional(),
   state: z.string().max(80).optional(),
   label: z.string().max(160).optional(),
@@ -519,12 +554,19 @@ export function unpack(raw: string): Capture {
   } catch {
     throw Error("Invalid or incomplete v1 capture. Copy the element again.");
   }
-  let data: Capture;
-  try {
-    data = capture.parse(parsedJson);
-  } catch {
-    throw Error("Invalid or incomplete v1 capture. Copy the element again.");
+  const parsed = capture.safeParse(parsedJson);
+  if (!parsed.success) {
+    const locations = parsed.error.issues.slice(0, 4).map((issue) => {
+      const path = issue.path.map((part) => String(part)).join(".");
+      return (path || "capture") + " (" + issue.code + ")";
+    });
+    throw Error(
+      "Invalid or incomplete v1 capture. Schema at " +
+        locations.join(", ") +
+        ".",
+    );
   }
+  const data = parsed.data;
   const allRoots = [data.root, ...(data.variants?.map((v) => v.root) ?? [])];
   validateDepthIterative(allRoots, MAX_TREE_DEPTH);
 

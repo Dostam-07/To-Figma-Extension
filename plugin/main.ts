@@ -260,7 +260,7 @@ figma.ui.onmessage = async (message) => {
       selectedViewportIndices: message.selectedViewportIndices,
       preserveScroll: message.preserveScroll !== false,
       generatePrototype: message.generatePrototype !== false,
-      wrapFullPageViewport: message.preserveScroll === true && message.generatePrototype === true,
+      wrapFullPageViewport: message.wrapFullPageViewport === true && message.preserveScroll !== false && message.generatePrototype !== false,
       fallbackFont: typeof message.fallbackFont === "string" ? message.fallbackFont : undefined,
     });
     const targets =
@@ -290,6 +290,10 @@ figma.ui.onmessage = async (message) => {
     figma.commitUndo();
     reply({
       done: true,
+      importStatus: result.jobState === "failed" ? "import failed"
+        : result.jobState === "cancelled" ? "cancelled"
+        : result.jobState === "partial" || ("report" in result && result.report?.warnings?.length)
+          ? "import completed with warnings" : "import completed",
       jobState: result.jobState,
       status: result.summary,
       report: "report" in result ? result.report : undefined,
@@ -300,6 +304,7 @@ figma.ui.onmessage = async (message) => {
       cancelled || errMsg === "Import cancelled." ? "cancelled" : "failed";
     reply({
       jobState,
+      importStatus: jobState === "cancelled" ? "cancelled" : "import failed",
       status: errMsg,
     });
   } finally {

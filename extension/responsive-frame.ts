@@ -1,5 +1,5 @@
 import { captureSelection, type CaptureOptions } from "./capture";
-import { bounded, stable } from "./wait";
+import { bounded } from "./wait";
 import { routeKey } from "../shared/identity";
 import { resolveTarget } from "./element-target";
 import type { Scope } from "../shared/session";
@@ -26,6 +26,7 @@ export async function captureViewportInIframe(
   const hiddenStyle = `position:fixed!important;left:-24000px!important;top:0!important;width:${width}px!important;height:${height}px!important;border:0!important;opacity:0!important;pointer-events:none!important`;
   iframe.style.cssText = hiddenStyle;
   const url = location.href;
+  let frameLoading = false;
   try {
     const loaded = new Promise<void>((ok, fail) => {
       iframe.onload = () => ok();
@@ -33,11 +34,15 @@ export async function captureViewportInIframe(
     });
     iframe.src = url;
     document.documentElement.append(iframe);
-    await bounded(loaded, signal, 6000);
+    await bounded(loaded, signal, 6000).catch(err => {
+      signal.throwIfAborted();
+      if (!iframe.contentDocument?.body?.childElementCount) throw err;
+      frameLoading = true;
+    });
     const win = iframe.contentWindow;
     if (!win || !iframe.contentDocument?.body)
       throw Error("Cannot access live frame");
-    await stable(win, signal);
+    signal.throwIfAborted();
     const validate = () => {
       if (
         win.location.href !== url ||
@@ -48,7 +53,7 @@ export async function captureViewportInIframe(
         throw Error("Live frame route or size changed");
     };
     validate();
-    const targetWarnings: string[] = [];
+    const targetWarnings: string[] = frameLoading ? ['Frame load timed out. Captured available content.'] : [];
     const roots: Element[] = [];
     for (const ref of scope?.targets || []) {
       const found = resolveTarget(win.document, ref);
@@ -121,6 +126,7 @@ export async function captureViewportInIframe(
       cap.warnings.push(
         "Graphical surface captured by staging the independent live frame on screen",
       );
+    if (frameLoading && cap.meta?.status==="complete") {cap.meta.status="partial";cap.meta.captureCompleteness={complete:false,reasons:targetWarnings};}
     cap.warnings.push(...targetWarnings);
     return cap;
   } finally {

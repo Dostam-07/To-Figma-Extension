@@ -163,7 +163,13 @@ test("Figma logo capture menu selects page or component, switches devices and ke
     return { x: r.left + r.width / 2, y: r.top + r.height / 2, label: button.textContent, disabled: button.disabled };
   `);
   assert.equal(goPoint.disabled, false);
+  const copyWindow = ctx.waitForEvent("page", { timeout: 30000 });
   await page.mouse.click(goPoint.x, goPoint.y);
+  const popup = await copyWindow;
+  const closed = popup.waitForEvent("close", { timeout: 30000 });
+  await popup.locator("button:enabled").click();
+  await closed;
+  await page.bringToFront();
   for (let i = 0; i < 150; i++) {
     const status = await run(`
       return root.querySelector("#toast-msg").title || root.querySelector("#toast-msg").textContent || "";

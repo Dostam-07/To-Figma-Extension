@@ -100,6 +100,8 @@ export function combineCaptureVariants(
   });
   const baseMeta =
     (metaSource === "first" ? captures[0] : captures[captures.length - 1]).capture.meta;
+  const incomplete = variants.map(v=>v.meta).filter(m=>m?.status==="partial" || m?.status==="truncated" || m?.captureCompleteness?.complete===false);
+  const truncated = incomplete.some(m=>m?.status==="truncated" || m?.captureCompleteness?.truncated);
   const mergedCssTokenModes = mergeCssTokenModes(allCssTokenModes as CssTokenModeEntry[]);
   return {
     version: 1,
@@ -108,6 +110,8 @@ export function combineCaptureVariants(
     warnings: [...warnings],
     meta: {
       ...baseMeta,
+      ...(incomplete.length ? {status:truncated ? "truncated" as const : "partial" as const,
+        captureCompleteness:{complete:false,truncated,reasons:incomplete.flatMap(m=>m?.captureCompleteness?.reasons ?? []).slice(0,32)}} : {}),
       ...(requestId ? { requestId } : {}),
       viewport: variants[0].viewport,
       ...(mergedCssTokenModes.length ? { cssTokenModes: mergedCssTokenModes } : {}),

@@ -1,5 +1,13 @@
 # Validation protocol
 
+## Public acceptance and release
+
+Use a dedicated clipboard and a clean browser profile. Run `npm run package`, then `npm run test:live` on a networked workstation with Chromium and Node 24. Results go to a new local artifacts directory. Keep raw clipboard data, source images and Figma exports out of Git. The script starts a new profile per case, extracts the verified extension ZIP, activates the toolbar, uses the picker, confirms any copy window and reads a real paste event. It does not grant clipboard access. For Advanced Import it also compares the downloaded file to the clipboard. The initial browser image records the starting state only. Repeat with matching observed states for visual comparisons.
+
+For a subset, run `node scripts/live-recovery.mjs artifacts/live-check 01 0 01` with an unused directory. The three index strings select sites, sizes and transfer/scope pairs from [the matrix](../scripts/live-matrix.mjs). This example covers both primary sites at desktop size in both full-page modes. Keep failures and record retries separately. A browser transfer cannot satisfy the native gate.
+
+Follow the Desktop protocol below on the same build, including an unedited 1× export, local text, image, gap and overflow comparisons, practical edits and Present scrolling. Check both paste and file recovery. Collect reviewed aggregates only in `docs/audits/live-acceptance.json`. [The verifier](../scripts/verify-live.mjs) defines the exact row fields and prints the source digest. Run `npm run verify:live` before a release. Missing or stale evidence, incomplete cases or outstanding measured defects block publication. The verifier checks the record, so the reviewer must inspect the backing artifacts. Private account checks are separate and require an authorized signed-in session.
+
 The automated suite exercises the exact distributed extension folder and the Figma API recorder. See the [Round 3 audit](audits/round3-audit.md) for actual desktop evidence. For a manual round, review and import a bundle containing desktop, tablet and mobile, edit labels and padding, inspect scroll content and export at 1×.
 
 Use this protocol to separate browser evidence, API calls, and actual Figma output. Follow [the setup guide](../README.md#installation) before running the tests.
@@ -8,7 +16,7 @@ This repository follows the [REAL DATA ONLY policy](../AGENTS.md#real-data-only-
 
 ## Run the repeatable checks
 
-1. Run `npm test`. TypeScript checks the browser and editor separately. The build produces the unpacked extension and plugin. The test suite serves the synthetic card on a random loopback port and starts headless Chromium in a temporary profile. The runner is capped at three concurrent files: with one browser per file on a twelve-core machine, the default concurrency starved a local `page.goto` and the toolbar gesture often enough to fail unrelated suites. Rerun a single file (`node --test tests/local.test.mjs`) before treating a failure as a defect.
+1. Run `npm test`. TypeScript checks the browser and editor separately. The build produces the unpacked extension and plugin. The test suite serves the synthetic card on a random loopback port and starts headless Chromium in a temporary profile. The runner executes test files serially to reduce competing browser processes. For the current results and isolated reruns, see the [P0 recovery audit](audits/p0-recovery.md#current-validation-result).
 2. Inspect `the selection`, `the browser reference`, and `the tree`. The tree lists asset lengths in place of bytes. The complete synthetic envelope is in `fixture.txt`.
 3. For an optional public test, run the following in PowerShell. It makes a normal read-only request to [IANA’s Example Domains page](https://www.iana.org/help/example-domains) and runs the capture adapter and plugin recorder on the heading's parent. The test depends on network access and the site's current markup.
 
@@ -164,7 +172,7 @@ Run on the same machine with the plugin taken from the **published v0.3.10 archi
 
 - **Duplicate capture rejection.** Re-importing the same Desktop bundle in one plugin session is refused
   with status **Import failed** and the line `Duplicate capture rejected: this capture was already
-  imported.`; closing and re-running the plugin (Run last plugin) clears the history and the bundle
+imported.`; closing and re-running the plugin (Run last plugin) clears the history and the bundle
   imports again.
 - **Frame resize and undo.** With the fresh Smart import selected, setting the content width to 1200 in
   the properties panel changed the exported PNG from **1440 x 910** to **1200 x 910**: the root frame is
@@ -197,15 +205,15 @@ Run with Figma Desktop 126.13.5 and the plugin taken from the **published v0.3.1
 Ran in Figma Desktop 126.13.5 with the 0.3.12 candidate plugin (header **To Figma 0.3.12**,
 Smart Auto Layout) on the same real homepage bundle:
 
-| | 0.3.11 | 0.3.12 |
-|---|---|---|
-| Status | Imported with structural defects | **Imported with visual warnings** |
-| Layers / text / Auto Layout / SVG | 123 / 45 / 60 / 2 | 123 / 45 / 60 / 2 |
-| Assets | 0/0 | 0/0 |
-| Unexpected overlaps | 3 | **0** |
-| Overflowing text boxes | 0 | 0 |
-| Max local box error | 22.00 px | 44.00 px |
-| Source text segments | 45 | 45 |
+|                                   | 0.3.11                           | 0.3.12                            |
+| --------------------------------- | -------------------------------- | --------------------------------- |
+| Status                            | Imported with structural defects | **Imported with visual warnings** |
+| Layers / text / Auto Layout / SVG | 123 / 45 / 60 / 2                | 123 / 45 / 60 / 2                 |
+| Assets                            | 0/0                              | 0/0                               |
+| Unexpected overlaps               | 3                                | **0**                             |
+| Overflowing text boxes            | 0                                | 0                                 |
+| Max local box error               | 22.00 px                         | 44.00 px                          |
+| Source text segments              | 45                               | 45                                |
 
 The 44 px error is the inline paragraph growing by two line boxes under the substituted font:
 the lines below it and their ancestors move down by 22 px each (22 + 22 = 44 px drift from the
@@ -233,21 +241,20 @@ public map page (shipping extension, full-page picker capture via the real toolb
 import the saved bundle in the plugin with **Open bundle file** → **Import selected viewports** and
 record the report. Compare `browser-map.png` with the Figma window.
 
-| Provider / page | Capture result | Figma Desktop 0.3.13 |
-| --- | --- | --- |
-| Leaflet + OSM tiles (leafletjs.com quick start) | 1 asset, "Map tiles captured visually from the browser compositor", partial (controls masked) | Imported with visual warnings · 21 layers · 4 text · 3 Auto Layout · 3 SVG · 1/1 assets · 5.28 px · 0 overlaps |
-| MapLibre GL JS (WebGL canvas) | 1 asset, "Canvas captured visually from the browser compositor", partial | Imported with visual warnings · 11 layers · 1 text · 2 Auto Layout · 2 SVG · 1/1 assets · 20.00 px · 0 overlaps |
-| Google Maps (London place page) | canvas bitmap captured via canvas, 1280×800 real map pixels | Imported with visual warnings · 188 layers · 43 text · 57 Auto Layout · 1 SVG · 2/2 assets · 22.00 px · 0 overlaps |
-| ArcGIS Map Viewer (WebGL) | 1 asset, canvas captured visually, 1280×744 | Imported with visual warnings · 413 layers · 54 text · 199 Auto Layout · 44 SVG · 1/1 assets · 24.00 px · 0 overlaps |
-| Bing Maps embed | 1 asset, canvas captured visually, 600×400 | Imported with visual warnings · 26 layers · 7 text · 6 Auto Layout · 4 SVG · 1/1 assets · 90.00 px (hidden aria-live text wrapped in Inter) · 0 overlaps |
-| OpenStreetMap embed iframe inside MDN preview | 1 asset, "Embedded map captured visually in a native image fill", 302×200 | Imported with structural defects (a page heading outside its ancestor, Menlo → Inter) · 42 layers · 1/1 assets · 16.01 px · 0 overlaps |
-| Leaflet full example (marker, circle, polygon, popup) | 1 asset tile plane, native marker/vector/popup/control/attribution layers | Imported with visual warnings · 32 layers · 6 text · 4 Auto Layout · 5 SVG · 1/1 assets · 17.11 px · 0 overlaps · `Maps · leaflet: 1 markers, 3 controls, 1 popups, 4 vectors native; 1 raster base` |
+| Provider / page                                       | Capture result                                                                                | Figma Desktop 0.3.13                                                                                                                                                                                 |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Leaflet + OSM tiles (leafletjs.com quick start)       | 1 asset, "Map tiles captured visually from the browser compositor", partial (controls masked) | Imported with visual warnings · 21 layers · 4 text · 3 Auto Layout · 3 SVG · 1/1 assets · 5.28 px · 0 overlaps                                                                                       |
+| MapLibre GL JS (WebGL canvas)                         | 1 asset, "Canvas captured visually from the browser compositor", partial                      | Imported with visual warnings · 11 layers · 1 text · 2 Auto Layout · 2 SVG · 1/1 assets · 20.00 px · 0 overlaps                                                                                      |
+| Google Maps (London place page)                       | canvas bitmap captured via canvas, 1280×800 real map pixels                                   | Imported with visual warnings · 188 layers · 43 text · 57 Auto Layout · 1 SVG · 2/2 assets · 22.00 px · 0 overlaps                                                                                   |
+| ArcGIS Map Viewer (WebGL)                             | 1 asset, canvas captured visually, 1280×744                                                   | Imported with visual warnings · 413 layers · 54 text · 199 Auto Layout · 44 SVG · 1/1 assets · 24.00 px · 0 overlaps                                                                                 |
+| Bing Maps embed                                       | 1 asset, canvas captured visually, 600×400                                                    | Imported with visual warnings · 26 layers · 7 text · 6 Auto Layout · 4 SVG · 1/1 assets · 90.00 px (hidden aria-live text wrapped in Inter) · 0 overlaps                                             |
+| OpenStreetMap embed iframe inside MDN preview         | 1 asset, "Embedded map captured visually in a native image fill", 302×200                     | Imported with structural defects (a page heading outside its ancestor, Menlo → Inter) · 42 layers · 1/1 assets · 16.01 px · 0 overlaps                                                               |
+| Leaflet full example (marker, circle, polygon, popup) | 1 asset tile plane, native marker/vector/popup/control/attribution layers                     | Imported with visual warnings · 32 layers · 6 text · 4 Auto Layout · 5 SVG · 1/1 assets · 17.11 px · 0 overlaps · `Maps · leaflet: 1 markers, 3 controls, 1 popups, 4 vectors native; 1 raster base` |
 
 Browser captures also ran on the OpenStreetMap main map (map tiles 1280×745), the Mapbox GL JS
 example embed (640×399 image fill), the NCL external-media Google embed (600×450 image fill) and
 HERE WeGo (1280×800 canvas with DOM chrome masked); those four were captured but not imported into
 Figma Desktop in this round. Comparison screenshots: `docs/media/maps/<label>-browser-vs-figma.png`.
-
 
 Structured map metadata is checked by `tests/map-model.test.mjs` (state parsed only from real
 URL attributes/permalinks, no invented defaults; renderer separates native overlays from the raster
@@ -312,14 +319,14 @@ switched from hex back to computed color syntax. Automated checks:
 
 ## Score each dimension independently
 
-| Signal | Metric and investigation |
-| --- | --- |
-| Visual | Changed pixels divided by reference pixels. Check color space and alpha before changing paint rules |
-| Geometry | Max absolute delta of local x, y, width, and height. Also compare global positions to catch accumulated offsets. A uniform shift suggests border or scroll conversion |
-| Text | Exact strings and counts, matched faces, line counts, baseline offsets, clipping, and editability. Glyph-only differences often indicate font substitution |
-| Assets | Count source image occurrences, readable unique images, successful fills, and warned omissions separately. Verify cropping against the reference |
-| Layout | Correct stack axes, gap deltas, sensible frame count, resize behavior, and time to complete edits. Compare smart against fixed |
-| Completeness | Record mounted rows, distinct captured ranges, missing intervals, and restored offsets. A matching viewport alone cannot prove coverage |
+| Signal       | Metric and investigation                                                                                                                                              |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Visual       | Changed pixels divided by reference pixels. Check color space and alpha before changing paint rules                                                                   |
+| Geometry     | Max absolute delta of local x, y, width, and height. Also compare global positions to catch accumulated offsets. A uniform shift suggests border or scroll conversion |
+| Text         | Exact strings and counts, matched faces, line counts, baseline offsets, clipping, and editability. Glyph-only differences often indicate font substitution            |
+| Assets       | Count source image occurrences, readable unique images, successful fills, and warned omissions separately. Verify cropping against the reference                      |
+| Layout       | Correct stack axes, gap deltas, sensible frame count, resize behavior, and time to complete edits. Compare smart against fixed                                        |
+| Completeness | Record mounted rows, distinct captured ranges, missing intervals, and restored offsets. A matching viewport alone cannot prove coverage                               |
 
 To investigate a discrepancy, locate the smallest affected subtree in the tree artifact, compare measured mode with smart mode, isolate one conversion rule, add a failing fixture, fix the rule, then rerun both modes. Synthetic fixture evidence stays in the test suite; real-world fidelity claims cite a real capture session.
 
@@ -347,3 +354,23 @@ evaluates the shipped bundle in a real SES compartment with the plugin API suppl
 global, and asserts that execution reaches `figma.showUI(...)` with the UI HTML and wires
 `figma.ui.onmessage`. That catches syntax vetoes, a broken entry point and startup throws.
 It is still a simulation of the sandbox, not Figma Desktop, and it is reported as such.
+
+## P0 recovery — live browser to Figma Desktop
+
+The later [recovery audit](audits/p0-recovery.md#quick-copy-clipboard-investigation) records the successful IANA Quick Copy paste from visible Chromium, the editable heading and the PNG comparison. The same audit records the fresh Shikshagraha saved-file import and observed vertical scrolling in Present. Earlier clipboard or prototype limitations below describe the previous package and test run.
+
+On 19 December 2026, the latest packaged extension (`f36eccdae4409320611fb7bdff270465fdc70695b0d0d0b8c801da05df22e8ee`) was tested in a headed Chromium profile at 1440 × 900 on OpenLLM and Shikshagraha. Both real Advanced captures required the visible clipboard confirmation; the downloaded bundle exactly matched the clipboard. OpenLLM reported partial (1,515 layers, 287 text, 4 assets) with unsettled scrolling and unreadable or unloaded images. Shikshagraha reported truncated (400 layers, 101 text, 37 assets), with unsettled scrolling and failed graphical surface/iframe capture. Detailed reports are in [the P0 recovery audit](audits/p0-recovery.md); the ignored live artifacts are under `artifacts/p0-latest/`.
+
+Figma Desktop 126.13.5 launched the local plugin. The Advanced IANA capture generated by the production extension was pasted into the plugin and imported into a newly created empty document. The imported page and nested layers were visible on the canvas. Selecting an article frame exposed native Auto Layout and fill/hug sizing in the Design panel. This was a real Desktop import, separate from the API recorder and browser evidence. It verified plugin startup, clipboard intake and one native document import. Direct text editing, practical resize edits, Quick Copy canvas paste, scroll playback and visual comparison remain open. The production Quick Copy route separately reported a complete IANA `text/html` clipboard for Full page (88 layers, 38 text nodes, 83,978 bytes) and Component (2 layers, no text, 78,718 bytes). Neither paste added an observable layer in the clean Figma document, even with the headed browser context held open for 90 seconds and 60 seconds respectively. The initial clean-draft attempt triggered a Figma crash; Reload restored the earlier Round 2 document and reported that offline changes had synced. The six-site responsive matrix is incomplete and full-page release fidelity remains blocked.
+
+
+## 0.3.16 capture fidelity verification (19 December 2026)
+
+- **Automated:** `npm test` runs `npm run check`, `npm run build` and all tests serially (122 tests including the new `tests/reveal-recovery.test.mjs`). Targeted runs used while fixing: `tests/reveal-recovery.test.mjs` (3/3), `tests/deep-capture.test.mjs` (7/7), `tests/surface.test.mjs`, `tests/quick-autolayout.test.mjs`, `tests/capture-fidelity.test.mjs` (13/13 combined), and `tests/viewports.test.mjs` defaults assertion updated.
+- **Live browser runs:** the local audit harness `artifacts/live-audit.mjs` and `artifacts/live-multi.mjs` (git-ignored, not shipped) drive the built `dist/extension` in Chromium through the real toolbar, dock and confirmation popup, decode the clipboard with `@figit/fig-kiwi` (`artifacts/analyze-quick.mjs`) and render real bundles through the plugin renderer with `tests/contract.mjs` (`artifacts/render-bundle.mjs`).
+  - `https://www.openllm.sh/` 1440 × 900 Quick Copy Full page: 1,595 Kiwi changes / 286 TEXT, 0 blank, 0 without fills, all text in Auto Layout parents, 0 faded.
+  - `https://shikshagraha.org/` 1440 × 900 Quick Copy Full page: 483 changes / 117 TEXT, 0 faded, map `Map surface` IMAGE fill 1280 × 699.53, `home-bg-1` background present, no `opacity: 0` skips; landmark texts (Weavers, Funders, Momentum Partners, Strategic Partners, Start your Journey, Explore the Dashboard, 1,370,606+, 354,963+, Footprints, by the Numbers) present.
+  - `https://shikshagraha.org/` Copy to Figma Full page 1440 × 900 + 390 × 844 from a 1280 × 800 window: automatic independent-frame route, ~80 s, Desktop 118 text / 414 nodes, Mobile 118 / 380, no duplicate root sections; plugin renderer: 875 layers, 236 text, 477 Auto Layout, 37/37 assets, 0.00 px max error, 0 overlaps, 0 overflow.
+  - `https://www.openllm.sh/` Copy to Figma Full page 1440 × 900: plugin renderer 1,525 layers, 278 text, 761 Auto Layout, 103 SVG, 4/4 assets, 1.20 px max error, 0 overlaps, 0 overflow.
+- **Synthetic regression coverage:** `tests/reveal-recovery.test.mjs` serves controlled pages only as labelled test input (delayed AOS-style reveal, same-origin background served as `application/octet-stream`, moving overlay mask and scroll restoration). None of it is product evidence.
+- **Not run in this pass:** Figma Desktop 126.13.5 paste/import of the 0.3.16 payloads, the six-site matrix (`scripts/live-recovery.mjs`), and `npm run verify:live` (blocked until reviewed Desktop evidence exists). Record Desktop results here with payload hashes, Figma document names and screenshots before claiming Desktop verification for 0.3.16.

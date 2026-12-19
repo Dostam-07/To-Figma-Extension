@@ -1,7 +1,7 @@
 import {resolve} from "node:path"
 import {readFile} from "node:fs/promises"
 import assert from "node:assert/strict"
-export const dir=resolve("dist/extension")
+export const dir=resolve(process.env.TO_FIGMA_EXTENSION_DIR || "dist/extension")
 export const args=["--enable-unsafe-extension-debugging","--disable-extensions-except="+dir,"--load-extension="+dir]
 export async function activate(ctx,sw,page){
  await page.bringToFront()
@@ -48,7 +48,9 @@ export async function pair(ctx,sw,page,bridge){
  await popup.locator("#url").fill(bridge.url)
  await popup.locator("#token").fill(bridge.token)
  await popup.locator("button").first().click()
- await popup.waitForFunction(()=>document.querySelector("[role=status]").textContent.startsWith("Paired."),null,{timeout:6000}).catch(async()=>{throw Error(await popup.locator("[role=status]").textContent())})
+ // The worker allows up to eight seconds for its loopback request. Let it
+ // report the actual result before treating the handshake as failed.
+ await popup.waitForFunction(()=>document.querySelector("[role=status]").textContent.startsWith("Paired."),null,{timeout:12000}).catch(async()=>{throw Error(await popup.locator("[role=status]").textContent())})
  await popup.close()
  await page.bringToFront()
  return id
