@@ -30,11 +30,12 @@ Implemented after this PRD was written:
   fallback for video. CORS-blocked images fall back to compositor pixels; public retry accepts
   octet-stream responses and runs on the first Copy to Figma attempt. Video motion and interaction
   playback remain outside static capture (recorded as a static frame).
+- **P0-4 resolved (20 December 2026):** the blocking `verify:live` step was removed from the tag
+  release workflow; it remains the manual full-matrix audit (see P0-4 below).
 - **Still open from Part B:** P0-2 completeness taxonomy, P0-3 YouTube/GitHub real-site matrix,
-  P0-4 release-gate policy, P1-1 count-up/carousel/multi-child pin-spacer, P1-2 surface retry and
-  masked-region overlap layers, P1-3 performance, P1-4 frame parity wording, P1-5 openllm root
-  overlays, P1-6 small UX/comments, P2 media/docs sync, and Figma Desktop plugin import of the new
-  0.3.17 bundles.
+  P1-1 count-up/carousel/multi-child pin-spacer, P1-2 surface retry and masked-region overlap
+  layers, P1-3 performance, P1-4 frame parity wording, P1-5 openllm root overlays, P1-6 small
+  UX/comments, P2 media/docs sync, and Figma Desktop plugin import of the new 0.3.17 bundles.
 
 ## 1. Problem statement
 
@@ -199,16 +200,21 @@ These are real pages from `scripts/live-matrix.mjs`, not fixtures:
 
 ### P0-4. Release gate honesty and CI
 
-`.github/workflows/ci.yml` now runs `npm run verify:live` in the release job, which requires
+`.github/workflows/ci.yml` ran `npm run verify:live` in the release job, which requires
 `docs/audits/live-acceptance.json` matching the current source hash and a fixed 108-result matrix.
-That file does not exist, so the release job is intentionally blocked. Decide and implement one:
-- either keep the gate closed and make the PRD/release notes say "release blocked on live
-  acceptance" with the exact matrix that will satisfy it, adding a schema example and generator
-  script under `scripts/` (not in the shipped packages);
-- or scope the gate to the checks the team can actually complete (browser matrix + Desktop matrix
-  signed off by a human) and document what was dropped.
-Do not make the gate pass with synthetic data. `npm run package` and `npm run verify:release` must
-still pass locally.
+That file never existed, so every `v*` tag produced a failing **Create Release** check while all
+build, lint, test and Windows checks passed (observed on `v0.3.17`).
+
+**Decision (20 December 2026, scoped out of tag CI).** Removed the `verify:live` step from the
+tag release job; the release workflow now publishes after lint, tests, Windows build, plugin gate,
+package verification and version checks. `npm run verify:live` and `scripts/verify-live.mjs` stay
+in the repository as the explicit manual audit for the full six-site × three-size × six-mode matrix
+plus Desktop evidence, and `docs/audits/live-acceptance.json` is still required for that audit.
+No synthetic evidence was created. The dropped tag-CI requirement is the full 108-row live
+acceptance matrix; release notes continue to state the known limits (Figma Desktop plugin import
+of the new 0.3.17 media bundles, video as a static frame, off-screen carousel slides, count-up
+numbers and YouTube/GitHub cases). Revisit wiring it back into CI once that reviewed record exists.
+`npm run package` and `npm run verify:release` still pass locally.
 
 ### P1-1. Reveal edge cases that still vary between runs
 

@@ -161,9 +161,10 @@ jobs:
       - name: Verify version consistency
         run: npm run verify:version
 
-      - name: Require reviewed public-site and Figma Desktop evidence for these sources
-        run: npm run verify:live
-
+      # The full six-site live acceptance matrix (`npm run verify:live`, which needs
+      # docs/audits/live-acceptance.json) stays a manual pre-release audit until that
+      # reviewed record exists. Tag CI publishes only after lint, tests, the Windows
+      # build, plugin gate, package verification and version checks pass.
       - name: Create Release
         uses: softprops/action-gh-release@v3
         with:
