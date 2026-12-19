@@ -54,7 +54,7 @@ clipped, and surfaces covered by an overlay are masked. See the
 [capture-fidelity PRD and verification record](docs/prd/2026-12-19-capture-fidelity.md),
 [progress log](docs/progress.md) and [testing record](docs/testing.md).
 
-**Latest stable release: [v0.3.14](https://github.com/Dostam-07/To-Figma-Extension/releases/tag/v0.3.14)** — download from the
+**Latest stable release: [v0.3.17](https://github.com/Dostam-07/To-Figma-Extension/releases/tag/v0.3.17)** — download from the
 [releases page](https://github.com/Dostam-07/To-Figma-Extension/releases/latest).
 [Installation guide](INSTALL.md) · [Build from source](#installation)
 
