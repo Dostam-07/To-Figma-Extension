@@ -14,6 +14,28 @@ Figma Desktop itself.
 
 ---
 
+## 0.3.17 update (19 December 2026)
+
+Implemented after this PRD was written:
+
+- **P0-1 Quick Copy Desktop evidence (partial).** The owner's follow-up (Copy works for Auto
+  Layout/boxes/text but misses some images, maps, videos; Quick Copy lacks text/images/maps/videos)
+  was reproduced and fixed: the 8.48 MB Quick Copy payload rendered all image fills blank in
+  Figma Desktop 126.13.5; after the new asset recompression (1.575 MB) the same shikshagraha.org
+  capture pasted with text and the partner map rendered. Copy to Figma video/iframe/cross-origin
+  image capture is verified in Chromium through the real extension surface pipeline, but a manual
+  Figma Desktop plugin import of a 0.3.17 media bundle is still open.
+- **Video/embed/iframe/images.** `<video>`, `<object>`, `<embed>` and inaccessible cross-origin
+  iframes are no longer omitted; they become native image fills via the compositor with poster/canvas
+  fallback for video. CORS-blocked images fall back to compositor pixels; public retry accepts
+  octet-stream responses and runs on the first Copy to Figma attempt. Video motion and interaction
+  playback remain outside static capture (recorded as a static frame).
+- **Still open from Part B:** P0-2 completeness taxonomy, P0-3 YouTube/GitHub real-site matrix,
+  P0-4 release-gate policy, P1-1 count-up/carousel/multi-child pin-spacer, P1-2 surface retry and
+  masked-region overlap layers, P1-3 performance, P1-4 frame parity wording, P1-5 openllm root
+  overlays, P1-6 small UX/comments, P2 media/docs sync, and Figma Desktop plugin import of the new
+  0.3.17 bundles.
+
 ## 1. Problem statement
 
 The owner reported, with four screenshots from Figma Desktop and the browser dock:

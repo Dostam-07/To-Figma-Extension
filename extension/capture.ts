@@ -922,7 +922,11 @@ export async function captureSelection(
   }
 
   function encode(
-    source: HTMLImageElement | HTMLCanvasElement | ImageBitmap,
+    source:
+      | HTMLImageElement
+      | HTMLCanvasElement
+      | ImageBitmap
+      | HTMLVideoElement,
     w: number,
     h: number,
     warn?: (s: string) => void,
@@ -971,7 +975,7 @@ export async function captureSelection(
       fail("the visible surface requires browser capture");
       return;
     }
-    if (++surfaceAttempts > 8 || surfaceBytes >= 8 * 1024 * 1024) {
+    if (++surfaceAttempts > 24 || surfaceBytes >= 16 * 1024 * 1024) {
       fail("surface budget reached");
       return;
     }
@@ -991,7 +995,9 @@ export async function captureSelection(
         exploreScroll ||
         (fullPage &&
           !options.visible &&
-          el.localName === "iframe" &&
+          ["iframe", "video", "object", "embed", "canvas", "img"].includes(
+            el.localName,
+          ) &&
           !hasNestedScrollport(el));
       result = nested
         ? await captureFrameSurface(
@@ -1020,7 +1026,7 @@ export async function captureSelection(
     }
     if (!indexes.has(result.data)) {
       const size = Math.ceil(result.data.length * 0.75);
-      if (surfaceBytes + size > 8 * 1024 * 1024) {
+      if (surfaceBytes + size > 16 * 1024 * 1024) {
         fail("surface budget reached");
         return;
       }
@@ -1123,6 +1129,45 @@ export async function captureSelection(
     return task;
   }
 
+  async function videoFrameAsset(
+    video: HTMLVideoElement,
+    warn: (s: string) => void,
+  ): Promise<number | null> {
+    try {
+      if (
+        video.readyState >= 2 &&
+        video.videoWidth > 0 &&
+        video.videoHeight > 0
+      ) {
+        return encode(video, video.videoWidth, video.videoHeight, warn);
+      }
+    } catch {
+      // A cross-origin video without CORS denies direct canvas reads.
+    }
+    try {
+      const poster = video.poster;
+      if (!poster) return null;
+      const url = new URL(poster, ownerDoc.baseURI);
+      if (
+        url.protocol === "data:" ||
+        url.protocol === "blob:" ||
+        (url.origin === ownerWin.location.origin &&
+          /^https?:$/.test(url.protocol) &&
+          !url.username &&
+          !url.password)
+      ) {
+        const local = new ownerWin.Image();
+        local.src = url.href;
+        await bounded(local.decode(), signal);
+        if (local.naturalWidth > 0 && local.naturalHeight > 0)
+          return encode(local, local.naturalWidth, local.naturalHeight, warn);
+      }
+    } catch {
+      signal.throwIfAborted();
+    }
+    return null;
+  }
+
   const retries = new Map<string, number>();
   async function image(img: HTMLImageElement, warn: (s: string) => void) {
     try {
@@ -1164,15 +1209,12 @@ export async function captureSelection(
             referrerPolicy: "no-referrer",
             redirect: "error",
           });
-          if (
-            !result.ok ||
-            !/^image\/(png|jpeg|webp|avif|gif)\b/i.test(
-              result.headers.get("content-type") || "",
-            )
-          ) {
-            throw Error();
-          }
-          const bitmap = await createImageBitmap(await result.blob());
+          if (!result.ok) throw Error();
+          const blob = await result.blob();
+          // Image CDNs often serve public assets as application/octet-stream
+          // or without a Content-Type; decoding the bytes is the real check.
+          if (!blob.size || blob.size > 24 * 1024 * 1024) throw Error();
+          const bitmap = await createImageBitmap(blob);
           try {
             const id = encode(bitmap, bitmap.width, bitmap.height, warn);
             retries.set(url.href, id);
@@ -1182,6 +1224,31 @@ export async function captureSelection(
           }
         } catch {
           signal.throwIfAborted();
+        }
+      }
+      // A rendered image whose pixels are CORS-tainted or served from a URL
+      // the public retry must not touch (query strings, credentials, HTTP) is
+      // still visible in the browser compositor. Capture that region instead
+      // of leaving an empty rectangle.
+      const rect = img.getBoundingClientRect();
+      if (
+        requestPublicImages &&
+        img.complete &&
+        img.naturalWidth > 0 &&
+        img.currentSrc &&
+        rect.width >= 8 &&
+        rect.height >= 8
+      ) {
+        if (options.readSurface) {
+          const surface = await readGraphicalSurface(img, warn);
+          if (surface) {
+            warn("Image captured visually from the browser compositor");
+            return addAsset(surface.data);
+          }
+        } else if (options.surfaceNeedsCapture) {
+          options.surfaceNeedsCapture();
+          warn("Image pixels require browser capture");
+          return null;
         }
       }
       warn("Unreadable or unloaded image. Empty rectangle retained");
@@ -1476,7 +1543,7 @@ export async function captureSelection(
             if (
               animated &&
               ((text && text.length > 0) ||
-                node.querySelector("img,picture,svg,iframe,canvas"))
+                node.querySelector("img,picture,svg,iframe,canvas,video,object,embed"))
             )
               return true;
           }
@@ -2336,6 +2403,51 @@ export async function captureSelection(
     if (containerType) node.containerType = containerType;
 
     if (el.matches("video,object,embed")) {
+      const tag = el.localName;
+      const label = tag === "video" ? "Video" : tag === "object" ? "Object" : "Embed";
+      if (node.name === tag) node.name = label;
+      node.clip = true;
+      if (b.width >= 8 && b.height >= 8) {
+        if (options.readSurface) {
+          const surface = await readGraphicalSurface(el, warn);
+          if (surface) {
+            node.children.push(
+              surfaceLayer(
+                surface,
+                label + " surface",
+                mapInfoOf(el, parentWin, "surface"),
+              ),
+            );
+            warn(
+              tag === "video"
+                ? "Video frame captured visually in a native image fill"
+                : "Embedded media captured visually in a native image fill",
+            );
+            return [node];
+          }
+        }
+        if (tag === "video") {
+          const asset = await videoFrameAsset(el as HTMLVideoElement, warn);
+          if (asset !== null) {
+            node.children.push({
+              ...blank(),
+              kind: "image",
+              name: "Video frame",
+              box: { x: 0, y: 0, w: b.width, h: b.height },
+              asset,
+              fit: "cover",
+              children: [],
+            });
+            warn("Video frame captured as a native image fill");
+            return [node];
+          }
+        }
+        if (!options.readSurface && options.surfaceNeedsCapture) {
+          options.surfaceNeedsCapture();
+          warn("Embedded media pixels require browser capture");
+          return [node];
+        }
+      }
       warn("Embedded media host omitted");
       return [node];
     }
@@ -2392,24 +2504,42 @@ export async function captureSelection(
       } catch (error) {
         if (signal.aborted) throw error;
       }
+      node.clip = true;
+      const src = frame.src || frame.getAttribute("src") || "";
+      const videoEmbed =
+        /(?:youtube\.com|youtu\.be|vimeo\.com|wistia\.(?:com|net)|loom\.com|brightcove|jwplayer|videojs|player\.)/i.test(
+          src,
+        );
       if (mapFrame) {
-        node.clip = true;
         if (node.name === "iframe") node.name = "Map";
+      } else if (videoEmbed) {
+        if (node.name === "iframe") node.name = "Video embed";
+      } else if (node.name === "iframe") {
+        node.name = "Embedded frame";
+      }
+      if (b.width >= 8 && b.height >= 8) {
         const surface = await readGraphicalSurface(frame, warn);
         if (surface) {
           node.children.push(
             surfaceLayer(
               surface,
-              "Map surface",
+              mapFrame
+                ? "Map surface"
+                : videoEmbed
+                  ? "Video embed surface"
+                  : "Embedded frame surface",
               mapInfoOf(frame, parentWin, "surface"),
             ),
           );
-          warn("Embedded map captured visually in a native image fill");
+          warn(
+            mapFrame
+              ? "Embedded map captured visually in a native image fill"
+              : "Inaccessible iframe captured visually in a native image fill",
+          );
           return [node];
         }
-      } else {
-        warn("Inaccessible iframe contents omitted");
       }
+      warn("Inaccessible iframe contents omitted");
       inaccessibleFrames++;
       return [node];
     }

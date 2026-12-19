@@ -2236,7 +2236,7 @@ async function runCapture(retry = false): Promise<boolean> {
       roots,
       signal,
       () => {},
-      retry,
+      true,
       captureOptionsForScope({
         suppliedFiles,
         requestId: reportRequest,
@@ -2689,7 +2689,7 @@ async function captureRecordedSnapshot(): Promise<{
       captureRootsForScope(),
       ctrl.signal,
       () => {},
-      false,
+      true,
       {
         ...captureOptionsForScope({
           depth: "deep",
@@ -2889,7 +2889,7 @@ async function startRecording() {
   const ctrl = new AbortController();
   recordingCaptureAbort = ctrl;
   try {
-    const base = await captureSelection(roots, ctrl.signal, () => {}, false, {
+    const base = await captureSelection(roots, ctrl.signal, () => {}, true, {
       ...captureOptionsForScope({
         depth: "deep",
         deepCapture: true,
@@ -3140,7 +3140,7 @@ async function executeTransfer(kind: CopyMode, summaryPrefix = "") {
     single &&
     !lastData &&
     prefs.scope === "full" &&
-    document.querySelector("iframe,canvas")
+    document.querySelector("iframe,canvas,video,object,embed")
   ) {
     startSession("start");
     return;
@@ -3866,7 +3866,7 @@ btn("theme-capture-btn").onclick = async (e) => {
     [targetEl],
     ctrl.signal,
     () => {},
-    false,
+    true,
     {
       suppliedFiles,
       ...captureOptionsForScope({ captureMapStates: false }),
@@ -3887,7 +3887,7 @@ btn("theme-capture-btn").onclick = async (e) => {
         [targetEl],
         ctrl.signal,
         () => {},
-        false,
+        true,
         {
           suppliedFiles,
           ...captureOptionsForScope({ captureMapStates: false }),
@@ -4256,7 +4256,7 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
       };
       const cap =
         msg.type === "capture-live-tab"
-          ? await captureSelection(roots, signal, () => {}, false, {
+          ? await captureSelection(roots, signal, () => {}, true, {
               ...opts,
               suppliedFiles,
               readSurface,
@@ -4267,7 +4267,7 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
               msg.height,
               signal,
               () => {},
-              false,
+              true,
               { ...opts, readSurface, hideSurfaceOverlay },
               msg.scope,
             );

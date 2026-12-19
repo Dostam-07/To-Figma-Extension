@@ -1,5 +1,11 @@
 # Engineering decisions
 
+## 0.3.17 — recompress Quick Copy assets for Figma's clipboard, capture media via surfaces
+
+- **Quick Copy keeps images inside Figma's clipboard image capacity by recompressing assets.** Figma Desktop 126.13.5 accepts the layer tree of a large `text/html` Kiwi payload but leaves image fills blank above a payload size we measured between 1.6 MB and 8.5 MB; Quick Copy therefore re-encodes opaque images over 36 KB to JPEG (max 1400 px, quality 0.82) and steps dimensions/quality down towards a 1.2 MB asset budget, warning when the final HTML exceeds 2.5 MB or when images had to be omitted. Copy to Figma keeps the original assets because plugin bundles are not subject to the clipboard limit.
+- **Video, object/embed hosts and inaccessible iframes become compositor image fills instead of being omitted.** Static Figma layers cannot reproduce video playback or embedded document interactivity, so the rendered pixels are captured as a native image fill through the existing surface worker (video falls back to a canvas frame or poster). This keeps the no-escalation rule: no new permissions, no cross-origin DOM access, no credentialed fetches.
+- **Cross-origin images use the existing credential-free retry first and the compositor second.** The public retry remains opt-in at the capture API and excludes credentials, referrers, redirects and query strings; the picker enables it explicitly on its own capture paths. CORS-tainted or https/query-restricted images that are already rendered are captured via the same surface worker rather than left empty.
+
 ## 0.3.16 — default independent frames, reveal-aware full-page capture
 
 - **Independent live frames are the default for sizes the window cannot reach.** Requiring an
