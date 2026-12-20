@@ -554,7 +554,9 @@ const configFingerprint = () => configKey(configSnapshot());
 const freshSession = () =>
   !!captureState && captureState.key === configFingerprint();
 const capturedStates = () =>
-  (captureState?.viewports ?? []).filter((v) => v.state === "captured");
+  (captureState?.viewports ?? []).filter(
+    (v) => v.state === "captured" || v.state === "partial" || v.state === "truncated",
+  );
 
 function deriveCopySessionState(): CopySessionState {
   if (running) return "capturing";
@@ -2127,7 +2129,9 @@ function startSession(mode: "start" | "retry") {
       state.bytes = header.bytes;
       state.complete =
         retryIds.length === 0 &&
-        state.viewports.every((v) => v.state === "captured");
+        state.viewports.every(
+          (v) => v.state === "captured" || v.state === "partial" || v.state === "truncated",
+        );
       const summary = sessionSummary();
       if (retryIds.length || cancellationRequested) {
         finish();

@@ -32,7 +32,15 @@ export function bounded<T>(
 }
 
 const SKELETON_SELECTOR =
-  '[aria-busy="true"], [class*="skeleton" i], [class*="shimmer" i], [class*="placeholder" i], [data-skeleton], [data-loading="true"]';
+  '[aria-busy="true"], [class*="skeleton" i], [class*="shimmer" i], [class~="placeholder"], [class~="loading-placeholder"], [data-skeleton], [data-loading="true"]';
+
+const REVEAL_WAIT_SELECTOR =
+  '[data-aos]:not(.aos-animate), .aos-init:not(.aos-animate), [data-animate], [data-scroll], [data-reveal], .reveal, [class*="reveal" i], [class*="fade" i], [class*="slide-in" i], [class*="zoom-in" i]';
+
+// Scroll listeners in reveal libraries fire asynchronously after an instant
+// scroll; give a visible not-yet-revealed element this long to gain its reveal
+// class before deciding it is permanently hidden.
+const REVEAL_TRIGGER_GRACE_MS = 450;
 
 export type SettleOutcome = {
   settled: boolean;
@@ -55,6 +63,61 @@ function pauseWithAbort(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+const ANIMATION_KEYFRAME_KEYS = new Set([
+  "offset",
+  "computedOffset",
+  "easing",
+  "composite",
+]);
+
+// Only properties that reveal content or change layout can make a snapshot
+// stale. Long decorative transitions (parallax transforms, marquees, header
+// chrome) restart on every scroll step and must not hold the capture until the
+// settle cap expires.
+const CONTENT_ANIMATION_PROPERTY =
+  /^(?:opacity|visibility|display|width|height|min-(?:width|height)|max-(?:width|height)|top|right|bottom|left|inset(?:-.+)?|margin(?:-.+)?|padding(?:-.+)?|font-size|line-height|letter-spacing|gap|row-gap|column-gap|flex-basis|grid-template-.+)$/i;
+
+function animatedProperties(animation: Animation): string[] {
+  const transition = (animation as CSSTransition).transitionProperty;
+  if (typeof transition === "string" && transition && transition !== "none")
+    return transition
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+  const effect = animation.effect as KeyframeEffect | null;
+  if (!effect || typeof effect.getKeyframes !== "function") return [];
+  try {
+    const keys = new Set<string>();
+    for (const frame of effect.getKeyframes())
+      for (const key of Object.keys(frame))
+        if (!ANIMATION_KEYFRAME_KEYS.has(key)) keys.add(key);
+    return [...keys];
+  } catch {
+    return [];
+  }
+}
+
+function animationBlocksCapture(
+  animation: Animation,
+  win: Window,
+  visible: (el: Element) => boolean,
+): boolean {
+  if (animation.playState !== "running") return false;
+  const effect = animation.effect as KeyframeEffect | null;
+  const el = effect?.target as Element | null;
+  if (!el || !visible(el)) return false;
+  if (effect?.getComputedTiming().iterations === Infinity) return false;
+  const properties = animatedProperties(animation);
+  // Unknown keyframes could move or reveal content; wait for them.
+  if (!properties.length) return true;
+  if (properties.some((property) => CONTENT_ANIMATION_PROPERTY.test(property)))
+    return true;
+  // A purely decorative transform/filter/colour transition still matters while
+  // the element itself is fading in, because it is an entrance reveal.
+  const opacity = Number(win.getComputedStyle(el).opacity);
+  return Number.isFinite(opacity) && opacity < 0.99;
+}
+
 /** Observe only the requested subtree. Asset and motion deadlines are advisory. */
 export async function settleForCapture(
   win: Window,
@@ -66,6 +129,7 @@ export async function settleForCapture(
   let changed = start;
   let last = "";
   let settled = false;
+  let pendingRevealSince: number | undefined;
   const observer = new MutationObserver((records) => {
     if (
       records.some((r) => {
@@ -92,14 +156,17 @@ export async function settleForCapture(
       "data-loading",
     ],
   });
+  // Geometry/visibility only: an entrance reveal starts at opacity 0 and its
+  // running opacity transition must still hold the snapshot.
   const visible = (el: Element) => {
     const b = el.getBoundingClientRect();
-    if (
-      !b.width ||
-      !b.height ||
-      win.getComputedStyle(el).visibility !== "visible"
-    )
-      return false;
+    if (!b.width || !b.height) return false;
+    for (let node: Element | null = el; node; node = node.parentElement) {
+      const style = win.getComputedStyle(node);
+      if (style.display === "none" || style.visibility !== "visible")
+        return false;
+      if (node === win.document.documentElement) break;
+    }
     if (!scrolling && !viewportOnly) return true;
     const t = target.getBoundingClientRect();
     const doc =
@@ -110,6 +177,16 @@ export async function settleForCapture(
       b.right > (doc ? 0 : t.left) &&
       b.left < (doc ? win.innerWidth : t.right)
     );
+  };
+  const rendered = (el: Element) => {
+    if (!visible(el)) return false;
+    let opacity = 1;
+    for (let node: Element | null = el; node; node = node.parentElement) {
+      opacity *= Number(win.getComputedStyle(node).opacity);
+      if (!Number.isFinite(opacity) || opacity < 0.01) return false;
+      if (node === win.document.documentElement) break;
+    }
+    return true;
   };
   try {
     do {
@@ -131,24 +208,40 @@ export async function settleForCapture(
         const images = target.matches("img")
           ? [target as HTMLImageElement]
           : Array.from(target.querySelectorAll("img"));
+        const pendingReveal = Array.from(
+          target.querySelectorAll(REVEAL_WAIT_SELECTOR),
+        ).some((el) => {
+          if (!visible(el)) return false;
+          const style = win.getComputedStyle(el);
+          return (
+            Number(style.opacity) < 0.99 &&
+            style.display !== "none" &&
+            style.visibility === "visible"
+          );
+        });
+        if (pendingReveal) {
+          pendingRevealSince ??= now;
+        } else {
+          pendingRevealSince = undefined;
+        }
+        const revealWaiting =
+          pendingReveal &&
+          now - (pendingRevealSince ?? now) < REVEAL_TRIGGER_GRACE_MS;
         const busy =
           Array.from(target.querySelectorAll(SKELETON_SELECTOR)).some(
-            visible,
+            rendered,
           ) ||
           target.matches('[aria-busy="true"]') ||
           images.some(
             (i) =>
-              !i.complete && visible(i) && (scrolling || i.loading !== "lazy"),
+              !i.complete &&
+              i.loading !== "lazy" &&
+              rendered(i),
           ) ||
-          target.getAnimations?.({ subtree: true }).some((a) => {
-            const el = (a.effect as KeyframeEffect | null)?.target;
-            return (
-              el &&
-              a.playState === "running" &&
-              a.effect?.getComputedTiming().iterations !== Infinity &&
-              visible(el)
-            );
-          });
+          revealWaiting ||
+          target
+            .getAnimations?.({ subtree: true })
+            .some((a) => animationBlocksCapture(a, win, visible));
         // FontFaceSet.ready can depend on fonts used elsewhere. Check local faces only.
         const fontsPending =
           win.document.fonts.status === "loading" &&

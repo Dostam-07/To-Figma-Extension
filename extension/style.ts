@@ -192,11 +192,15 @@ export function appearance(
     warn("Border style approximated as solid");
   }
 
-  if (
-    s.transform !== "none" ||
-    s.filter !== "none" ||
-    s.backdropFilter !== "none"
-  ) {
+  const transformNeedsApprox = (() => {
+    if (s.transform === "none") return false;
+    if (s.transform.startsWith("translate(")) return false;
+    const m = /^matrix\(([^)]+)\)$/.exec(s.transform);
+    if (!m) return true;
+    const v = m[1].split(",").map(Number);
+    return !(v[0] === 1 && v[1] === 0 && v[2] === 0 && v[3] === 1);
+  })();
+  if (transformNeedsApprox || s.filter !== "none" || s.backdropFilter !== "none") {
     warn("Transform or filter approximated");
   }
   const corners = [

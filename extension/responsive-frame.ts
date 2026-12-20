@@ -53,6 +53,15 @@ export async function captureViewportInIframe(
         throw Error("Live frame route or size changed");
     };
     validate();
+    // A fresh same-origin frame fires its `load` event before deferred page
+    // bootstraps (reveal libraries, font swaps, style-in-js) have finished.
+    // Give them a short bounded window so the first scroll step sees the same
+    // page state a real loaded tab would.
+    await bounded(
+      new Promise<void>((done) => setTimeout(done, 350)),
+      signal,
+      1500,
+    );
     const targetWarnings: string[] = frameLoading ? ['Frame load timed out. Captured available content.'] : [];
     const roots: Element[] = [];
     for (const ref of scope?.targets || []) {

@@ -53,7 +53,7 @@ The passive pass visits mounted children beyond clipping bounds. For each nested
 
 Active exploration is a separate opt-in operation, implemented as the **Copy to Figma** deep capture engine (`extension/capture.ts` `traverseScrollable`). It runs only when `depth === "deep"` and `includeScrollable` is enabled, never during Quick Copy.
 
-1. Snapshot offsets, focus, viewport dimensions, and sticky anchors. Reject inaccessible frames from traversal. Bound work with configurable limits (`maxScrollSteps` 64, `maxScrollDurationMs` 3200, `maxScrollItems` 500, `maxScrollExtent` 12000).
+1. Snapshot offsets, focus, viewport dimensions, and sticky anchors. Reject inaccessible frames from traversal. Bound work with configurable limits (`maxScrollSteps` 64, `maxScrollDurationMs` 45000, `maxScrollItems` 500, `maxScrollExtent` 12000).
 2. Walk the selected scope's scroll hosts with 80% viewport steps on enabled axes. Extent bounds grow as lazy content mounts; wait bounded frames and decode eligible lazy images. Honor cancellation at each wait.
 3. Normalize to content coordinates. Record item identities (id/data-testid/aria-label/name/role plus text hash) for dedupe and report; retain fixed/sticky children with `positioning` and re-insert them as native Figma fixed children (`numberOfFixedChildren`) with corrected offsets.
 4. Stop on stable end, no progress, or a budget limit. Never click load-more controls. Record `traversal` stats and `truncation`/`captureCompleteness` reasons honestly; restore offsets in a finally-style guard and report any drift (`traversal.restored`). Disabled axes clip offscreen content and warn instead of traversing.

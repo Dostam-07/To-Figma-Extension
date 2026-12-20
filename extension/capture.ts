@@ -13,6 +13,7 @@ import {
 import { sanitizeSvgText } from "../shared/svg";
 import { parseMediaBreakpoints } from "../shared/viewports";
 import { appearance, clear, color, px } from "./style";
+import { isSkeletonClassString } from "./skeleton";
 import {
   captureFrameSurface,
   captureSurface,
@@ -861,6 +862,14 @@ export async function captureSelection(
   let inaccessibleFrames = 0;
   let surfaceAttempts = 0;
   let surfaceBytes = 0;
+  // A pending section can be re-snapshotted during full-page traversal. Reuse
+  // a successful full-coverage surface read for the same element instead of
+  // sampling the compositor again and risking a transient miss that would
+  // replace the good snapshot with an empty media frame.
+  const surfaceCache = new WeakMap<
+    Element,
+    { width: number; height: number; result: SurfaceImage }
+  >();
   let skeletonsDetected = 0;
   const textSkipped = {
     opacity0: 0,
@@ -975,6 +984,15 @@ export async function captureSelection(
       fail("the visible surface requires browser capture");
       return;
     }
+    const cachedSurface = surfaceCache.get(el);
+    if (cachedSurface) {
+      const rect = el.getBoundingClientRect();
+      if (
+        Math.abs(rect.width - cachedSurface.width) <= 1 &&
+        Math.abs(rect.height - cachedSurface.height) <= 1
+      )
+        return cachedSurface.result;
+    }
     if (++surfaceAttempts > 24 || surfaceBytes >= 16 * 1024 * 1024) {
       fail("surface budget reached");
       return;
@@ -1033,11 +1051,27 @@ export async function captureSelection(
       surfaceBytes += size;
     }
     if (result.partial) {
-      const message =
-        "Graphical surface partially captured; clipped or overlapping regions omitted";
-      warn(message);
-      truncationReasons.add(message);
+      // Masked overlay regions are captured as their own DOM layers, and a
+      // partly masked surface still carries every visible base pixel. Keep the
+      // transparency note without marking the whole capture as truncated.
+      warn(
+        "Graphical surface partially captured; clipped or overlapping regions omitted",
+      );
     }
+    const rect = el.getBoundingClientRect();
+    if (
+      rect.width > 0 &&
+      rect.height > 0 &&
+      result.box.x <= 0.5 &&
+      result.box.y <= 0.5 &&
+      result.box.w >= rect.width - 1 &&
+      result.box.h >= rect.height - 1
+    )
+      surfaceCache.set(el, {
+        width: rect.width,
+        height: rect.height,
+        result,
+      });
     return result;
   }
 
@@ -1183,6 +1217,63 @@ export async function captureSelection(
         const id = await readFileImage(img.currentSrc);
         signal.throwIfAborted();
         if (id !== null) return id;
+      }
+      // Lazy or still-loading images (loading="lazy", parallax decorations,
+      // images outside an intersection observer's trigger) can have a layout
+      // box before the browser has fetched them. Read the bytes directly so
+      // their real pixels replace an empty rectangle.
+      try {
+        const rawSrc = img.currentSrc || img.src;
+        if (rawSrc) {
+          const url = new URL(rawSrc, ownerDoc.baseURI);
+          if (url.protocol === "data:" || url.protocol === "blob:") {
+            const local = new ownerWin.Image();
+            local.src = url.href;
+            await bounded(local.decode(), signal);
+            if (local.naturalWidth > 0 && local.naturalHeight > 0)
+              return encode(
+                local,
+                local.naturalWidth,
+                local.naturalHeight,
+                warn,
+              );
+          } else if (
+            url.origin === ownerWin.location.origin &&
+            /^https?:$/.test(url.protocol) &&
+            !url.username &&
+            !url.password
+          ) {
+            const response = await fetch(url, {
+              signal,
+              mode: "same-origin",
+              cache: "force-cache",
+              redirect: "error",
+              referrerPolicy: "no-referrer",
+            });
+            if (response.ok) {
+              const blob = await response.blob();
+              if (blob.size && blob.size <= 24 * 1024 * 1024) {
+                const objectUrl = URL.createObjectURL(blob);
+                try {
+                  const local = new ownerWin.Image();
+                  local.src = objectUrl;
+                  await bounded(local.decode(), signal);
+                  if (local.naturalWidth > 0 && local.naturalHeight > 0)
+                    return encode(
+                      local,
+                      local.naturalWidth,
+                      local.naturalHeight,
+                      warn,
+                    );
+                } finally {
+                  URL.revokeObjectURL(objectUrl);
+                }
+              }
+            }
+          }
+        }
+      } catch {
+        signal.throwIfAborted();
       }
       if (
         requestPublicImages &&
@@ -2075,9 +2166,7 @@ export async function captureSelection(
       (el.getAttribute("aria-busy") === "true" ||
         el.hasAttribute("data-skeleton") ||
         el.getAttribute("data-loading") === "true" ||
-        (/\b(?:skeleton|shimmer|placeholder|loading-placeholder)\b/i.test(
-          clsStr,
-        ) &&
+        (isSkeletonClassString(clsStr) &&
           !(el as HTMLElement).innerText?.trim()));
     if (isSkeleton) {
       skeletonsDetected++;
@@ -2447,8 +2536,8 @@ export async function captureSelection(
           warn("Embedded media pixels require browser capture");
           return [node];
         }
+        warn("Embedded media host omitted");
       }
-      warn("Embedded media host omitted");
       return [node];
     }
 
@@ -2538,22 +2627,23 @@ export async function captureSelection(
           );
           return [node];
         }
+        warn("Inaccessible iframe contents omitted");
+        inaccessibleFrames++;
       }
-      warn("Inaccessible iframe contents omitted");
-      inaccessibleFrames++;
       return [node];
     }
 
     for (const pseudo of ["::before", "::after"]) {
+      const pseudoContent = parentWin.getComputedStyle(el, pseudo).content;
       if (
-        !["none", "normal"].includes(
-          parentWin.getComputedStyle(el, pseudo).content,
-        )
+        pseudoContent &&
+        pseudoContent !== "none" &&
+        pseudoContent !== "normal" &&
+        pseudoContent.replace(/^"|"$/g, "").trim() !== ""
       ) {
         warn(pseudo + " omitted");
       }
     }
-
     const scrollingEl =
       el === parentDoc.body || el === parentDoc.documentElement
         ? parentDoc.scrollingElement || el

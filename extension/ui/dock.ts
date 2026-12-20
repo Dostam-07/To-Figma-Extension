@@ -42,7 +42,7 @@ export function renderDockTemplate(): string {
   <div class="pop-head">
     <div>
       <h3 class="pop-title">Capture</h3>
-      <span id="capture-menu-summary" class="pop-sub">Full page � Desktop</span>
+      <span id="capture-menu-summary" class="pop-sub">Full page · Desktop</span>
     </div>
     <button id="capture-menu-close" class="dock-btn icon-only" style="width:28px;height:28px" aria-label="Close capture menu">${icon20("close", 16)}</button>
   </div>
@@ -59,9 +59,9 @@ export function renderDockTemplate(): string {
   </div>
   <div class="copy-step-label">2. Device</div>
   <div class="device-grid" role="radiogroup" aria-label="Device">
-    <button id="device-desktop" class="device-choice" role="radio" aria-checked="false" data-device="desktop">${icon20("desktop", 17)}<strong>Desktop</strong><small>1440�900</small></button>
-    <button id="device-tablet" class="device-choice" role="radio" aria-checked="false" data-device="tablet">${icon20("tablet", 17)}<strong>Tablet</strong><small>768�1024</small></button>
-    <button id="device-mobile" class="device-choice" role="radio" aria-checked="false" data-device="mobile">${icon20("mobile", 17)}<strong>Mobile</strong><small>390�844</small></button>
+    <button id="device-desktop" class="device-choice" role="radio" aria-checked="false" data-device="desktop">${icon20("desktop", 17)}<strong>Desktop</strong><small>1440×900</small></button>
+    <button id="device-tablet" class="device-choice" role="radio" aria-checked="false" data-device="tablet">${icon20("tablet", 17)}<strong>Tablet</strong><small>768×1024</small></button>
+    <button id="device-mobile" class="device-choice" role="radio" aria-checked="false" data-device="mobile">${icon20("mobile", 17)}<strong>Mobile</strong><small>390×844</small></button>
   </div>
   <div class="row-wrap capture-device-row">
     <button id="device-current" class="pop-btn" style="height:26px;font-size:11.5px" aria-pressed="false">Use current viewport</button>
@@ -69,7 +69,7 @@ export function renderDockTemplate(): string {
   </div>
   <div class="capture-menu-foot">
     <button id="capture-menu-more" class="pop-btn" style="height:32px;font-size:12px">More options</button>
-    <button id="capture-menu-go" class="pop-btn primary" style="flex:1;height:32px;font-size:12.5px">Quick Copy � Full page</button>
+    <button id="capture-menu-go" class="pop-btn primary" style="flex:1;height:32px;font-size:12.5px">Quick Copy · Full page</button>
   </div>
 </div>
 

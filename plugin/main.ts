@@ -292,7 +292,10 @@ figma.ui.onmessage = async (message) => {
       done: true,
       importStatus: result.jobState === "failed" ? "import failed"
         : result.jobState === "cancelled" ? "cancelled"
-        : result.jobState === "partial" || ("report" in result && result.report?.warnings?.length)
+        : result.jobState === "partial" ||
+            ("report" in result &&
+              result.report?.layoutStatus &&
+              result.report.layoutStatus !== "validated")
           ? "import completed with warnings" : "import completed",
       jobState: result.jobState,
       status: result.summary,

@@ -219,13 +219,13 @@ export function resolveTarget(doc: Document, ref: TargetRef): ResolvedTarget {
   const oldWords = new Set(
     ref.name
       .toLowerCase()
-      .split(/\\W+/)
+      .split(/\W+/)
       .filter((w) => w.length > 2),
   );
   const newWords = new Set(
     name
       .toLowerCase()
-      .split(/\\W+/)
+      .split(/\W+/)
       .filter((w) => w.length > 2),
   );
   const overlap =

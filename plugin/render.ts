@@ -628,12 +628,19 @@ export async function render(
     // Design System Only mode: skip layout building, just extract tokens/styles/components
     if (options.designSystemOnly) {
       progress("Extracting design system from all viewports…");
+      const dsVariants =
+        data.variants && data.variants.length > 0
+          ? data.variants
+          : [{ root: data.root, meta: data.meta }];
       const allNodes: Output[] = [];
-      for (const variant of data.variants ?? []) {
+      for (const variant of dsVariants) {
         const built = await build(variant.root);
         allNodes.push(built);
+        survivingMade.push(...activeMade);
+        activeMade = [];
+        for (const [k, v] of activeMappings) survivingMappings.set(k, v);
+        activeMappings = new Map();
       }
-      survivingMade.push(...allNodes);
 
       if (options.designSystem) {
         progress("Generating design system tokens & styles…");
@@ -641,7 +648,7 @@ export async function render(
         if (data.meta?.cssTokenModes) {
           allCssTokenModes.push(...data.meta.cssTokenModes);
         }
-        for (const variant of data.variants ?? []) {
+        for (const variant of dsVariants) {
           if (variant.meta?.cssTokenModes) {
             allCssTokenModes.push(...variant.meta.cssTokenModes);
           }
@@ -781,6 +788,7 @@ export async function render(
         maxError: 0,
         scrolls: [],
         substitutions: [],
+        layoutStatus: "validated" as const,
         warnings: [...warnings],
       };
       return { roots: [], summary, report, jobState: "completed" };
@@ -1499,7 +1507,66 @@ export async function render(
       integrity.textOverlappingImage + integrity.textOverlappingText + integrity.ancestorOverflow +
       integrity.circularSizing + integrity.destroyedNodes +
       Number(integrity.incomplete);
-    const layoutStatus = structural ? "structural-defects" : warnings.size ? "visual-warnings" : "validated";
+    // Capture notes describe what CSS/browser features were approximated on the
+    // way in (transforms, pseudo-elements, hidden carousel slides, font
+    // substitution) and are listed in the report for transparency. Only
+    // import-time warnings that change what Figma draws (missing/rejected
+    // media, clamped dimensions, drift, layout repairs, component errors)
+    // should downgrade a clean layout to "visual-warnings".
+    const substitutionWarnings = new Set(substitutions);
+    const advisoryPatterns: RegExp[] = [
+      /^(?:Captured \d+ text layers|\d+ hidden|\d+ skipped|\d+ clipped|\d+ off-screen|\d+ text element)/,
+      /::before omitted|::after omitted/,
+      /Transform or filter approximated/,
+      /Mixed inline layout kept as measured fragments/,
+      /Inline flow kept as individual rendered text fragments/,
+      /Some CSS text shaping or baseline settings may differ in Figma/,
+      /Non-pixel or elliptical corner approximated/,
+      /Link query or fragment omitted from capture/,
+      /Private or editable field omitted/,
+      /Scroll-pin spacer collapsed to its pinned section/,
+      /Embedded map captured visually in a native image fill/,
+      /Map frame extracted from accessible DOM/,
+      /Graphical surface captured by staging the independent live frame on screen/,
+      /Graphical surface partially captured; clipped or overlapping regions omitted/,
+      /Independent live frame \d+ × \d+\. Unsaved page state may differ\./,
+      /SVG background embedded as image pixels|SVG image embedded as pixels/,
+      /Image fit approximated|Background approximated/,
+      /Image captured visually from the browser compositor|Canvas bitmap captured|Canvas captured visually|Map tiles captured visually|Embedded media captured visually|Video frame captured/,
+      /Image pixels require browser capture/,
+      /Loading placeholders remained in the captured area/,
+      /Page animations or loading indicators took longer/,
+      /Scroll position did not settle\. Captured available content\./,
+      /Page was still loading; some content may be missing/,
+      /Frame load timed out\. Captured available content\./,
+      /Auto Layout sizing on a child whose parent has no layout/,
+      /Multiple backgrounds or gradient omitted/,
+      /Shadow omitted/,
+      /Grid kept measured: cell edges, padding, or track sizes do not map to a native grid/,
+      /Flex wrap kept measured: captured tracks do not match native horizontal wrapping/,
+      /Figma text height .*; source .* px/,
+      /^Re-import sync ·/,
+    ];
+    const isMinorDrift = (message: string) => {
+      const match = / · (\d+(?:\.\d+)?) px after sizing\. Inspect before reuse$/.exec(
+        message,
+      );
+      // Sub-2 px text box differences are font-metric rounding; the value is
+      // still reported in maxError and the warning list, but only larger drift
+      // downgrades the import status.
+      return !!match && Number(match[1]) <= 2;
+    };
+    const visualWarnings = [...warnings].filter(
+      (message) =>
+        !substitutionWarnings.has(message) &&
+        !isMinorDrift(message) &&
+        !advisoryPatterns.some((pattern) => pattern.test(message)),
+    );
+    const layoutStatus = structural
+      ? "structural-defects"
+      : visualWarnings.length
+        ? "visual-warnings"
+        : "validated";
     const summary = [
       `${liveNodes.length} layers · ${liveTexts} text · ${layouts} Auto Layout` +
         (vectors ? ` · ${vectors} SVG` : "") +
@@ -1551,6 +1618,7 @@ export async function render(
       substitutions,
       integrity,
       layoutStatus,
+      visualWarnings,
       repairedLayouts: repairedLayouts.size,
       maps,
       interactions: reactionReport,

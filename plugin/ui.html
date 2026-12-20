@@ -2301,17 +2301,10 @@
     if (busy) return;
     designSystemBundle = undefined;
     importDsBtn.disabled = true;
-    let variants;
-    if (raw.startsWith("TO-FIGMA/1 ")) {
-      try {
-        variants = JSON.parse(raw.slice("TO-FIGMA/1 ".length))?.variants;
-      } catch {
-        /* Report malformed data alongside invalid inputs. */
-      }
-    }
-    if (!Array.isArray(variants) || variants.length === 0) {
+    const parsed = parseAndValidateCapture(raw);
+    if (parsed.error || !parsed.doc?.root) {
       setStatusBadge("Import failed", "err");
-      info.textContent = "Paste or open a valid multi-viewport bundle.";
+      info.textContent = parsed.error || "Paste or open a valid To Figma bundle.";
       return;
     }
     designSystemBundle = raw;
@@ -2466,7 +2459,7 @@
 
   onmessage = (event) => {
     const pm = event.data?.pluginMessage;
-    if (!pm || pm.channel !== channel || pm.type) return;
+    if (!pm || pm.channel !== channel || (pm.type && pm.type !== "reconProgress")) return;
     if (pm.requestId && currentRequestId && pm.requestId !== currentRequestId) {
       return;
     }
@@ -2478,14 +2471,14 @@
       setTimeout(() => URL.revokeObjectURL(link.href), 5000);
       return;
     }
-    busy = !!pm.busy;
-    info.textContent = pm.status;
-
     if (pm.reconProgress) {
       reconProgressBar.style.width = `${pm.reconProgress.percent}%`;
       reconProgressText.textContent = `${pm.reconProgress.percent}%`;
       reconProgressStage.textContent = pm.reconProgress.stage || "";
+      return;
     }
+    busy = !!pm.busy;
+    info.textContent = pm.status;
 
     if (pm.confirmNeeded && pm.estimate) {
       busy = false;

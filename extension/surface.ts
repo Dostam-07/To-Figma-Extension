@@ -620,12 +620,12 @@ export async function captureFrameSurface(
       maxDimension,
     };
     const data = await bounded(read(plan), signal, 8000);
-    if (
-      !data ||
-      !surface.isConnected ||
-      JSON.stringify(box) !== JSON.stringify(frameBoundsInTop(surface))
-    )
-      return;
+    if (!data || !surface.isConnected) return;
+    // Sub-pixel layout and reveal animations can shift the frame by under a
+    // pixel between planning and sampling; the screenshot still matches the
+    // requested region. Accept the same 1 px tolerance as live-tab surfaces.
+    const after = frameBoundsInTop(surface);
+    if (!after || !sameBounds(box, after)) return;
     return {
       data,
       box: {
