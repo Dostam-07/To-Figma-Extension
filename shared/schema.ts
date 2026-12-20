@@ -494,7 +494,9 @@ const capture = z.object({
   version: z.literal(1),
   root: layer,
   warnings: z.array(z.string()),
-  assets: z.array(z.string().regex(/^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/)),
+  // Embedded image assets travel as PNG or JPEG base64 (opaque photos use JPEG
+  // to keep memory and transfer size bounded).
+  assets: z.array(z.string().regex(/^(?:iVBORw0KGgo|\/9j\/)[A-Za-z0-9+/]*={0,2}$/)),
   meta,
   variants: z.array(variant).optional(),
   interactions: z.array(mapInteraction).max(32).optional(),

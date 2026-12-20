@@ -17,6 +17,8 @@ export type SurfaceCrop = {
   masks: Bounds[];
   rounded: RoundedBounds[];
   maxDimension: number;
+  /** Image/video surfaces may legitimately contain one flat tinted colour. */
+  allowFlat?: boolean;
 };
 export type SurfaceImage = {
   data: string;
@@ -429,6 +431,8 @@ export async function captureSurface(
     const box = geometry.bounds();
     const plan = cropPlan(surface, chain, maxDimension, box);
     if (!plan) return;
+    if (surface.localName === "img" || surface.localName === "video")
+      plan.allowFlat = true;
     const data = await bounded(read(plan), signal, 8000);
     if (!data || !surface.isConnected) return;
     // The screenshot was taken with the exact plan requested above. Accept it

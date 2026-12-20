@@ -30,6 +30,7 @@ export function validSurfaceCrop(
     Array.isArray(masks) &&
     masks.length <= 64 &&
     masks.every(bounds) &&
+    (crop.allowFlat === undefined || typeof crop.allowFlat === "boolean") &&
     Array.isArray(rounded) &&
     rounded.length <= 16 &&
     rounded.every(
@@ -88,8 +89,10 @@ export async function cropSurfacePng(screenshot: string, crop: SurfaceCrop) {
     const pixels = sampler.getImageData(0, 0, sample.width, sample.height).data;
     let color: number | undefined;
     let visiblePixels = false;
+    let anyOpaque = false;
     for (let i = 0; i < pixels.length; i += 4) {
       if (pixels[i + 3] < 128) continue;
+      anyOpaque = true;
       const current = (pixels[i] << 16) | (pixels[i + 1] << 8) | pixels[i + 2];
       if (color !== undefined && current !== color) {
         visiblePixels = true;
@@ -97,7 +100,9 @@ export async function cropSurfacePng(screenshot: string, crop: SurfaceCrop) {
       }
       color = current;
     }
-    if (!visiblePixels) return;
+    // Monochrome icons and flat poster frames are real image/video content;
+    // blank-surface rejection stays strict for canvas/map/iframe captures.
+    if (!visiblePixels && !(crop.allowFlat && anyOpaque)) return;
 
     // Keep high-DPI pixels where possible and reduce size only when required by
     // the existing image dimensions or the per-surface transfer budget.

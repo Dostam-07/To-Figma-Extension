@@ -862,6 +862,7 @@ export async function captureSelection(
   let inaccessibleFrames = 0;
   let surfaceAttempts = 0;
   let surfaceBytes = 0;
+  let documentCaptureLimit: number | undefined;
   // A pending section can be re-snapshotted during full-page traversal. Reuse
   // a successful full-coverage surface read for the same element instead of
   // sampling the compositor again and risking a transient miss that would
@@ -930,6 +931,20 @@ export async function captureSelection(
     return indexes.get(data)!;
   }
 
+  function isJpegSource(...candidates: Array<string | undefined | null>) {
+    for (const raw of candidates) {
+      if (!raw) continue;
+      if (/^data:image\/jpe?g[;,]/i.test(raw)) return true;
+      try {
+        const url = new URL(raw, ownerDoc.baseURI);
+        if (/\.jpe?g$/i.test(url.pathname)) return true;
+      } catch {
+        /* ignore malformed URLs */
+      }
+    }
+    return false;
+  }
+
   function encode(
     source:
       | HTMLImageElement
@@ -939,6 +954,7 @@ export async function captureSelection(
     w: number,
     h: number,
     warn?: (s: string) => void,
+    mime: "image/png" | "image/jpeg" = "image/png",
   ) {
     const scale = Math.min(1, maxImageDimension / Math.max(1, w, h));
     const tw = Math.max(1, Math.round(w * scale));
@@ -953,8 +969,19 @@ export async function captureSelection(
     c.width = tw;
     c.height = th;
     try {
-      c.getContext("2d")!.drawImage(source, 0, 0, tw, th);
-      const data = c.toDataURL("image/png").split(",")[1];
+      const ctx = c.getContext("2d")!;
+      if (mime === "image/jpeg") {
+        // JPEG has no alpha channel; opaque photo sources need a solid base so
+        // antialiased edges do not turn black.
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, tw, th);
+      }
+      ctx.drawImage(source, 0, 0, tw, th);
+      const data = (
+        mime === "image/jpeg"
+          ? c.toDataURL("image/jpeg", 0.9)
+          : c.toDataURL("image/png")
+      ).split(",")[1];
       if (!data) throw Error();
       return addAsset(data);
     } finally {
@@ -1173,7 +1200,13 @@ export async function captureSelection(
         video.videoWidth > 0 &&
         video.videoHeight > 0
       ) {
-        return encode(video, video.videoWidth, video.videoHeight, warn);
+        return encode(
+          video,
+          video.videoWidth,
+          video.videoHeight,
+          warn,
+          "image/jpeg",
+        );
       }
     } catch {
       // A cross-origin video without CORS denies direct canvas reads.
@@ -1194,7 +1227,13 @@ export async function captureSelection(
         local.src = url.href;
         await bounded(local.decode(), signal);
         if (local.naturalWidth > 0 && local.naturalHeight > 0)
-          return encode(local, local.naturalWidth, local.naturalHeight, warn);
+          return encode(
+            local,
+            local.naturalWidth,
+            local.naturalHeight,
+            warn,
+            isJpegSource(url.href) ? "image/jpeg" : "image/png",
+          );
       }
     } catch {
       signal.throwIfAborted();
@@ -1206,7 +1245,13 @@ export async function captureSelection(
   async function image(img: HTMLImageElement, warn: (s: string) => void) {
     try {
       if (!img.complete || !img.naturalWidth) throw Error();
-      return encode(img, img.naturalWidth, img.naturalHeight, warn);
+      return encode(
+        img,
+        img.naturalWidth,
+        img.naturalHeight,
+        warn,
+        isJpegSource(img.currentSrc, img.src) ? "image/jpeg" : "image/png",
+      );
     } catch {
       if (
         ownerWin.location.protocol === "file:" &&
@@ -1236,6 +1281,9 @@ export async function captureSelection(
                 local.naturalWidth,
                 local.naturalHeight,
                 warn,
+                isJpegSource(url.href, rawSrc, img.currentSrc, img.src)
+                  ? "image/jpeg"
+                  : "image/png",
               );
           } else if (
             url.origin === ownerWin.location.origin &&
@@ -1264,6 +1312,10 @@ export async function captureSelection(
                       local.naturalWidth,
                       local.naturalHeight,
                       warn,
+                      /^image\/jpe?g/i.test(blob.type) ||
+                        isJpegSource(url.href, img.currentSrc, img.src)
+                        ? "image/jpeg"
+                        : "image/png",
                     );
                 } finally {
                   URL.revokeObjectURL(objectUrl);
@@ -1307,7 +1359,15 @@ export async function captureSelection(
           if (!blob.size || blob.size > 24 * 1024 * 1024) throw Error();
           const bitmap = await createImageBitmap(blob);
           try {
-            const id = encode(bitmap, bitmap.width, bitmap.height, warn);
+            const id = encode(
+              bitmap,
+              bitmap.width,
+              bitmap.height,
+              warn,
+              /^image\/jpe?g/i.test(blob.type) || isJpegSource(url.href)
+                ? "image/jpeg"
+                : "image/png",
+            );
             retries.set(url.href, id);
             return id;
           } finally {
@@ -1397,7 +1457,13 @@ export async function captureSelection(
           const local = new ownerWin.Image();
           local.src = url.href;
           await bounded(local.decode(), signal);
-          id = encode(local, local.naturalWidth, local.naturalHeight, warn);
+          id = encode(
+            local,
+            local.naturalWidth,
+            local.naturalHeight,
+            warn,
+            isJpegSource(url.href) ? "image/jpeg" : "image/png",
+          );
         } else if (
           url.origin === ownerWin.location.origin &&
           /^https?:$/.test(url.protocol) &&
@@ -1426,7 +1492,15 @@ export async function captureSelection(
               const local = new ownerWin.Image();
               local.src = objectUrl;
               await bounded(local.decode(), signal);
-              return encode(local, local.naturalWidth, local.naturalHeight, warn);
+              return encode(
+                local,
+                local.naturalWidth,
+                local.naturalHeight,
+                warn,
+                /^image\/jpe?g/i.test(blob.type) || isJpegSource(url.href)
+                  ? "image/jpeg"
+                  : "image/png",
+              );
             } finally {
               URL.revokeObjectURL(objectUrl);
             }
@@ -1894,6 +1968,16 @@ export async function captureSelection(
           if (sameSource) records.delete(sameSource[0]);
           const offset = scrollOffset(el, isDocRoot, win);
           const docTop = b.top + offset.y;
+          // Do not resurrect sections below the traversal cap in the cleanup
+          // pass: they were never scrolled through, and keeping them would
+          // enlarge the root frame past the captured range.
+          if (
+            isDocRoot &&
+            vertical &&
+            el.scrollHeight > maxScrollExtent &&
+            docTop >= maxScrollExtent
+          )
+            continue;
           const maxY = vertical
             ? Math.max(0, Math.min(el.scrollHeight, maxScrollExtent) - vh)
             : offset.y;
@@ -2031,6 +2115,25 @@ export async function captureSelection(
       return [];
     }
     let b = el.getBoundingClientRect();
+    // Some document roots (for example YouTube's <body>) have a zero-height
+    // border box and delegate the scrollport to the html element while their
+    // fixed/absolute app shell still paints the whole page. Use the real
+    // scrollport as the minimum root box so the root is not treated as a
+    // clipped zero-size element.
+    const documentRoot =
+      el === parentDoc.body || el === parentDoc.documentElement;
+    if (documentRoot) {
+      const scrollEl = parentDoc.scrollingElement || parentDoc.documentElement;
+      const minW = scrollEl.clientWidth || parentWin.innerWidth;
+      const minH = scrollEl.clientHeight || parentWin.innerHeight;
+      if (b.width < minW || b.height < minH)
+        b = new DOMRect(
+          b.left,
+          b.top,
+          Math.max(b.width, minW),
+          Math.max(b.height, minH),
+        );
+    }
     // GSAP/ScrollTrigger reserves scroll distance with a synthetic pin-spacer
     // wrapper (for example padding-bottom: 800px). That range is animation
     // space, not visual layout: in a static capture it becomes an empty band
@@ -2083,6 +2186,7 @@ export async function captureSelection(
       // does not imply zero visible descendants unless that axis clips.
       if (
         hasBox &&
+        !documentRoot &&
         ((!b.width && s.overflowX !== "visible") ||
           (!b.height && s.overflowY !== "visible") ||
           /\b(paint|strict|content)\b/.test(s.contain))
@@ -2691,7 +2795,25 @@ export async function captureSelection(
       !el.classList.contains("pin-spacer") &&
       (traversal || options.depth)
     ) {
-      node.box.h = Math.max(b.height, rawScrollH - b.top - parentWin.scrollY);
+      const fullHeight = Math.max(
+        b.height,
+        rawScrollH - b.top - parentWin.scrollY,
+      );
+      // Keep the frame height equal to the traversed range: a page taller than
+      // the traversal cap must not paste as a full-height frame with a large
+      // empty tail below the captured content.
+      node.box.h =
+        rawScrollH > maxScrollExtent
+          ? Math.min(
+              fullHeight,
+              Math.max(
+                maxScrollExtent,
+                isDocRoot ? parentWin.innerHeight : b.height,
+              ),
+            )
+          : fullHeight;
+      if (rawScrollH > maxScrollExtent && isDocRoot)
+        documentCaptureLimit = Math.max(maxScrollExtent, parentWin.innerHeight);
       if (rawScrollH > maxScrollExtent || rawScrollW > maxScrollExtent) {
         const reason =
           "Document traversal limited to " +
@@ -2872,9 +2994,20 @@ export async function captureSelection(
               item.signature === signature && item.key.startsWith(key + ":"),
           );
         if (snapshot) used.add(snapshot);
-        const childResult =
-          snapshot?.layers ??
-          (await visit(
+        let childResult: Layer[];
+        if (snapshot) childResult = snapshot.layers;
+        else if (
+          documentCaptureLimit !== undefined &&
+          parentDoc === ownerDoc &&
+          parentWin === ownerWin &&
+          !inScroll &&
+          !node.scroll &&
+          childEl.getBoundingClientRect().top + parentWin.scrollY >=
+            documentCaptureLimit
+        )
+          continue;
+        else
+          childResult = await visit(
             childEl,
             x,
             y,
@@ -2883,7 +3016,7 @@ export async function captureSelection(
             nextClip,
             parentDoc,
             parentWin,
-          ));
+          );
         for (const childNode of childResult) {
           if (childGridColumn && childGridColumn !== "auto") {
             childNode.gridColumn = childGridColumn;
@@ -2938,6 +3071,25 @@ export async function captureSelection(
       node.children.some((c) => c.name === "Card content")
     ) {
       node.name = "Product card";
+    }
+
+    if (
+      !isRoot &&
+      documentCaptureLimit !== undefined &&
+      parentDoc === ownerDoc &&
+      parentWin === ownerWin &&
+      !inScroll &&
+      !node.scroll &&
+      !node.floating
+    ) {
+      // Ancestor frames in the document flow must not keep their full CSS
+      // height below the traversal cap; clip them to the captured range.
+      const docTop = b.top + parentWin.scrollY;
+      const remaining = documentCaptureLimit - docTop;
+      if (remaining > 0 && node.box.h > remaining) {
+        node.box.h = remaining;
+        node.clip = true;
+      }
     }
 
     const only = node.children[0];

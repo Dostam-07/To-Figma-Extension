@@ -3144,7 +3144,7 @@ async function executeTransfer(kind: CopyMode, summaryPrefix = "") {
     single &&
     !lastData &&
     prefs.scope === "full" &&
-    document.querySelector("iframe,canvas,video,object,embed")
+    document.querySelector("iframe,canvas")
   ) {
     startSession("start");
     return;

@@ -59,10 +59,18 @@ async function svgToPngBase64(
 // Native Kiwi primitives are safe for axis-aligned, solid SVG shapes. Leave
 // transforms, paths, compositing and paint servers to the SVG importer.
 function nativeShape(svg: string) {
-  const root = new DOMParser().parseFromString(
-    svg,
-    "image/svg+xml",
-  ).documentElement;
+  let root: Element;
+  try {
+    root = new DOMParser().parseFromString(
+      svg,
+      "image/svg+xml",
+    ).documentElement;
+  } catch {
+    // Strict Trusted Types CSP documents reject DOMParser string sinks (for
+    // example YouTube). Fall back to rasterizing the SVG instead of failing
+    // the whole Quick Copy.
+    return;
+  }
   const shape = root.firstElementChild;
   if (
     root.localName !== "svg" ||
@@ -152,7 +160,11 @@ function loadAssetImage(base64: string): Promise<HTMLImageElement> {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = () => reject(new Error("Image decode failed"));
-    img.src = "data:image/png;base64," + base64;
+    img.src =
+      "data:" +
+      (base64.startsWith("/9j/") ? "image/jpeg" : "image/png") +
+      ";base64," +
+      base64;
   });
 }
 

@@ -60,6 +60,18 @@ The recorder has no Figma layout engine, so this is evidence for the bundle and 
 
 ## Verify the desktop import
 
+### 0.3.19 full product QA verification (20 December 2026)
+
+- **Automated:** new regressions in `tests/partial-status.test.mjs` (7 tests total). Focused run across partial-status, import-status, media-recovery, reveal-recovery, surface, quick-clipboard-budget, browser, safety, deep-capture and plugin-clipboard-ui: 47/47 pass. Full `npm test`: 140/140 pass (Chromium + Edge, exit 0); `npm run verify:plugin`, `npm run package` and `npm run verify:release` pass for 0.3.19.
+- **Live Chromium checks (built `dist/extension`).**
+  - `https://en.wikipedia.org/wiki/Web_browser` Quick Copy Full page: status `Captured 1 screen size. Copied.` (no partial/truncated), 1,252 text layers, 12 image blobs, 299,643-byte clipboard payload.
+  - `https://github.com/Dostam-07/To-Figma-Extension` Quick Copy Full page: honestly `truncated` (33 px traversal? no: 16,000 px cap), decoded Kiwi root `body` height **16,000 px** (previously 35,838 px with an empty tail), 1,926 text layers, 59 blobs; cleanup no longer captures sections below the cap.
+  - `https://www.youtube.com/watch?v=dQw4w9WgXcQ`: the zero-height body root no longer fails with *Select a visible, stable element.*; direct capture completes with 236–258 text layers across runs, JPEG thumbnails encoded as JPEG assets, Trusted Types DOMParser rejected safely; Quick Copy through the session completed with popup and `Copied` status in a clean probe run (22 s). `live-audit.mjs`'s `page.bringToFront()` after the copy popup crashed the headless YouTube tab in its harness, not the extension.
+  - `https://www.iana.org/help/example-domains` Copy to Figma Full page: `complete`, 88 layers, 38 text, 0 assets.
+  - `https://www.openllm.sh/` Quick Copy Full page: `complete`, 278 text, 74 blobs, 1,098,571-byte clipboard payload.
+  - `https://shikshagraha.org/` (from 0.3.18 verification, unchanged code paths): multi-size Copy to Figma both variants `complete` with map in both; single-size 119 text `complete`; renderer `layoutStatus: validated`, 0 overlaps/overflow.
+- **Figma Desktop:** not re-run in this pass; contract plugin renderer and UI tests covered the plugin side. Prior 0.3.17 Desktop paste and 0.3.17/0.3.18 real Figma imports remain documented below.
+
 ### 0.3.18 partial-status and import-warning verification (20 December 2026)
 
 - **Automated:** full `npm test` passed **136/136** (Chromium + Edge, 136 tests, 0 failures, exit 0, 392.4 s), including new `tests/partial-status.test.mjs` (3 tests) and `tests/import-status.test.mjs` (3 tests) plus the working tree's `tests/audit-fixes.test.mjs`; `npm run verify:plugin`, `npm run package` and `npm run verify:release` passed for 0.3.18 (Browser ZIP 15 entries, plugin 5, bridge 5, complete 26).

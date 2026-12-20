@@ -1,5 +1,18 @@
 # Engineering evidence
 
+## 0.3.19 full product QA pass, 20 December 2026
+
+- **Scope.** Audited the built extension from the dock/picker through capture, Quick Copy clipboard encoding, Copy to Figma bundles and the contract Figma plugin renderer, plus live Chromium runs on `wikipedia.org`, `github.com`, `youtube.com`, `openllm.sh`, `shikshagraha.org` and `iana.org`.
+- **Bugs found and fixed.**
+  1. **YouTube root rejected.** `<body>` had height 0 with `overflow-y: scroll` and an absolute `ytd-app` shell; capture returned no layers and reported *Select a visible, stable element.* Root document elements now take the scrollport minimum box and are exempt from the zero-box clip rejection.
+  2. **Trusted Types Quick Copy failure.** On YouTube CSP, `new DOMParser().parseFromString(...)` in `nativeShape` threw `TypeError: This document requires 'TrustedHTML' assignment`; now caught and the SVG falls back to rasterization.
+  3. **Photo-sized PNG blowup.** `encode()` always produced PNG; JPEG photos, fetched JPEG blobs and video frames now encode as JPEG q0.9; capture schema and Quick Copy asset loader accept PNG or JPEG base64.
+  4. **Flat/monochrome images rejected as blank.** The compositor blank check required two colours and dropped single-colour SVG icons and flat posters; `SurfaceCrop.allowFlat` now permits flat `img`/`video` surfaces (maps/canvas/iframes stay strict). Wikipedia Quick Copy full page went from `partial` with one unreadable image to `complete` with 1,252 text, 8 image layers, 12 blobs, 299,643 bytes.
+  5. **Tall page empty tail.** GitHub's 35,838 px page pasted a full-height root frame while traversal stopped at 16,000 px and cleanup resurrected sections below the cap; root height, flow ancestors, cleanup pass and live child visits now clamp to the captured range. GitHub Quick Copy root is now 16,000 px with the truncation warning intact.
+  6. Preemptive session selector narrowed to `iframe,canvas`; video/object/embed still retry through the session only when the direct pass marks a surface pending.
+- **Tests added.** `tests/partial-status.test.mjs` now has 7 tests: marquee settle, lazy image fetch, re-snapshot map retention, zero-height body root, Trusted Types Quick Copy, JPEG asset schema validation, traversal-cap height clamp. Focused run 47/47 across partial/import/media/reveal/surface/quick-budget/browser/safety/deep/plugin-clipboard suites; full suite 140/140 (see `docs/testing.md`).
+- **Figma Desktop.** Not re-run in this pass; plugin renderer/contract tests cover the plugin side. Prior Desktop evidence for 0.3.17/0.3.18 remains recorded below.
+
 ## 0.3.18 partial import and import-warning status pass, 20 December 2026
 
 - **Reported problem.** After the 0.3.17 release the owner asked to fix the **Partial Import** and **Imported with Warning** statuses shown by the plugin. Reproduced with the real extension on live `shikshagraha.org`: the 0.3.17 multi-size Copy to Figma bundle carried variant statuses `truncated` (Desktop) and `partial` (Mobile) because (a) a 10 s `swiper-wrapper` transform transition and 1.4 s parallax transforms kept `settleForCapture` timing out at every scroll step (`Scroll position did not settle`, Mobile `partial`), (b) the independent-frame Desktop re-snapshot lost its map surface (`captureFrameSurface` used strict `JSON.stringify` equality; the second read failed and replaced the good Map with an empty frame), (c) 8 lazy decorative images stayed `Unreadable or unloaded image`, and (d) the plugin copied every capture warning and font substitution into `warnings`, so `layoutStatus` was always `visual-warnings` even with 0 overlaps/0 overflow/0.00 px error.

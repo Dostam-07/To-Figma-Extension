@@ -30,10 +30,31 @@
   <a href="#compatibility-and-known-limitations">Limitations</a>
 </p>
 
-**Development version: 0.3.18** — extension and plugin are versioned together. This repository contains
-the 0.3.18 source build; package it with `npm run package`.
+**Development version: 0.3.19** — extension and plugin are versioned together. This repository contains
+the 0.3.19 source build; package it with `npm run package`.
 
-**Partial import and warning status fixes, 20 December 2026 (0.3.18):** full-page capture no longer
+**Product QA pass, 20 December 2026 (0.3.19):** a full extension-to-plugin audit found and fixed
+these defects. Pages whose `<body>` is zero-height with a scrolling `<html>` (for example
+YouTube's absolute app shell, `overflow-y: scroll`) no longer fail with *Select a visible, stable
+element.*: the document root box falls back to the real scrollport. Quick Copy on Trusted Types
+pages (YouTube) no longer crashes while analysing inline SVGs because `DOMParser` string sinks
+throw; unsupported shapes simply rasterize. JPEG photos and video frames are encoded as JPEG
+(quality 0.9) instead of multi-megabyte PNGs, the capture schema accepts PNG or JPEG assets and the
+Quick Copy optimizer loads both. Compositor surface capture now accepts flat/monochrome image and
+video surfaces (`allowFlat`), so monochrome SVG icons and flat posters are captured instead of
+being rejected as blank: live Wikipedia Quick Copy full page is now **complete** (1,252 text
+layers, 12 image blobs, 299 KB payload) instead of partial. Pages taller than `maxScrollExtent`
+are clipped to the captured range instead of pasting a full-height frame with an empty tail: live
+GitHub Quick Copy now produces a **16,000 px** root frame (was 35,838 px, with cleanup resurrecting
+sections below the traversal cap) and still reports the honest truncation warning. The pre-emptive
+session selector only checks `iframe,canvas` (video/object/embed still trigger the surface retry
+when needed). Verified in Chromium on live `wikipedia.org`, `github.com`, `youtube.com`,
+`openllm.sh`, `shikshagraha.org` and `iana.org`; new regressions in
+`tests/partial-status.test.mjs` (zero-height root, Trusted Types Quick Copy, JPEG assets,
+monochrome surface policy via worker, traversal-cap clamp). Figma Desktop was not re-run for this
+pass; the plugin renderer and contract mock tests passed.
+
+**Partial import and warning status fixes, 20 December 2026 (previous build):** full-page capture no longer
 burns the settle cap on decorative transform marquees (swiper tracks, parallax) while still waiting
 for opacity entrance reveals, so live captures finish in ~25–60 s with `settledTimedOut: false`.
 Same-origin lazy or still-loading images are fetched and embedded instead of left as empty
@@ -84,7 +105,7 @@ single-viewport bundle, Design System Only completed with `16 styles · 11 varia
 page empty; Image Reference showed `75% building` on a real shikshagraha.org screenshot before the
 reconstruction report. See [docs/testing.md](docs/testing.md#product-audit-fixes-verified-in-figma-desktop-20-december-2026-figma-desktop-126137).
 
-**Latest stable release: [v0.3.18](https://github.com/Dostam-07/To-Figma-Extension/releases/tag/v0.3.18)** — download from the
+**Latest stable release: [v0.3.19](https://github.com/Dostam-07/To-Figma-Extension/releases/tag/v0.3.19)** — download from the
 [releases page](https://github.com/Dostam-07/To-Figma-Extension/releases/latest).
 [Installation guide](INSTALL.md) · [Build from source](#installation)
 
@@ -599,7 +620,7 @@ the unchanged 2% gate (2.4349% on one card export), which is recorded in
 
 ## Feature matrix
 
-| Area | What ships in 0.3.18 | Status |
+| Area | What ships in 0.3.19 | Status |
 | --- | --- | --- |
 | Compact browser dock | Closed-shadow single-row dock with text labels, clickable Figma-logo **Capture** menu (Capture page / Capture component + Desktop/Tablet/Mobile/current device shortcuts), separate drag grip, always-visible status line, first-run coach marks, dark/light themes, and single Copy panel | Implemented and verified live in Chromium on shikshagraha.org (fresh media incl. `capture-menu.png`) and by `tests/capture-menu.test.mjs`, `tests/discoverability.test.mjs`, `tests/toolkit-dock.test.mjs` and the 26-step dry run; narrow widths collapse labels, dragged docks keep popovers anchored and expanded Screen Sizes rows stay readable |
 | Copy panel and route × scope | `Component` / `Full page` / `Visible area` × `Quick Copy` / `Copy to Figma` (deep capture), Quick Copy **Fonts** defaulting to **Use Arial** with **Keep original** opt-in, reason when Quick Copy is disabled for multiple sizes, upfront Full-page estimate, **Save as file**, deep capture options, Record interactions, scope reset on element selection, one-click **Reload page in separate frames & retry** on window-limit failures | Verified live in Chromium on shikshagraha.org (Component, Full page estimate ~676 elements / ~3.0 MB, multi-size disabled reason, Copy to Figma), table tests (`tests/copy-cta.test.mjs`), real-dock tests, viewport retry tests (`tests/viewports.test.mjs`) and deep-capture tests (`tests/deep-capture.test.mjs`, `tests/interaction-recording.test.mjs`, `tests/plugin-deep-ui.test.mjs`); live Copy to Figma Full page Desktop+Mobile retry end-to-end on shikshagraha.org (40.8 s, 19,883,854-character bundle, 2 sizes reloaded), live Quick vs Deep comparison, full-page Auto Layout Desktop copy-back and real Figma Desktop component-state import recorded below |

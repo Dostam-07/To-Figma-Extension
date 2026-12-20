@@ -2,6 +2,19 @@
 
 All notable changes to To Figma are documented here.
 
+## [0.3.19] - 2026-12-20
+
+Full extension-to-plugin QA pass. Fixes found while auditing real sites from the picker through the
+plugin renderer.
+
+- **Zero-height document roots capture instead of failing (`extension/capture.ts`).** YouTube's `<body>` has height 0 with `overflow-y: scroll` and an absolutely positioned `ytd-app` shell; the root zero-box clipping check returned no layers and the picker reported *Select a visible, stable element.* Document roots now use the scrollport (`clientWidth`/`clientHeight`) as their minimum root box and are exempt from the zero-box clip rejection. Live YouTube Quick Copy now starts the session capture and completes instead of failing at 2 s.
+- **JPEG photos and video frames stay JPEG (`extension/capture.ts`, `shared/schema.ts`, `extension/figma-clipboard.ts`).** `encode` gains a JPEG mode (quality 0.9, opaque white base) used for `.jpg`/`.jpeg` sources, public/same-origin fetched JPEG blobs and video frames; canvas/PNG/SVG sources stay PNG. Capture schema accepts PNG or JPEG base64 assets and the Quick Copy optimizer detects the JPEG prefix for decoding. This removes multi-megabyte PNG inflation on image-heavy pages and YouTube thumbnails.
+- **Trusted Types pages can Quick Copy inline SVGs (`extension/figma-clipboard.ts`).** `nativeShape` wraps `DOMParser.parseFromString` in try/catch; strict Trusted Types CSP documents (YouTube) reject the string sink, so unsupported shapes fall back to rasterization instead of throwing `TypeError: This document requires 'TrustedHTML' assignment`.
+- **Monochrome/flat image and video surfaces are captured (`extension/surface.ts`, `extension/surface-worker.ts`).** `SurfaceCrop.allowFlat` lets `img`/`video` surfaces keep a flat tinted colour (including single-colour SVG icons and flat posters) while canvas/map/iframe captures keep strict blank rejection. Live Wikipedia Quick Copy full page is now `complete` (1,252 text layers, 12 image blobs, 299 KB) instead of `partial` with an unreadable icon.
+- **Tall pages clamp to the captured traversal range (`extension/capture.ts`).** When `scrollHeight > maxScrollExtent`, the root frame height is capped to the traversed range (at least the viewport), document-flow ancestors crossing the cap are clipped to it, and both the cleanup pass and child visits skip sections starting below the cap. Live GitHub Quick Copy now writes a 16,000 px root frame instead of 35,838 px with an empty lower tail; the truncation warning remains.
+- **Preemptive session routing narrowed (`extension/picker.ts`).** Only `iframe,canvas` starts the viewport session up front for single full-page captures; video/object/embed still trigger the session when the direct pass marks a surface pending. `tests/partial-status.test.mjs` gained four regressions (zero-height body, Trusted Types Quick Copy, JPEG assets + schema unpack, traversal-cap clamp) alongside the existing marquee/lazy-image/map-cache tests.
+- **Verification.** Live Chromium: Wikipedia Quick Copy full page complete 1,252 text / 12 blobs / 299,643 bytes; GitHub Quick Copy full page truncated with root height 16,000 px (was 35,838 px); YouTube Quick Copy full page captured and copied through the session (root fix, JPEG, Trusted Types); IANA Copy to Figma full page complete 88 layers / 38 text; openllm.sh Quick Copy full page 278 text / 1.10 MB; shikshagraha.org multi-size and single-size captures complete with map and validated render from the previous pass. Full `npm test`, `verify:plugin`, `package` and `verify:release` results are in `docs/testing.md` and `docs/progress.md`. Figma Desktop was not re-run in this pass.
+
 ## [0.3.18] - 2026-12-20
 
 Partial import and import-warning status fixes (plus the product-audit and CSS/vector fixes already

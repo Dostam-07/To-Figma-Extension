@@ -1,5 +1,12 @@
 # Engineering decisions
 
+## 0.3.19 — root handling, JPEG assets, flat media surfaces and traversal clamping
+
+- **Document roots use the scrollport box.** A zero-height `<body>` with non-visible overflow is legitimate when an absolute/fixed app shell paints the page (YouTube); root elements are exempt from zero-box clipping and take `clientWidth/clientHeight` as a minimum box.
+- **JPEG stays JPEG.** JPEG photo sources and video frames encode as JPEG quality 0.9 instead of PNG; the capture schema accepts PNG or JPEG base64 and Quick Copy detects both prefixes. This keeps image-heavy captures within memory and clipboard budgets without changing plugin API image handling.
+- **Flat image/video surfaces are valid content.** `SurfaceCrop.allowFlat` weakens the compositor blank-pixel gate only for `img`/`video`, where a single opaque tint is a real icon/poster; canvas, map and iframe captures keep strict two-colour blank rejection.
+- **Traversal cap clamps geometry.** When a document exceeds `maxScrollExtent`, the root frame, normal-flow ancestors and skipped children are bounded to the traversed range so a truncated capture never pastes a full-height frame with an empty tail. Truncation warnings still report the cap.
+
 ## 0.3.18 — status reflects import defects, not capture approximation notes
 
 - **Settle waits for content, not decoration.** Scroll-step settlement ignores finite transform/filter/colour transitions on already-opaque elements (marquees, parallax) so they cannot burn the 3 s cap on every step; opacity/visibility/geometry transitions and visible unrevealed AOS elements (450 ms trigger grace) still hold the snapshot. A 350 ms post-load wait in independent frames lets deferred reveal/font bootstraps initialise before the first scroll step.
