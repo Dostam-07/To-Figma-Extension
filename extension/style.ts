@@ -147,9 +147,34 @@ export function parseLinearGradient(bgImage: string): Gradient | undefined {
 }
 
 export type Quad = [number, number, number, number];
+
+// Resolve one CSS corner radius against the element box. Percentages use the
+// border-box width for the horizontal axis and height for the vertical axis.
+// Figma corners are circular, so an elliptical radius keeps the smaller axis
+// and reports the approximation.
+function resolveCornerRadius(
+  value: string,
+  width: number,
+  height: number,
+): { radius: number; elliptical: boolean } {
+  const [horizontalToken = "0", verticalToken] = value.trim().split(/\s+/);
+  const length = (token: string, basis: number) => {
+    const n = parseFloat(token);
+    if (!Number.isFinite(n)) return 0;
+    return token.endsWith("%") ? (n / 100) * basis : n;
+  };
+  const horizontal = length(horizontalToken, width);
+  const vertical = length(verticalToken ?? horizontalToken, height);
+  return {
+    radius: Math.min(horizontal, vertical),
+    elliptical: Math.abs(horizontal - vertical) > 0.01,
+  };
+}
+
 export function appearance(
   s: CSSStyleDeclaration,
   warn: (msg: string) => void,
+  box: { width: number; height: number },
 ) {
   const widths = [
     s.borderTopWidth,
@@ -200,16 +225,19 @@ export function appearance(
     const v = m[1].split(",").map(Number);
     return !(v[0] === 1 && v[1] === 0 && v[2] === 0 && v[3] === 1);
   })();
-  if (transformNeedsApprox || s.filter !== "none" || s.backdropFilter !== "none") {
+  if (transformNeedsApprox || s.filter !== "none") {
     warn("Transform or filter approximated");
   }
-  const corners = [
+  if (s.backdropFilter !== "none") {
+    warn("Backdrop filter approximated");
+  }
+  const cornerRadii = [
     s.borderTopLeftRadius,
     s.borderTopRightRadius,
     s.borderBottomRightRadius,
     s.borderBottomLeftRadius,
-  ];
-  if (corners.some((v) => /[% ]/.test(v))) {
+  ].map((value) => resolveCornerRadius(value, box.width, box.height));
+  if (cornerRadii.some((corner) => corner.elliptical)) {
     warn("Non-pixel or elliptical corner approximated");
   }
   const parsedZ = Number.parseInt(s.zIndex, 10);
@@ -233,7 +261,7 @@ export function appearance(
       (v, i) => px(v) + widths[i],
     ) as Quad,
     ...(margins.some((v) => v !== 0) ? { margin: margins as Quad } : {}),
-    radii: corners.map(px) as Quad,
+    radii: cornerRadii.map((corner) => corner.radius) as Quad,
     shadows: shadows(s.boxShadow, warn),
     clip: [s.overflowX, s.overflowY].some((v) => v !== "visible"),
     floating: ["absolute", "fixed", "sticky"].includes(s.position),

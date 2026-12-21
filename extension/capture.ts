@@ -512,6 +512,82 @@ function clipToRect(
   }
 }
 
+/**
+ * Crop one captured layer tree to a viewport rectangle expressed in its
+ * parent's coordinate space. Boxes are parent-relative, so every clipped
+ * ancestor shifts its children back by the cropped offset to preserve their
+ * on-screen position. Unlike clipToRect this also trims the node's own box and
+ * translates nested frames, which keeps a visible-area capture from embedding
+ * the full document height inside a viewport-sized frame.
+ */
+function cropLayerToRect(
+  node: Layer,
+  rect: { x: number; y: number; w: number; h: number },
+): Layer | null {
+  const right = rect.x + rect.w;
+  const bottom = rect.y + rect.h;
+  const oldX = node.box.x;
+  const oldY = node.box.y;
+  const oldRight = oldX + node.box.w;
+  const oldBottom = oldY + node.box.h;
+  if (
+    oldRight <= rect.x + 0.01 ||
+    oldBottom <= rect.y + 0.01 ||
+    oldX >= right - 0.01 ||
+    oldY >= bottom - 0.01
+  )
+    return null;
+  // A node that only crosses the top or left edge keeps its measured size: it
+  // was partially visible before scrolling and the viewport root clips it. A
+  // node crossing both edges (including document-height wrappers) is trimmed to
+  // the visible window so it cannot embed empty space outside the viewport.
+  let left = oldX;
+  let top = oldY;
+  let croppedRight = oldRight;
+  let croppedBottom = oldBottom;
+  if (oldX < rect.x) {
+    if (oldRight > right) left = rect.x;
+  }
+  if (oldY < rect.y) {
+    if (oldBottom > bottom) top = rect.y;
+  }
+  if (oldRight > right) croppedRight = right;
+  if (oldBottom > bottom) croppedBottom = bottom;
+  if (croppedRight - left <= 0.01 || croppedBottom - top <= 0.01)
+    return null;
+  const dx = left - oldX;
+  const dy = top - oldY;
+  const changed =
+    dx > 0.01 ||
+    dy > 0.01 ||
+    Math.abs(croppedRight - left - node.box.w) > 0.01 ||
+    Math.abs(croppedBottom - top - node.box.h) > 0.01;
+  node.box = {
+    x: left,
+    y: top,
+    w: croppedRight - left,
+    h: croppedBottom - top,
+  };
+  if (changed) node.clip = true;
+  if (node.children.length) {
+    const childRect = {
+      x: rect.x - oldX,
+      y: rect.y - oldY,
+      w: rect.w,
+      h: rect.h,
+    };
+    const kept: Layer[] = [];
+    for (const child of node.children) {
+      const cropped = cropLayerToRect(child, childRect);
+      if (!cropped) continue;
+      cropped.box = { ...cropped.box, x: cropped.box.x - dx, y: cropped.box.y - dy };
+      kept.push(cropped);
+    }
+    node.children = kept;
+  }
+  return node;
+}
+
 function outsideClip(
   rect: { left: number; right: number; top: number; bottom: number },
   clip: ClipRect | undefined,
@@ -784,6 +860,137 @@ export async function capture(
   );
 }
 
+// Empty-content pseudo-elements can still paint a decorative box. Warn only
+// when the generated box is actually visible; clearfix pseudos stay quiet.
+function pseudoElementPaints(style: CSSStyleDeclaration): boolean {
+  if (style.display === "none" || style.visibility === "hidden") return false;
+  const opacity = Number.parseFloat(style.opacity);
+  if (!Number.isFinite(opacity) || opacity <= 0.01) return false;
+  const width = Number.parseFloat(style.width) || 0;
+  const height = Number.parseFloat(style.height) || 0;
+  if (width <= 0 || height <= 0) return false;
+  const backgroundColor = style.backgroundColor;
+  const hasBackground =
+    !!backgroundColor &&
+    backgroundColor !== "transparent" &&
+    backgroundColor !== "rgba(0, 0, 0, 0)";
+  const hasBackgroundImage =
+    !!style.backgroundImage && style.backgroundImage !== "none";
+  const hasBorder = [
+    [style.borderTopWidth, style.borderTopStyle],
+    [style.borderRightWidth, style.borderRightStyle],
+    [style.borderBottomWidth, style.borderBottomStyle],
+    [style.borderLeftWidth, style.borderLeftStyle],
+  ].some(
+    ([borderWidth, borderStyle]) =>
+      (Number.parseFloat(borderWidth) || 0) > 0 && borderStyle !== "none",
+  );
+  const hasShadow = !!style.boxShadow && style.boxShadow !== "none";
+  return hasBackground || hasBackgroundImage || hasBorder || hasShadow;
+}
+
+type PseudoTextEntry = {
+  pseudo: "::before" | "::after";
+  text: string;
+  style: ReturnType<typeof textStyle>;
+  computed: CSSStyleDeclaration;
+  line: number;
+  handled?: boolean;
+};
+
+function parseGeneratedContent(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === "none" || trimmed === "normal") return undefined;
+  if (!/^["']/.test(trimmed)) return undefined;
+  let out = "";
+  let i = 0;
+  while (i < trimmed.length) {
+    const quote = trimmed[i];
+    // The optional alternative text follows a slash outside quotes.
+    if (quote === "/") break;
+    if (quote !== '"' && quote !== "'") {
+      i++;
+      continue;
+    }
+    i++;
+    while (i < trimmed.length && trimmed[i] !== quote) {
+      if (trimmed[i] === "\\") {
+        i++;
+        if (i >= trimmed.length) break;
+        const hex = /^[0-9a-fA-F]{1,6}/.exec(trimmed.slice(i));
+        if (hex) {
+          let code = Number.parseInt(hex[0], 16);
+          i += hex[0].length;
+          if (/\s/.test(trimmed[i] ?? "")) {
+            if (trimmed[i] === "\r" && trimmed[i + 1] === "\n") i += 2;
+            else i++;
+          }
+          if (code === 0 || code > 0x10ffff) code = 0xfffd;
+          out += String.fromCodePoint(code);
+        } else if (trimmed[i] !== "\n") {
+          out += trimmed[i++];
+        } else {
+          i++;
+        }
+      } else {
+        out += trimmed[i++];
+      }
+    }
+    if (trimmed[i] === quote) i++;
+  }
+  return out;
+}
+
+function containsPlaceholderField(root: Element) {
+  return !!root.querySelector("input[placeholder], textarea[placeholder]");
+}
+
+function iframeHasPendingSource(frame: HTMLIFrameElement) {
+  const src = frame.src || frame.getAttribute("src") || "";
+  if (!src || /^about:/i.test(src)) return false;
+  try {
+    // Before navigation commits, contentDocument is the initial about:blank
+    // document. Even for a cross-origin source it is accessible and empty, so
+    // walking it would drop the frame surface and misclassify the layer.
+    return frame.contentDocument?.URL === "about:blank";
+  } catch {
+    return false;
+  }
+}
+
+function waitForIframeSource(
+  frame: HTMLIFrameElement,
+  signal: AbortSignal,
+  ms = 1400,
+) {
+  if (!iframeHasPendingSource(frame)) return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let poll: ReturnType<typeof setInterval> | undefined;
+    const cleanup = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      if (poll !== undefined) clearInterval(poll);
+      frame.removeEventListener("load", check);
+      signal.removeEventListener("abort", abort);
+    };
+    const finish = () => {
+      cleanup();
+      resolve();
+    };
+    const abort = () => {
+      cleanup();
+      reject(signal.reason);
+    };
+    const check = () => {
+      if (!iframeHasPendingSource(frame)) finish();
+    };
+    frame.addEventListener("load", check);
+    signal.addEventListener("abort", abort, { once: true });
+    poll = setInterval(check, 50);
+    timer = setTimeout(finish, ms);
+  });
+}
+
 export async function captureSelection(
   roots: Element[],
   signal: AbortSignal,
@@ -823,6 +1030,11 @@ export async function captureSelection(
     100,
     options.maxScrollDurationMs ?? 45000,
   );
+  // Reveal libraries stack a 1.5 s transition delay on a 1 s transition; leave
+  // margin for the scroll listener to attach the reveal class before capping
+  // the per-step settle wait so those entrances finish instead of forcing a
+  // partial capture.
+  const scrollSettleCapMs = Math.min(4500, maxScrollDurationMs);
   const maxScrollItems = Math.max(1, options.maxScrollItems ?? 500);
   const deepScrollStats = {
     containers: 0,
@@ -1898,7 +2110,7 @@ export async function captureSelection(
             capMs: Math.max(
               1,
               Math.min(
-                3000,
+                scrollSettleCapMs,
                 maxScrollDurationMs - (performance.now() - traversalStart),
               ),
             ),
@@ -1992,7 +2204,7 @@ export async function captureSelection(
               capMs: Math.max(
                 1,
                 Math.min(
-                  3000,
+                  scrollSettleCapMs,
                   maxScrollDurationMs - (performance.now() - traversalStart),
                 ),
               ),
@@ -2080,6 +2292,151 @@ export async function captureSelection(
     if (el.matches("dialog:not([open]),[hidden]")) {
       textSkipped.displayNone += countTextDescendants(el);
       return [];
+    }
+    if (el.localName === "input" || el.localName === "textarea") {
+      const field = el as HTMLInputElement | HTMLTextAreaElement;
+      const inputType =
+        el.localName === "input" ? (field as HTMLInputElement).type : "textarea";
+      const placeholder = el.getAttribute("placeholder") ?? "";
+      const supportsPlaceholder =
+        el.localName === "textarea" ||
+        ["text", "search", "email", "url", "tel", "password", "number"].includes(
+          inputType,
+        );
+      if (
+        supportsPlaceholder &&
+        placeholder.trim() &&
+        !field.value &&
+        !el.matches(
+          "[data-private], form [autocomplete], [data-to-figma-overlay]",
+        )
+      ) {
+        const fieldStyle = parentWin.getComputedStyle(el);
+        const fieldBox = el.getBoundingClientRect();
+        if (
+          fieldStyle.display !== "none" &&
+          fieldStyle.visibility === "visible" &&
+          +fieldStyle.opacity > 0 &&
+          fieldBox.width > 0 &&
+          fieldBox.height > 0 &&
+          !outsideClip(fieldBox, clip)
+        ) {
+          const name = labelFor(el);
+          const warn = (m: string) => warnings.add(name + " · " + m);
+          const appeared = appearance(fieldStyle, warn, fieldBox);
+          const backdrop = await background(
+            fieldStyle,
+            !!appeared.gradient,
+            warn,
+            fieldBox.width,
+            fieldBox.height,
+          );
+          const placeholderStyle = parentWin.getComputedStyle(
+            el,
+            "::placeholder",
+          );
+          const text =
+            el.localName === "input"
+              ? placeholder.replace(/\s+/g, " ").trim()
+              : placeholder
+                  .replace(/\r\n?/g, "\n")
+                  .replace(/[ \t]+/g, " ")
+                  .trim();
+          const line =
+            px(placeholderStyle.height) ||
+            px(placeholderStyle.lineHeight) ||
+            px(placeholderStyle.fontSize) * 1.2;
+          const placeholderStyleText = textStyle(
+            placeholderStyle,
+            line,
+            fontHints(parentDoc),
+            warn,
+          );
+          const placeholderColor = resolveTextColor(placeholderStyle, warn);
+          if (
+            text &&
+            placeholderStyleText.size > 0 &&
+            line > 0 &&
+            placeholderColor.a > 0.001
+          ) {
+            const fieldBorder = [
+              fieldStyle.borderTopWidth,
+              fieldStyle.borderRightWidth,
+              fieldStyle.borderBottomWidth,
+              fieldStyle.borderLeftWidth,
+            ].map(px);
+            const fieldPad = [
+              fieldStyle.paddingTop,
+              fieldStyle.paddingRight,
+              fieldStyle.paddingBottom,
+              fieldStyle.paddingLeft,
+            ].map(px);
+            const contentW = Math.max(
+              1,
+              fieldBox.width -
+                fieldBorder[1] -
+                fieldBorder[3] -
+                fieldPad[1] -
+                fieldPad[3],
+            );
+            const contentH = Math.max(
+              1,
+              fieldBox.height -
+                fieldBorder[0] -
+                fieldBorder[2] -
+                fieldPad[0] -
+                fieldPad[2],
+            );
+            const innerX = fieldBorder[3] + fieldPad[3];
+            const innerY =
+              el.localName === "input"
+                ? fieldBorder[0] +
+                  fieldPad[0] +
+                  Math.max(0, (contentH - line) / 2)
+                : fieldBorder[0] + fieldPad[0];
+            const placeholderLines = Math.max(1, text.split("\n").length);
+            const textH =
+              el.localName === "input"
+                ? line
+                : Math.min(contentH, line * placeholderLines);
+            const placeholderLayer: Layer = {
+              ...blank(),
+              kind: "text",
+              name: text.slice(0, 50),
+              box: { x: innerX, y: innerY, w: contentW, h: textH },
+              opacity:
+                +placeholderStyle.opacity > 0
+                  ? Math.min(1, +placeholderStyle.opacity)
+                  : 1,
+              text: {
+                ...placeholderStyleText,
+                color: placeholderColor,
+                value: text,
+                align: textAlignment(placeholderStyle),
+              },
+            };
+            return [
+              {
+                ...blank(),
+                ...appeared,
+                ...(backdrop ? { background: backdrop } : {}),
+                kind: "frame",
+                name,
+                box: {
+                  x: fieldBox.left - left,
+                  y: fieldBox.top - top,
+                  w: fieldBox.width,
+                  h: fieldBox.height,
+                },
+                opacity: +fieldStyle.opacity,
+                clip: true,
+                flow: "free",
+                children: [placeholderLayer],
+              },
+            ];
+          }
+        }
+      }
     }
     if (el.matches(excluded)) {
       if (
@@ -2292,7 +2649,7 @@ export async function captureSelection(
       if (el.matches(":active")) return "active";
       return "normal";
     })() as "normal" | "hover" | "focus" | "active";
-    const appeared = appearance(s, warn);
+    const appeared = appearance(s, warn, b);
 
     const wrapperScore = (() => {
       let score = 0;
@@ -2648,7 +3005,13 @@ export async function captureSelection(
     if (el.localName === "iframe") {
       const frame = el as HTMLIFrameElement;
       const mapFrame = isMapFrame(frame);
+      if (iframeHasPendingSource(frame)) {
+        await waitForIframeSource(frame, signal);
+        signal.throwIfAborted();
+      }
       try {
+        if (iframeHasPendingSource(frame))
+          throw Error("Iframe source is still loading");
         const subDoc = frame.contentDocument;
         const subWin = frame.contentWindow;
         if (subDoc?.body && subWin) {
@@ -2737,13 +3100,47 @@ export async function captureSelection(
       return [node];
     }
 
-    for (const pseudo of ["::before", "::after"]) {
-      const pseudoContent = parentWin.getComputedStyle(el, pseudo).content;
+    const pseudoTexts: PseudoTextEntry[] = [];
+    for (const pseudo of ["::before", "::after"] as const) {
+      const pseudoStyle = parentWin.getComputedStyle(el, pseudo);
+      const pseudoContent = pseudoStyle.content;
+      if (!pseudoContent || pseudoContent === "none" || pseudoContent === "normal")
+        continue;
+      const parsed = parseGeneratedContent(pseudoContent);
+      const text = parsed ?? "";
+      const visible =
+        pseudoStyle.display !== "none" &&
+        pseudoStyle.visibility === "visible" &&
+        +pseudoStyle.opacity > 0;
+      if (visible && text.trim() !== "") {
+        const line =
+          px(pseudoStyle.height) ||
+          px(pseudoStyle.lineHeight) ||
+          px(pseudoStyle.fontSize) * 1.2;
+        const style = textStyle(
+          pseudoStyle,
+          line,
+          fontHints(parentDoc),
+          warn,
+        );
+        if (style.size > 0 && style.line > 0 && style.color.a > 0.001) {
+          pseudoTexts.push({
+            pseudo,
+            text,
+            style,
+            computed: pseudoStyle,
+            line,
+          });
+          continue;
+        }
+      }
+      const hasUnsupportedText =
+        parsed === undefined
+          ? pseudoContent.replace(/^["']|["']$/g, "").trim() !== ""
+          : parsed.trim() !== "";
       if (
-        pseudoContent &&
-        pseudoContent !== "none" &&
-        pseudoContent !== "normal" &&
-        pseudoContent.replace(/^"|"$/g, "").trim() !== ""
+        (visible && hasUnsupportedText) ||
+        pseudoElementPaints(pseudoStyle)
       ) {
         warn(pseudo + " omitted");
       }
@@ -2911,7 +3308,11 @@ export async function captureSelection(
     const snapshots = retained.get(el);
     const used = new Set<Snapshot>();
     const ownedText =
-      !snapshots && !snapshotParents.has(el) && !closedDetails && !node.scroll
+      !snapshots &&
+      !snapshotParents.has(el) &&
+      !closedDetails &&
+      !node.scroll &&
+      !containsPlaceholderField(el)
         ? inlineText(
             el,
             b,
@@ -2928,6 +3329,65 @@ export async function captureSelection(
         : undefined;
     if (ownedText) {
       ownedText.text.metrics!.owner = el.localName + "[" + sourceIndex + "]";
+      if (pseudoTexts.length) {
+        const before = pseudoTexts.filter((entry) => entry.pseudo === "::before");
+        const after = pseudoTexts.filter((entry) => entry.pseudo === "::after");
+        const beforeText = before.map((entry) => entry.text).join("");
+        const afterText = after.map((entry) => entry.text).join("");
+        const oldValue = ownedText.text.value;
+        const baseRun: ReturnType<typeof textStyle> = {
+          family: ownedText.text.family,
+          weight: ownedText.text.weight,
+          italic: ownedText.text.italic,
+          size: ownedText.text.size,
+          line: ownedText.text.line,
+          tracking: ownedText.text.tracking,
+          color: ownedText.text.color,
+          ...(ownedText.text.localFonts
+            ? { localFonts: ownedText.text.localFonts }
+            : {}),
+          ...(ownedText.text.decoration
+            ? { decoration: ownedText.text.decoration }
+            : {}),
+          ...(ownedText.text.textCase
+            ? { textCase: ownedText.text.textCase }
+            : {}),
+          ...(ownedText.text.href ? { href: ownedText.text.href } : {}),
+        };
+        const oldRuns: NonNullable<typeof ownedText.text.runs> =
+          ownedText.text.runs && ownedText.text.runs.length
+            ? ownedText.text.runs
+            : [{ ...baseRun, start: 0, end: oldValue.length }];
+        const runs: NonNullable<typeof ownedText.text.runs> = [];
+        let cursor = 0;
+        for (const entry of before) {
+          runs.push({
+            ...entry.style,
+            start: cursor,
+            end: cursor + entry.text.length,
+          });
+          cursor += entry.text.length;
+        }
+        for (const run of oldRuns) {
+          runs.push({
+            ...run,
+            start: run.start + cursor,
+            end: run.end + cursor,
+          });
+        }
+        cursor += oldValue.length;
+        for (const entry of after) {
+          runs.push({
+            ...entry.style,
+            start: cursor,
+            end: cursor + entry.text.length,
+          });
+          cursor += entry.text.length;
+        }
+        ownedText.text.value = beforeText + oldValue + afterText;
+        ownedText.text.runs = runs;
+        for (const entry of pseudoTexts) entry.handled = true;
+      }
       node.children.push({
         ...blank(),
         kind: "text",
@@ -3034,6 +3494,201 @@ export async function captureSelection(
           }
         }
         node.children.push(...childResult);
+      }
+    }
+
+    if (pseudoTexts.some((entry) => !entry.handled)) {
+      const measureText = (text: string, style: CSSStyleDeclaration) => {
+        try {
+          const ctx = parentDoc.createElement("canvas").getContext("2d");
+          if (!ctx) return 0;
+          ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const spacing = px(style.letterSpacing);
+          return (
+            ctx.measureText(text).width +
+            Math.max(0, text.length - 1) * spacing
+          );
+        } catch {
+          return 0;
+        }
+      };
+      const elementBorder = [
+        s.borderTopWidth,
+        s.borderRightWidth,
+        s.borderBottomWidth,
+        s.borderLeftWidth,
+      ].map(px);
+      const elementPad = [
+        s.paddingTop,
+        s.paddingRight,
+        s.paddingBottom,
+        s.paddingLeft,
+      ].map(px);
+      for (const entry of pseudoTexts) {
+        if (entry.handled) continue;
+        const ps = entry.computed;
+        const text = entry.text;
+        const line = entry.line;
+        const pseudoBorder = [
+          ps.borderTopWidth,
+          ps.borderRightWidth,
+          ps.borderBottomWidth,
+          ps.borderLeftWidth,
+        ].map(px);
+        const pseudoPad = [
+          ps.paddingTop,
+          ps.paddingRight,
+          ps.paddingBottom,
+          ps.paddingLeft,
+        ].map(px);
+        const pseudoMargin = [
+          ps.marginTop,
+          ps.marginRight,
+          ps.marginBottom,
+          ps.marginLeft,
+        ].map(px);
+        const measured = measureText(text, ps);
+        const computedWidth = px(ps.width);
+        const computedHeight = px(ps.height);
+        const boxWidth = Math.max(
+          1,
+          computedWidth > 0
+            ? computedWidth
+            : measured || px(ps.fontSize) * text.length * 0.6 || 8,
+        );
+        const boxHeight = computedHeight > 0 ? computedHeight : line;
+        let left =
+          b.left +
+          elementBorder[3] +
+          elementPad[3] +
+          pseudoMargin[3] +
+          pseudoBorder[3] +
+          pseudoPad[3];
+        let top =
+          b.top +
+          elementBorder[0] +
+          elementPad[0] +
+          pseudoMargin[0] +
+          pseudoBorder[0] +
+          pseudoPad[0];
+        const position = ps.position;
+        if (position === "absolute" || position === "fixed") {
+          let cb: Element | null = position === "fixed" ? null : el;
+          while (cb && cb !== parentDoc.documentElement) {
+            const cs = parentWin.getComputedStyle(cb);
+            if (
+              cs.position !== "static" ||
+              cs.transform !== "none" ||
+              cs.filter !== "none" ||
+              cs.perspective !== "none" ||
+              /\b(paint|layout|strict|content)\b/.test(cs.contain)
+            )
+              break;
+            cb = cb.parentElement;
+          }
+          let cbLeft = 0;
+          let cbTop = 0;
+          let cbRight = parentWin.innerWidth;
+          let cbBottom = parentWin.innerHeight;
+          if (cb && cb !== parentDoc.documentElement) {
+            const cbRect = cb.getBoundingClientRect();
+            const cbStyle = parentWin.getComputedStyle(cb);
+            const cbBorder = [
+              cbStyle.borderTopWidth,
+              cbStyle.borderRightWidth,
+              cbStyle.borderBottomWidth,
+              cbStyle.borderLeftWidth,
+            ].map(px);
+            cbLeft = cbRect.left + cbBorder[3];
+            cbTop = cbRect.top + cbBorder[0];
+            cbRight = cbRect.right - cbBorder[1];
+            cbBottom = cbRect.bottom - cbBorder[2];
+          } else if (position === "absolute") {
+            cbRight = parentDoc.documentElement?.clientWidth ?? cbRight;
+            cbBottom =
+              parentDoc.documentElement?.scrollHeight ?? cbBottom;
+          }
+          if (ps.left !== "auto") left = cbLeft + px(ps.left);
+          else if (ps.right !== "auto")
+            left = cbRight - px(ps.right) - boxWidth;
+          else left = b.left + elementBorder[3] + elementPad[3];
+          left += pseudoMargin[3] + pseudoBorder[3] + pseudoPad[3];
+          if (ps.top !== "auto") top = cbTop + px(ps.top);
+          else if (ps.bottom !== "auto")
+            top = cbBottom - px(ps.bottom) - boxHeight;
+          else top = b.top + elementBorder[0] + elementPad[0];
+          top += pseudoMargin[0] + pseudoBorder[0] + pseudoPad[0];
+        } else {
+          if (ps.display.startsWith("inline")) {
+            if (entry.pseudo === "::after") {
+              try {
+                const range = parentDoc.createRange();
+                range.selectNodeContents(el);
+                const rect = range.getBoundingClientRect();
+                if (rect.width > 0 && rect.height > 0) {
+                  left =
+                    rect.right +
+                    pseudoMargin[3] +
+                    pseudoBorder[3] +
+                    pseudoPad[3];
+                  top =
+                    rect.top +
+                    (rect.height - line) / 2 +
+                    pseudoMargin[0] +
+                    pseudoBorder[0] +
+                    pseudoPad[0];
+                }
+              } catch {
+                /* fall back to the element content box */
+              }
+            }
+          } else if (entry.pseudo === "::after") {
+            left =
+              b.left +
+              elementBorder[3] +
+              elementPad[3] +
+              pseudoMargin[3] +
+              pseudoBorder[3] +
+              pseudoPad[3];
+            top =
+              b.bottom -
+              elementBorder[2] -
+              elementPad[2] -
+              pseudoMargin[2] -
+              boxHeight -
+              pseudoBorder[2] -
+              pseudoPad[2];
+          }
+          if (position === "relative") {
+            left +=
+              (ps.left !== "auto" ? px(ps.left) : 0) -
+              (ps.right !== "auto" ? px(ps.right) : 0);
+            top +=
+              (ps.top !== "auto" ? px(ps.top) : 0) -
+              (ps.bottom !== "auto" ? px(ps.bottom) : 0);
+          }
+        }
+        if (
+          outsideClip(
+            { left, top, right: left + boxWidth, bottom: top + line },
+            clip,
+          )
+        )
+          continue;
+        const layer: Layer = {
+          ...blank(),
+          kind: "text",
+          name: text.slice(0, 50),
+          box: { x: left - x, y: top - y, w: boxWidth, h: line },
+          opacity: Math.max(0, Math.min(1, +ps.opacity || 1)),
+          text: {
+            ...entry.style,
+            value: text,
+            align: textAlignment(ps),
+          },
+        };
+        if (entry.pseudo === "::before") node.children.unshift(layer);
+        else node.children.push(layer);
       }
     }
 
@@ -3349,18 +4004,27 @@ export async function captureSelection(
     const isFull = root === ownerDoc.body || root === ownerDoc.documentElement;
     if (viewportClip) {
       // Visible scope: the frame is the viewport, and anything extending past it
-      // is clamped and clipped instead of being captured offscreen.
-      /* Preserve native geometry under a viewport clipping frame. */
+      // is cropped and clipped instead of captured offscreen. Cropping the
+      // tree (not only wrapping it) avoids a full-document-height child frame
+      // with empty space below the fold inside a viewport-sized root.
       const content = layer;
       content.box.x = b.left;
       content.box.y = b.top;
+      const aspectW = Math.max(1, ownerWin.innerWidth);
+      const aspectH = Math.max(1, ownerWin.innerHeight);
+      const cropped = cropLayerToRect(content, {
+        x: 0,
+        y: 0,
+        w: aspectW,
+        h: aspectH,
+      });
       const visibleRoot: Layer = {
         ...blank(),
         kind: "frame",
         name: "Visible viewport",
-        box: { x: 0, y: 0, w: ownerWin.innerWidth, h: ownerWin.innerHeight },
+        box: { x: 0, y: 0, w: aspectW, h: aspectH },
         clip: true,
-        children: [content],
+        children: cropped ? [cropped] : [],
       };
       const visibleMeta = buildMeta("visible", "full", 1, visibleRoot);
       return applyPrivacyFilter(

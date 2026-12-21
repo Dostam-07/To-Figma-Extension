@@ -1,13 +1,15 @@
 // Class tokens that mark a loading placeholder. Tokens containing a colon are
 // CSS variant utilities (for example Tailwind's `placeholder:text-ink-500`),
-// not class names, so they are ignored.
-const SKELETON_TOKENS = ["skeleton", "shimmer", "placeholder", "loading", "loading-placeholder"];
-
+// not class names, so they are ignored. Wait settling and capture tagging use
+// this same predicate so they agree on which elements are placeholders.
 export function isSkeletonClassToken(token: string): boolean {
-  if (token.includes(":")) return false;
+  if (!token || token.includes(":")) return false;
   const t = token.toLowerCase();
-  if (SKELETON_TOKENS.includes(t)) return true;
-  return /^(?:skeleton|shimmer|loading|loading-placeholder|placeholder)[-_]/.test(t) || /^(?:.*[-_])?(?:skeleton|shimmer|placeholder)$/.test(t);
+  if (t.includes("skeleton") || t.includes("shimmer")) return true;
+  if (t === "loading" || t === "placeholder" || t === "loading-placeholder")
+    return true;
+  if (/^(?:loading|placeholder)[-_]/.test(t)) return true;
+  return /(?:^|[-_])(?:loading|placeholder)$/.test(t);
 }
 
 export function isSkeletonClassString(cls: string): boolean {

@@ -846,11 +846,13 @@ export async function render(
             variantIndex: filteredIndices.length > 0 ? filteredIndices[i] : i,
             kind: v.kind,
             viewport: v.viewport,
+            meta: v.meta,
           }))
         : [
             {
               layer: data.root,
               name: data.root.name,
+              meta: data.meta,
               vpTag: `${data.meta?.viewport?.width ?? Math.round(data.root.box.w)}×${data.meta?.viewport?.height ?? Math.round(data.root.box.h)}`,
               variantIndex: 0,
               kind: "viewport" as const,
@@ -1489,9 +1491,20 @@ export async function render(
     const layouts = frames.filter(({ node }) => node.type === "FRAME" && node.layoutMode !== "NONE").length;
     const containers = frames.length;
     const coverage = containers ? Math.round((100 * layouts) / containers) : 100;
+    const captureStatuses = entries
+      .map((entry) => entry.meta?.status)
+      .filter((status): status is NonNullable<typeof status> => !!status);
+    const capturePartial = captureStatuses.includes("partial");
+    const captureStatus = captureStatuses.includes("truncated")
+      ? "truncated"
+      : capturePartial
+        ? "partial"
+        : "complete";
     const jobState: JobState =
       failedViewports.length === 0 && cancelledViewports.length === 0
-        ? "completed"
+        ? capturePartial
+          ? "partial"
+          : "completed"
         : liveRoots.length > 0
           ? "partial"
           : cancelledViewports.length > 0
@@ -1518,12 +1531,16 @@ export async function render(
       /^(?:Captured \d+ text layers|\d+ hidden|\d+ skipped|\d+ clipped|\d+ off-screen|\d+ text element)/,
       /::before omitted|::after omitted/,
       /Transform or filter approximated/,
+      /Backdrop filter approximated/,
       /Mixed inline layout kept as measured fragments/,
       /Inline flow kept as individual rendered text fragments/,
       /Some CSS text shaping or baseline settings may differ in Figma/,
       /Non-pixel or elliptical corner approximated/,
+      /Border color approximated across edges|Border style approximated as solid/,
       /Link query or fragment omitted from capture/,
       /Private or editable field omitted/,
+      /^Visible viewport only(?:\.|$)/,
+      /Offscreen scrollable content excluded by option/,
       /Scroll-pin spacer collapsed to its pinned section/,
       /Embedded map captured visually in a native image fill/,
       /Map frame extracted from accessible DOM/,
@@ -1589,6 +1606,7 @@ export async function render(
 
     const report = {
       jobState,
+      captureStatus,
       name: data.root.name,
       requestedViewports,
       viewports: succeededViewports,

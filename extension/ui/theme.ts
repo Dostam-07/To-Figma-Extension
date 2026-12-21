@@ -7,19 +7,12 @@ export const UI_FONT = 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Ro
 export const UI_MONO = '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
 
 export const LOGO_20 =
-  `<svg width="20" height="20" viewBox="0 0 1024 1024" aria-hidden="true">` +
-  `<rect width="1024" height="1024" rx="220" fill="#1C1C1C"/>` +
-  `<g fill="none" stroke-width="64" stroke-linecap="round" stroke-linejoin="round">` +
-  `<rect x="174" y="238" width="234" height="176" rx="34" stroke="#F5F5F5"/>` +
-  `<rect x="174" y="424" width="234" height="176" rx="34" stroke="#F5F5F5"/>` +
-  `<rect x="174" y="610" width="234" height="176" rx="34" stroke="#F5F5F5"/>` +
-  `<path d="M510 512H622" stroke="#ED795F"/>` +
-  `<path d="M582 470L628 512L582 554" stroke="#ED795F"/>` +
-  `<path d="M746 238H684C648 238 620 266 620 302V350C620 386 648 414 684 414H746V238Z" stroke="#ED795F"/>` +
-  `<rect x="746" y="238" width="124" height="176" rx="62" stroke="#ED795F"/>` +
-  `<path d="M746 424H684C648 424 620 452 620 488V536C620 572 648 600 684 600H746V424Z" stroke="#ED795F"/>` +
-  `<circle cx="808" cy="512" r="64" stroke="#ED795F"/>` +
-  `<path d="M746 610H684C648 610 620 638 620 674V722C620 758 648 786 684 786C718 786 746 758 746 722V610Z" stroke="#ED795F"/>` +
+  `<svg width="20" height="20" viewBox="0 0 512 512" aria-hidden="true">` +
+  `<g transform="translate(20 60)">` +
+  `<path fill="#F24E1E" fill-rule="evenodd" d="M4 229C4 133 39 67 112 48C186 28 246 67 256 141C270 226 247 318 187 366C154 393 105 394 66 371C21 344 0 292 4 229ZM76 226C67 283 89 316 126 315C173 313 211 256 216 202C222 156 200 131 165 131C122 131 85 176 76 226Z"/>` +
+  `<path fill="#A259FF" fill-rule="evenodd" d="M212 181C217 90 258 20 328 5C402 -11 459 35 469 112C482 206 452 293 390 329C333 362 274 348 241 304C215 270 205 229 212 181ZM254 177C234 232 244 263 275 270C314 279 363 249 397 198C435 141 424 95 394 79C351 56 285 102 254 177Z"/>` +
+  `<circle fill="#202020" cx="166" cy="224" r="34"/>` +
+  `<circle fill="#202020" cx="354" cy="168" r="34"/>` +
   `</g></svg>`;
 
 export type IconName =

@@ -138,6 +138,73 @@ test("inaccessible cross-origin iframes are captured through the browser surface
   assert.doesNotMatch(warnings, /Inaccessible iframe contents omitted/);
 });
 
+test("pending cross-origin iframes wait for navigation instead of walking an empty about:blank document", async (t) => {
+  const frame = await serve("", {
+    "/embed": (_, res) => {
+      setTimeout(() => {
+        res.writeHead(200, { "content-type": "text/html" });
+        res.end(
+          '<body style="margin:0;background:#123456">Embedded frame</body>',
+        );
+      }, 400);
+    },
+  });
+  t.after(() => frame.server.close());
+  const parent = await serve(
+    `<body style="margin:0"><iframe src="${frame.url}/embed" width="240" height="120" style="border:0;display:block"></iframe></body>`,
+  );
+  t.after(() => parent.server.close());
+  const pngB64 = samplePng(8).toString("base64");
+  const script = await compile();
+  const browser = await chromium.launch({ channel: "chromium", headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
+  await page.goto(parent.url + "/", { waitUntil: "domcontentloaded" });
+  const pending = await page.evaluate(() => {
+    const f = document.querySelector("iframe");
+    try {
+      return !!f.contentDocument && f.contentDocument.URL === "about:blank";
+    } catch {
+      return false;
+    }
+  });
+  assert.ok(pending, "fixture must capture before the iframe navigation commits");
+  await page.addScriptTag({ content: script });
+  const capture = await page.evaluate(async (png) => {
+    return await T.captureSelection(
+      [document.body],
+      new AbortController().signal,
+      () => {},
+      false,
+      {
+        full: false,
+        scroll: false,
+        readSurface: async () => png,
+      },
+    );
+  }, pngB64);
+  const layers = flatten(capture.root);
+  const embed = layers.find(
+    (l) => l.kind === "frame" && l.name === "Embedded frame",
+  );
+  assert.ok(embed, "pending cross-origin iframe must be an Embedded frame");
+  assert.ok(
+    !layers.some((l) => l.kind === "frame" && l.name === "iframe"),
+    "pending iframe must not be captured as an empty accessible frame",
+  );
+  const surface = embed.children.find(
+    (l) => l.kind === "image" && l.name === "Embedded frame surface",
+  );
+  assert.ok(surface, "iframe pixels must be attached as a native image fill");
+  assert.ok(Number.isInteger(surface.asset) && surface.asset >= 0);
+  const warnings = capture.warnings.join("\n");
+  assert.match(
+    warnings,
+    /Inaccessible iframe captured visually in a native image fill/,
+  );
+  assert.doesNotMatch(warnings, /Inaccessible iframe contents omitted/);
+});
+
 test("public image retry accepts octet-stream CDN responses and falls back to surfaces for tainted images", async (t) => {
   const png = samplePng(24);
   const parent = await serve(

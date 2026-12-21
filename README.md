@@ -1,7 +1,7 @@
 # To Figma
 
 <p align="center">
-  <img src="docs/media/logo.svg" alt="To Figma: a browser window with a stack of editable layers" width="104" height="104">
+  <img src="docs/media/logo.svg" alt="To Figma Curious Eyes logo: an orange eye and a purple eye" width="104" height="104">
 </p>
 
 <h3 align="center">From browser to editable Figma design.</h3>
@@ -156,7 +156,7 @@ syncs under your own Figma plan and network.
   history, onboarding/shortcuts, capture locks/pairing) and `alarms` (optional bridge pairing
   heartbeat). The optional bridge binds only to IPv4 loopback.
 - **Two transfer routes, two capture depths, three scopes.** Scope (Component, Full page, Visible
-  area) and depth are independent choices. The clickable **Figma logo** opens the **Capture** menu
+  area) and depth are independent choices. The clickable **To Figma logo** opens the **Capture** menu
   with **Capture page** / **Capture component** and **Desktop / Tablet / Mobile / Current viewport**
   device shortcuts. **Quick Copy** (Beta, native paste verified on IANA for Component and Full page) captures
   the rendered visual state for one screen size and writes Figma `text/html` Kiwi data through the
@@ -250,16 +250,16 @@ of these advanced panels are covered by the Chromium suite and still need broade
 The dock keeps plain text labels for Select, Inspect, Measure, Colors, Sizes and Assets, an
 always-visible status line (`Selected: ... · Quick Copy, then Ctrl/Cmd+V in Figma` or the Copy to
 Figma equivalent), and three first-run coach steps outside any popover. The three steps persist once
-dismissed and reopen from More → **How it works**. The **Figma logo is the capture entry point**: it
+dismissed and reopen from More → **How it works**. The **To Figma logo is the capture entry point**: it
 opens a **Capture** menu with **Capture page** and **Capture component**, plus **Desktop 1440×900**,
 **Tablet 768×1024**, **Mobile 390×844** and **Use current viewport** shortcuts and a direct copy
 action. The menu solves whole-page capture without selecting an element first; dragging still uses
 the dedicated grip, and selecting an element never starts a copy.
 
 <p align="center">
-  <img src="docs/media/capture-menu.png" alt="Figma logo Capture menu on shikshagraha.org with Capture page selected, Capture component option, Desktop, Tablet and Mobile device buttons and a Quick Copy · Full page action" width="520">
+  <img src="docs/media/capture-menu.png" alt="To Figma logo Capture menu on shikshagraha.org with Capture page selected, Capture component option, Desktop, Tablet and Mobile device buttons and a Quick Copy · Full page action" width="520">
 </p>
-<p align="center"><sub>The Figma logo Capture menu on shikshagraha.org: Capture page selected, Capture component alongside, and Desktop / Tablet / Mobile plus current-viewport shortcuts.</sub></p>
+<p align="center"><sub>The To Figma logo Capture menu on shikshagraha.org: Capture page selected, Capture component alongside, and Desktop / Tablet / Mobile plus current-viewport shortcuts.</sub></p>
 
 **Copy panel (route × scope).** The chevron opens one panel with **What to copy** (Component, Full
 page, Visible area) and **How to copy** (Quick Copy or Copy to Figma). The dock's primary button
@@ -937,7 +937,7 @@ Shikshagraha ([shikshagraha.org](https://shikshagraha.org/) and
 demonstration source for the browser captures, Quick Copy, Copy to Figma, Image Reference and map
 states. Earlier IANA Example Domains captures remain in [docs/testing.md](docs/testing.md) and
 [docs/audits/](docs/audits/). To Figma is not affiliated with or endorsed by Shikshagraha, IANA or
-Figma. The brand mark is in [docs/media/logo.svg](docs/media/logo.svg).
+Figma. The Curious Eyes brand mark is in [docs/media/logo.svg](docs/media/logo.svg) and [docs/media/logo.png](docs/media/logo.png).
 
 ## License
 

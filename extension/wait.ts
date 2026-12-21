@@ -1,3 +1,5 @@
+import { isSkeletonClassString } from "./skeleton";
+
 export function bounded<T>(
   promise: PromiseLike<T>,
   signal: AbortSignal,
@@ -31,8 +33,22 @@ export function bounded<T>(
   });
 }
 
+// Substring selectors only narrow the candidate set. isSkeletonElement applies
+// the same class-token predicate as capture tagging, so wait and capture agree.
 const SKELETON_SELECTOR =
-  '[aria-busy="true"], [class*="skeleton" i], [class*="shimmer" i], [class~="placeholder"], [class~="loading-placeholder"], [data-skeleton], [data-loading="true"]';
+  '[aria-busy="true"], [data-skeleton], [data-loading="true"], [class*="skeleton" i], [class*="shimmer" i], [class*="loading" i], [class*="placeholder" i]';
+
+function isSkeletonElement(el: Element): boolean {
+  if (
+    el.getAttribute("aria-busy") === "true" ||
+    el.hasAttribute("data-skeleton") ||
+    el.getAttribute("data-loading") === "true"
+  )
+    return true;
+  const className = (el as HTMLElement).className;
+  const cls = typeof className === "string" ? className : "";
+  return isSkeletonClassString(cls) && !(el as HTMLElement).innerText?.trim();
+}
 
 const REVEAL_WAIT_SELECTOR =
   '[data-aos]:not(.aos-animate), .aos-init:not(.aos-animate), [data-animate], [data-scroll], [data-reveal], .reveal, [class*="reveal" i], [class*="fade" i], [class*="slide-in" i], [class*="zoom-in" i]';
@@ -227,11 +243,14 @@ export async function settleForCapture(
         const revealWaiting =
           pendingReveal &&
           now - (pendingRevealSince ?? now) < REVEAL_TRIGGER_GRACE_MS;
+        const skeletonCandidates = Array.from(
+          target.querySelectorAll(SKELETON_SELECTOR),
+        );
+        if (isSkeletonElement(target)) skeletonCandidates.push(target);
         const busy =
-          Array.from(target.querySelectorAll(SKELETON_SELECTOR)).some(
-            rendered,
+          skeletonCandidates.some(
+            (el) => rendered(el) && isSkeletonElement(el),
           ) ||
-          target.matches('[aria-busy="true"]') ||
           images.some(
             (i) =>
               !i.complete &&
