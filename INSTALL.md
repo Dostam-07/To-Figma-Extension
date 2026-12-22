@@ -1,4 +1,4 @@
-# Install To Figma 0.3.19
+# Install To Figma 0.3.20
 
 To Figma ships as a browser extension plus a Figma Desktop development plugin. The optional local
 bridge is only needed for repeated URL imports of localhost applications. No account, API key or
@@ -12,7 +12,7 @@ cloud conversion service is involved.
 - The built or extracted `extension/` and `plugin/` folders. Keep them in a stable place; both
   browsers and Figma remember the folder you select.
 
-The current source build is **0.3.19**. In a Git checkout, run `npm ci` and `npm run package` to create
+The current source build is **0.3.20**. In a Git checkout, run `npm ci` and `npm run package` to create
 archives in `dist/`. From the portable source ZIP, run `npm ci`, `npm run build`, and
 `node scripts/package.mjs`. The full regression suite and documentation checks require a Git checkout.
 You can also download the latest published release archive from the
@@ -57,7 +57,7 @@ local preferences, dock position, history, onboarding/shortcuts and worker captu
 2. Choose **Plugins → Development → Import plugin from manifest**.
 3. Select `plugin/manifest.json` from the extracted release or `dist/plugin`.
 4. Run **Plugins → Development → To Figma · Local**. The plugin header should read **To Figma
-   0.3.19**.
+   0.3.20**.
 5. After updating plugin files, close the plugin, restart Figma if the old version remains cached,
    and run the plugin again.
 

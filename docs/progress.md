@@ -1,5 +1,9 @@
 # Engineering evidence
 
+## 0.3.20 capture fidelity and responsive QA, 22 December 2026
+
+Release 0.3.20 packages the post-0.3.19 fixes recorded in [docs/testing.md](testing.md), the [full QA audit](audits/full-qa-2026-12-22.md) and the [responsive QA audit](audits/responsive-qa-2026-12-22.md). It covers visible-viewport tree cropping, full-page centered/scrollbar/background geometry, delayed reveal settling, gradient/conic fills, text reflow, placeholder and pseudo-element capture, responsive multi-size routing and iframe retries, and plugin layout/design-system corrections. The responsive audit reports `npm test` 161/161 passed with zero skipped/cancelled, `npm run package` passed, and browser smoke at 1920 × 1080, 768 × 1024, 390 × 844 and 853 × 917; Figma Desktop rechecks still open are listed in the audit's verification boundary.
+
 ## Responsive capture and native layout
 
 See the [P1 and P2 retest](audits/responsive-qa-2026-12-22.md) for the browser, recorder and

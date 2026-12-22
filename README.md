@@ -30,8 +30,23 @@
   <a href="#compatibility-and-known-limitations">Limitations</a>
 </p>
 
-**Development version: 0.3.19** — extension and plugin are versioned together. This repository contains
-the 0.3.19 source build; package it with `npm run package`.
+**Development version: 0.3.20** — extension and plugin are versioned together. This repository contains
+the 0.3.20 source build; package it with `npm run package`.
+
+**Capture fidelity and responsive QA follow-up, 22 December 2026 (0.3.20):** this build fixes the
+full-page and responsive QA findings and the lower-priority capture defects after 0.3.19. Visible-area
+captures crop their layer tree to the viewport instead of embedding document-height frames; full-page
+captures preserve centered-body offsets, scrollbar gutters and html/body backgrounds, and delayed
+reveals finish inside a 4.5 s per-step settle cap. CSS gradient stops, layered backgrounds, conic
+`from` angles and explicit background sizes survive capture and plugin import; zero-height wrappers,
+hidden siblings, fixed toasts and `data-settle` sections no longer distort snapshots. Empty input
+placeholders are captured as editable text, backdrop-filter reports its own advisory warning, and
+generated pseudo-element arrows and icon glyphs are no longer omitted. Responsive capture routes
+multi-size jobs automatically, recovers from restricted windows and iframe retries, and reports
+cancelled status accurately. Plugin layout, text reflow, one-mode Variables, component extraction,
+Image Reference staging and occupied-space placement were also corrected. Detailed evidence is in the
+[testing record](docs/testing.md#capture-fidelity-follow-up) and the 22 December [full QA audit](docs/audits/full-qa-2026-12-22.md)
+and [responsive QA audit](docs/audits/responsive-qa-2026-12-22.md).
 
 **Product QA pass, 20 December 2026 (0.3.19):** a full extension-to-plugin audit found and fixed
 these defects. Pages whose `<body>` is zero-height with a scrolling `<html>` (for example
@@ -108,7 +123,7 @@ single-viewport bundle, Design System Only completed with `16 styles · 11 varia
 page empty; Image Reference showed `75% building` on a real shikshagraha.org screenshot before the
 reconstruction report. See [docs/testing.md](docs/testing.md#product-audit-fixes-verified-in-figma-desktop-20-december-2026-figma-desktop-126137).
 
-**Latest stable release: [v0.3.19](https://github.com/Dostam-07/To-Figma-Extension/releases/tag/v0.3.19)** — download from the
+**Latest stable release: [v0.3.20](https://github.com/Dostam-07/To-Figma-Extension/releases/tag/v0.3.20)** — download from the
 [releases page](https://github.com/Dostam-07/To-Figma-Extension/releases/latest).
 [Installation guide](INSTALL.md) · [Build from source](#installation)
 
@@ -631,7 +646,7 @@ the unchanged 2% gate (2.4349% on one card export), which is recorded in
 
 ## Feature matrix
 
-| Area | What ships in 0.3.19 | Status |
+| Area | What ships in 0.3.20 | Status |
 | --- | --- | --- |
 | Compact browser dock | Closed-shadow single-row dock with text labels, clickable Figma-logo **Capture** menu (Capture page / Capture component + Desktop/Tablet/Mobile/current device shortcuts), separate drag grip, always-visible status line, first-run coach marks, dark/light themes, and single Copy panel | Implemented and verified live in Chromium on shikshagraha.org (fresh media incl. `capture-menu.png`) and by `tests/capture-menu.test.mjs`, `tests/discoverability.test.mjs`, `tests/toolkit-dock.test.mjs` and the 26-step dry run; narrow widths collapse labels, dragged docks keep popovers anchored and expanded Screen Sizes rows stay readable |
 | Copy panel and route × scope | `Component` / `Full page` / `Visible area` × `Quick Copy` / `Copy to Figma` (deep capture), Quick Copy **Fonts** defaulting to **Use Arial** with **Keep original** opt-in, reason when Quick Copy is disabled for multiple sizes, upfront Full-page estimate, **Save as file**, deep capture options, Record interactions, scope reset on element selection, one-click **Reload page in separate frames & retry** on window-limit failures | Verified live in Chromium on shikshagraha.org (Component, Full page estimate ~676 elements / ~3.0 MB, multi-size disabled reason, Copy to Figma), table tests (`tests/copy-cta.test.mjs`), real-dock tests, viewport retry tests (`tests/viewports.test.mjs`) and deep-capture tests (`tests/deep-capture.test.mjs`, `tests/interaction-recording.test.mjs`, `tests/plugin-deep-ui.test.mjs`); live Copy to Figma Full page Desktop+Mobile retry end-to-end on shikshagraha.org (40.8 s, 19,883,854-character bundle, 2 sizes reloaded), live Quick vs Deep comparison, full-page Auto Layout Desktop copy-back and real Figma Desktop component-state import recorded below |

@@ -1,5 +1,9 @@
 # Validation protocol
 
+## 0.3.20 release verification (22 December 2026)
+
+Version bumped to **0.3.20** across `package.json`, `package-lock.json` and `extension/manifest.json`; README development/latest release references, INSTALL.md, ROADMAP.md, CHANGELOG.md and progress notes agree. `npm run package` passed locally for 0.3.20: TypeScript, docs (29 Markdown files, 194 relative links, 0 errors/warnings), version and manifest verification, build, Figma plugin SES gate (SES syntax and startup accepted), archive packaging and release verification all passed. Archive entries verified: Browser Extension 15, Figma Plugin 5, Local Bridge 5, Complete 26. The source and responsive QA records (22 December 2026) report **161/161 tests passed with zero skipped or cancelled**, package pass and four-size live browser smoke; Figma Desktop rechecks that remain open are listed in the [responsive QA audit](audits/responsive-qa-2026-12-22.md#verification-boundary).
+
 ## Public acceptance and release
 
 Use a dedicated clipboard and a clean browser profile. Run `npm run package`, then `npm run test:live` on a networked workstation with Chromium and Node 24. Results go to a new local artifacts directory. Keep raw clipboard data, source images and Figma exports out of Git. The script starts a new profile per case, extracts the verified extension ZIP, activates the toolbar, uses the picker, confirms any copy window and reads a real paste event. It does not grant clipboard access. For Advanced Import it also compares the downloaded file to the clipboard. The initial browser image records the starting state only. Repeat with matching observed states for visual comparisons.
