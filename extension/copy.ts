@@ -15,12 +15,12 @@ try {
 } catch {
   context = {};
 }
-const heading = document.querySelector("h1")!;
+const headingText = document.querySelector("#copy-heading-text") ?? document.querySelector("h1")!;
 const button = document.querySelector("button")!;
 const info = document.querySelector("p")!;
 const label = context.title || (context.route === "quick" ? "Quick Copy" : "Copy to Figma");
 document.title = `${label} · To Figma`;
-heading.textContent = label;
+headingText.textContent = label;
 button.textContent = "Copy now";
 info.textContent =
   context.route === "quick"

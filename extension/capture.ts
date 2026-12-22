@@ -1,3 +1,4 @@
+import { prepareVisibleViewport } from "../shared/visible-viewport";
 import {
   normalizePinSpacers,
   reconcileScrollTree,
@@ -341,7 +342,18 @@ function serializeSvg(
         (name === "fill" || name === "stroke" || name === "stop-color") &&
         val.toLowerCase() === "currentcolor"
       ) {
-        node.setAttribute(attr.name, current);
+        let resolved = current;
+        if (source) {
+          try {
+            const win = source.ownerDocument?.defaultView;
+            resolved =
+              (win ? win.getComputedStyle(source) : getComputedStyle(source))
+                .color || current;
+          } catch {
+            resolved = current;
+          }
+        }
+        node.setAttribute(attr.name, resolved);
       }
     }
     if (removed) continue;
@@ -460,7 +472,25 @@ async function svgImageText(
         (name === "fill" || name === "stroke" || name === "stop-color") &&
         val.toLowerCase() === "currentcolor"
       ) {
-        node.setAttribute(attr.name, current);
+        let resolved = current;
+        if (name === "stop-color") {
+          for (let cur: Element | null = node; cur; cur = cur.parentElement) {
+            const inlineStyle = cur.getAttribute("style");
+            if (inlineStyle) {
+              const match = inlineStyle.match(/(?:^|;)\s*color\s*:\s*([^;!]+)/i);
+              if (match && match[1].trim().toLowerCase() !== "currentcolor") {
+                resolved = match[1].trim();
+                break;
+              }
+            }
+            const attrColor = cur.getAttribute("color")?.trim();
+            if (attrColor && attrColor.toLowerCase() !== "currentcolor") {
+              resolved = attrColor;
+              break;
+            }
+          }
+        }
+        node.setAttribute(attr.name, resolved);
       }
     }
   }
@@ -512,81 +542,7 @@ function clipToRect(
   }
 }
 
-/**
- * Crop one captured layer tree to a viewport rectangle expressed in its
- * parent's coordinate space. Boxes are parent-relative, so every clipped
- * ancestor shifts its children back by the cropped offset to preserve their
- * on-screen position. Unlike clipToRect this also trims the node's own box and
- * translates nested frames, which keeps a visible-area capture from embedding
- * the full document height inside a viewport-sized frame.
- */
-function cropLayerToRect(
-  node: Layer,
-  rect: { x: number; y: number; w: number; h: number },
-): Layer | null {
-  const right = rect.x + rect.w;
-  const bottom = rect.y + rect.h;
-  const oldX = node.box.x;
-  const oldY = node.box.y;
-  const oldRight = oldX + node.box.w;
-  const oldBottom = oldY + node.box.h;
-  if (
-    oldRight <= rect.x + 0.01 ||
-    oldBottom <= rect.y + 0.01 ||
-    oldX >= right - 0.01 ||
-    oldY >= bottom - 0.01
-  )
-    return null;
-  // A node that only crosses the top or left edge keeps its measured size: it
-  // was partially visible before scrolling and the viewport root clips it. A
-  // node crossing both edges (including document-height wrappers) is trimmed to
-  // the visible window so it cannot embed empty space outside the viewport.
-  let left = oldX;
-  let top = oldY;
-  let croppedRight = oldRight;
-  let croppedBottom = oldBottom;
-  if (oldX < rect.x) {
-    if (oldRight > right) left = rect.x;
-  }
-  if (oldY < rect.y) {
-    if (oldBottom > bottom) top = rect.y;
-  }
-  if (oldRight > right) croppedRight = right;
-  if (oldBottom > bottom) croppedBottom = bottom;
-  if (croppedRight - left <= 0.01 || croppedBottom - top <= 0.01)
-    return null;
-  const dx = left - oldX;
-  const dy = top - oldY;
-  const changed =
-    dx > 0.01 ||
-    dy > 0.01 ||
-    Math.abs(croppedRight - left - node.box.w) > 0.01 ||
-    Math.abs(croppedBottom - top - node.box.h) > 0.01;
-  node.box = {
-    x: left,
-    y: top,
-    w: croppedRight - left,
-    h: croppedBottom - top,
-  };
-  if (changed) node.clip = true;
-  if (node.children.length) {
-    const childRect = {
-      x: rect.x - oldX,
-      y: rect.y - oldY,
-      w: rect.w,
-      h: rect.h,
-    };
-    const kept: Layer[] = [];
-    for (const child of node.children) {
-      const cropped = cropLayerToRect(child, childRect);
-      if (!cropped) continue;
-      cropped.box = { ...cropped.box, x: cropped.box.x - dx, y: cropped.box.y - dy };
-      kept.push(cropped);
-    }
-    node.children = kept;
-  }
-  return node;
-}
+
 
 function outsideClip(
   rect: { left: number; right: number; top: number; bottom: number },
@@ -889,6 +845,28 @@ function pseudoElementPaints(style: CSSStyleDeclaration): boolean {
   return hasBackground || hasBackgroundImage || hasBorder || hasShadow;
 }
 
+function viewportPaint(root: Element, win: Window) {
+  const doc = root.ownerDocument;
+  const html = win.getComputedStyle(doc.documentElement);
+  const rootInk = color(html.backgroundColor);
+  // HTML propagates an unpainted document root's body background to the canvas.
+  const fromBody = root === doc.body && rootInk.a === 0 && html.backgroundImage === "none";
+  const ink = fromBody ? color(win.getComputedStyle(root).backgroundColor) : rootInk;
+  if (ink.a === 1) return { paint: ink, fromBody };
+
+  const probe = doc.createElement("span");
+  probe.style.setProperty("display", "none", "important");
+  probe.style.setProperty("color", "Canvas", "important");
+  doc.documentElement.append(probe);
+  try {
+    const canvas = color(win.getComputedStyle(probe).color);
+    const mix = (axis: "r" | "g" | "b") => ink[axis] * ink.a + canvas[axis] * (1 - ink.a);
+    return { paint: { r: mix("r"), g: mix("g"), b: mix("b"), a: 1 }, fromBody };
+  } finally {
+    probe.remove();
+  }
+}
+
 type PseudoTextEntry = {
   pseudo: "::before" | "::after";
   text: string;
@@ -1071,14 +1049,15 @@ export async function captureSelection(
   let nodesOmitted = 0;
   let scrollClamped = false;
   let imagesDownscaled = 0;
-  let inaccessibleFrames = 0;
+  // A traversal can replace a loading iframe with a successful re-snapshot.
+  // Associate errors with the sampled layer until the final tree is known.
+  const frameFailure = Symbol("frameFailure");
+  type SampledFrame = Layer & { [frameFailure]?: string };
   let surfaceAttempts = 0;
   let surfaceBytes = 0;
   let documentCaptureLimit: number | undefined;
-  // A pending section can be re-snapshotted during full-page traversal. Reuse
-  // a successful full-coverage surface read for the same element instead of
-  // sampling the compositor again and risking a transient miss that would
-  // replace the good snapshot with an empty media frame.
+  // A re-snapshot can get an obscured frame after an earlier viewport exposed
+  // usable pixels. Keep that earlier sample until a better one is available.
   const surfaceCache = new WeakMap<
     Element,
     { width: number; height: number; result: SurfaceImage }
@@ -1206,44 +1185,54 @@ export async function captureSelection(
     el: Element,
     warn: (m: string) => void,
     geometry?: SurfaceGeometry,
+    iframeLayer?: SampledFrame,
   ) {
-    const fail = (detail: string) => {
-      const message = "Graphical surface capture failed: " + detail;
-      warn(message);
-      truncationReasons.add(message);
-    };
-    const nested = el.ownerDocument !== document;
-    const independentFrame = nested && el.ownerDocument === ownerDoc;
-    if (independentFrame && !options.stageSurface) {
-      fail("the independent responsive frame is offscreen");
-      return;
-    }
-    if (!options.readSurface) {
-      options.surfaceNeedsCapture?.();
-      fail("the visible surface requires browser capture");
-      return;
-    }
-    const cachedSurface = surfaceCache.get(el);
-    if (cachedSurface) {
-      const rect = el.getBoundingClientRect();
-      if (
-        Math.abs(rect.width - cachedSurface.width) <= 1 &&
-        Math.abs(rect.height - cachedSurface.height) <= 1
-      )
-        return cachedSurface.result;
-    }
-    if (++surfaceAttempts > 24 || surfaceBytes >= 16 * 1024 * 1024) {
-      fail("surface budget reached");
-      return;
-    }
-    const restoreOverlay = options.hideSurfaceOverlay?.();
     const surfaceGeometry = geometry ?? {
       bounds: () => el.getBoundingClientRect(),
       reveal: el,
-      // Cross-origin map frames render their tiles after entering the viewport;
-      // give the frame a bounded settle window before sampling the compositor.
       ...(el.localName === "iframe" ? { settleMs: 1400 } : {}),
     };
+    const bounds = surfaceGeometry.bounds();
+    const width = bounds.right - bounds.left;
+    const height = bounds.bottom - bounds.top;
+    const cachedSurface = surfaceCache.get(el);
+    const previous =
+      cachedSurface &&
+      Math.abs(width - cachedSurface.width) <= 1 &&
+      Math.abs(height - cachedSurface.height) <= 1
+        ? cachedSurface.result
+        : undefined;
+    const report = (sample: SurfaceImage) => {
+      if (sample.partial) {
+        warn("Graphical surface partially captured; clipped or overlapping regions omitted");
+      }
+      return sample;
+    };
+    const fail = (detail: string) => {
+      if (previous) {
+        if (iframeLayer) delete iframeLayer[frameFailure];
+        return report(previous);
+      }
+      const message = "Graphical surface capture failed: " + detail;
+      if (iframeLayer) iframeLayer[frameFailure] = message;
+      else {
+        warn(message);
+        truncationReasons.add(message);
+      }
+    };
+    const nested = el.ownerDocument !== document;
+    const independentFrame = nested && el.ownerDocument === ownerDoc;
+    if (independentFrame && !options.stageSurface)
+      return fail("the independent responsive frame is offscreen");
+    const readSurface = options.readSurface;
+    if (!readSurface) {
+      options.surfaceNeedsCapture?.();
+      return fail("the visible surface requires browser capture");
+    }
+    if (previous && !previous.partial) return previous;
+    if (++surfaceAttempts > 24 || surfaceBytes >= 16 * 1024 * 1024)
+      return fail("surface budget reached");
+    const restoreOverlay = options.hideSurfaceOverlay?.();
     let releaseStage: (() => void) | undefined;
     let result;
     try {
@@ -1256,62 +1245,49 @@ export async function captureSelection(
             el.localName,
           ) &&
           !hasNestedScrollport(el));
-      result = nested
-        ? await captureFrameSurface(
+      const sample = (settleMs: number) => nested
+        ? captureFrameSurface(
             el,
-            options.readSurface,
+            readSurface,
             signal,
             maxImageDimension,
             reveal,
-            surfaceGeometry.settleMs ?? 0,
+            settleMs,
           )
-        : await captureSurface(
+        : captureSurface(
             el,
-            options.readSurface,
+            readSurface,
             signal,
             maxImageDimension,
             reveal,
-            surfaceGeometry,
+            { ...surfaceGeometry, settleMs },
           );
+      result = await sample(surfaceGeometry.settleMs ?? 0);
+      // A freshly staged child frame can still be painting on the first read.
+      // Retry once while the same frame is visible, within the surface budget.
+      if (!result && iframeLayer && !previous && el.isConnected && surfaceAttempts < 24) {
+        signal.throwIfAborted();
+        surfaceAttempts++;
+        result = await sample(650);
+      }
     } finally {
       releaseStage?.();
       restoreOverlay?.();
     }
-    if (!result) {
-      fail("visible pixels were blank, obscured, offscreen, or unavailable");
-      return;
-    }
+    if (!result)
+      return fail("visible pixels were blank, obscured, offscreen, or unavailable");
+    if (previous && result.partial &&
+        result.box.w * result.box.h < previous.box.w * previous.box.h)
+      return report(previous);
     if (!indexes.has(result.data)) {
       const size = Math.ceil(result.data.length * 0.75);
-      if (surfaceBytes + size > 16 * 1024 * 1024) {
-        fail("surface budget reached");
-        return;
-      }
+      if (surfaceBytes + size > 16 * 1024 * 1024)
+        return fail("surface budget reached");
       surfaceBytes += size;
     }
-    if (result.partial) {
-      // Masked overlay regions are captured as their own DOM layers, and a
-      // partly masked surface still carries every visible base pixel. Keep the
-      // transparency note without marking the whole capture as truncated.
-      warn(
-        "Graphical surface partially captured; clipped or overlapping regions omitted",
-      );
-    }
-    const rect = el.getBoundingClientRect();
-    if (
-      rect.width > 0 &&
-      rect.height > 0 &&
-      result.box.x <= 0.5 &&
-      result.box.y <= 0.5 &&
-      result.box.w >= rect.width - 1 &&
-      result.box.h >= rect.height - 1
-    )
-      surfaceCache.set(el, {
-        width: rect.width,
-        height: rect.height,
-        result,
-      });
-    return result;
+    if (iframeLayer) delete iframeLayer[frameFailure];
+    if (width > 0 && height > 0) surfaceCache.set(el, { width, height, result });
+    return report(result);
   }
 
   function hasNestedScrollport(el: Element) {
@@ -1843,17 +1819,19 @@ export async function captureSelection(
     layers: Layer[];
     key: string;
     signature: string;
+    documentSource: boolean;
     /** Snapshot was taken while a scroll reveal in this subtree was still pending. */
     pending?: boolean;
   };
   const retained = new WeakMap<Element, Map<string, Snapshot>>();
   const snapshotParents = new WeakSet<Element>();
+  const logicalIndex = (child: Element) =>
+    child.getAttribute("data-index") ??
+    child.getAttribute("aria-rowindex") ??
+    child.getAttribute("aria-posinset") ??
+    child.getAttribute("data-key");
   const slotKey = (child: Element, x: number, y: number) => {
-    const index =
-      child.getAttribute("data-index") ??
-      child.getAttribute("aria-rowindex") ??
-      child.getAttribute("aria-posinset") ??
-      child.getAttribute("data-key");
+    const index = logicalIndex(child);
     return index != null
       ? child.localName + "#" + index
       : child.localName + "@" + Math.round(x) + "," + Math.round(y);
@@ -1912,7 +1890,7 @@ export async function captureSelection(
             // slides with visibility:hidden) are already excluded above.
             const animated =
               node.matches(
-                "[data-aos]:not(.aos-animate),.aos-init:not(.aos-animate),[data-animate],[data-scroll],[data-reveal],.reveal,[class*=reveal i],[class*=fade i],[class*=slide-in i],[class*=zoom-in i]",
+                "[data-aos]:not(.aos-animate),.aos-init:not(.aos-animate),[data-animate],[data-scroll],[data-reveal],.reveal,[class*=reveal i],[class*=fade i],[class*=slide-in i],[class*=zoom-in i],[data-settle='armed'] [data-settle-item]",
               ) ||
               (cs.animationName && cs.animationName !== "none") ||
               node.getAnimations().length > 0;
@@ -2003,6 +1981,7 @@ export async function captureSelection(
         const signature = elementIdentity(child);
         const previous = records.get(key);
         const pendingNow = pendingReveal(child);
+        const documentSource = isDocRoot && logicalIndex(child) == null;
         if (previous?.signature === signature) {
           // Re-take a snapshot that was frozen mid-reveal once the reveal has
           // finished; otherwise keep the first one.
@@ -2015,18 +1994,15 @@ export async function captureSelection(
         const priorEntry = [...records.entries()].find(
           ([, r]) =>
             r.source === child &&
-            (r.key === key || (isDocRoot && !child.hasAttribute("data-index"))),
+            (r.key === key || (r.documentSource && documentSource)),
         );
         if (priorEntry) {
           if (!(priorEntry[1].pending && !pendingNow)) continue;
-          // Re-taking a pending snapshot replaces the stale record instead of
-          // keeping two snapshots of the same element (which would duplicate
-          // the section in the final tree).
-          records.delete(priorEntry[0]);
         }
-        if (retainedCount >= maxScrollItems || count >= maxNodes || expired()) {
+        const addsRecord = !priorEntry && !previous;
+        if ((addsRecord && retainedCount >= maxScrollItems) || count >= maxNodes || expired()) {
           const reason =
-            retainedCount >= maxScrollItems
+            addsRecord && retainedCount >= maxScrollItems
               ? "Scroll item budget (" + maxScrollItems + ")"
               : count >= maxNodes
                 ? "Node limit (" + maxNodes + ")"
@@ -2045,7 +2021,12 @@ export async function captureSelection(
           win,
         );
         if (!layers.length) continue;
-        if (!previous) {
+        // Replace a reveal snapshot only after its new layers are available.
+        if (priorEntry && priorEntry[0] !== key) {
+          records.delete(priorEntry[0]);
+          if (previous) retainedCount--;
+        }
+        if (addsRecord) {
           retainedCount++;
           kept++;
           identityOrder.push(signature);
@@ -2055,6 +2036,7 @@ export async function captureSelection(
           layers,
           key,
           signature,
+          documentSource,
           pending: pendingNow,
         });
         retained.set(parent, records);
@@ -2172,12 +2154,13 @@ export async function captureSelection(
           const key = slot + ":" + ord;
           const signature = elementIdentity(child);
           const previous = records.get(key);
+          const documentSource = isDocRoot && logicalIndex(child) == null;
           const sameSource = [...records.entries()].find(
-            ([, r]) => r.source === child,
+            ([, r]) => r.source === child && (r.key === key || (r.documentSource && documentSource)),
           );
           if (sameSource && !sameSource[1].pending) continue;
           if (previous && previous.signature !== signature) continue;
-          if (sameSource) records.delete(sameSource[0]);
+          if (!sameSource && !previous && retainedCount >= maxScrollItems) continue;
           const offset = scrollOffset(el, isDocRoot, win);
           const docTop = b.top + offset.y;
           // Do not resurrect sections below the traversal cap in the cleanup
@@ -2229,7 +2212,11 @@ export async function captureSelection(
             win,
           );
           if (!layers.length) continue;
-          if (!previous) {
+          if (sameSource && sameSource[0] !== key) {
+            records.delete(sameSource[0]);
+            if (previous) retainedCount--;
+          }
+          if (!previous && !sameSource) {
             retainedCount++;
             kept++;
             identityOrder.push(signature);
@@ -2239,6 +2226,7 @@ export async function captureSelection(
             layers,
             key,
             signature,
+            documentSource,
             pending: pendingReveal(child),
           });
           retained.set(container, records);
@@ -2483,12 +2471,29 @@ export async function captureSelection(
       const scrollEl = parentDoc.scrollingElement || parentDoc.documentElement;
       const minW = scrollEl.clientWidth || parentWin.innerWidth;
       const minH = scrollEl.clientHeight || parentWin.innerHeight;
-      if (b.width < minW || b.height < minH)
+      const htmlStyle =
+        el === parentDoc.body
+          ? parentWin.getComputedStyle(parentDoc.documentElement)
+          : null;
+      const htmlHasPaint =
+        !!htmlStyle &&
+        (color(htmlStyle.backgroundColor).a > 0 ||
+          (!!htmlStyle.backgroundImage && htmlStyle.backgroundImage !== "none"));
+      const styledInsetBody =
+        el === parentDoc.body &&
+        htmlHasPaint &&
+        b.width > 0.5 &&
+        b.height > 0.5 &&
+        (b.left + parentWin.scrollX > 0.75 ||
+          b.top + parentWin.scrollY > 0.75 ||
+          b.left + parentWin.scrollX < -0.75 ||
+          b.top + parentWin.scrollY < -0.75);
+      if (!styledInsetBody && (b.width < minW || b.height < minH))
         b = new DOMRect(
           b.left,
           b.top,
           Math.max(b.width, minW),
-          Math.max(b.height, minH),
+          Math.max(b.height, minH - Math.max(0, b.top + parentWin.scrollY)),
         );
     }
     // GSAP/ScrollTrigger reserves scroll distance with a synthetic pin-spacer
@@ -2580,20 +2585,50 @@ export async function captureSelection(
         }
       }
       if (!hasBox || !children.length) return children;
-      const x = Math.min(b.left - left, ...children.map((n) => n.box.x));
-      const y = Math.min(b.top - top, ...children.map((n) => n.box.y));
+      const boxLeft = b.left - left;
+      const boxTop = b.top - top;
+      const boxRight = b.right - left;
+      const boxBottom = b.bottom - top;
+      const childLeft = Math.min(...children.map((n) => n.box.x));
+      const childTop = Math.min(...children.map((n) => n.box.y));
+      const childRight = Math.max(
+        ...children.map((n) => n.box.x + n.box.w),
+      );
+      const childBottom = Math.max(
+        ...children.map((n) => n.box.y + n.box.h),
+      );
+      // A zero-size axis has no painted extent. Do not let its distant flow
+      // anchor stretch a wrapper around fixed/floating descendants.
+      const x = b.width ? Math.min(boxLeft, childLeft) : childLeft;
+      const y = b.height ? Math.min(boxTop, childTop) : childTop;
       const w =
-        Math.max(b.right - left, ...children.map((n) => n.box.x + n.box.w)) - x;
+        Math.max(b.width ? boxRight : childRight, childRight) - x;
       const h =
-        Math.max(b.bottom - top, ...children.map((n) => n.box.y + n.box.h)) - y;
+        Math.max(b.height ? boxBottom : childBottom, childBottom) - y;
       return [
         {
           ...blank(),
           kind: "frame",
           name: labelFor(el),
+          positioning: ([
+            "static",
+            "relative",
+            "absolute",
+            "fixed",
+            "sticky",
+          ].includes(s.position)
+            ? s.position
+            : "static") as
+            | "static"
+            | "relative"
+            | "absolute"
+            | "fixed"
+            | "sticky",
+          identity: elementIdentity(el),
           box: { x, y, w, h },
           opacity: Number(s.opacity),
-          floating: ["absolute", "fixed", "sticky"].includes(s.position),
+          floating: ["absolute", "fixed", "sticky"].includes(s.position) ||
+            ((!b.width || !b.height) && children.every(child => child.floating)),
           flow: "infer",
           children: children.map((child) => ({
             ...child,
@@ -3074,7 +3109,7 @@ export async function captureSelection(
         node.name = "Embedded frame";
       }
       if (b.width >= 8 && b.height >= 8) {
-        const surface = await readGraphicalSurface(frame, warn);
+        const surface = await readGraphicalSurface(frame, warn, undefined, node);
         if (surface) {
           node.children.push(
             surfaceLayer(
@@ -3094,8 +3129,7 @@ export async function captureSelection(
           );
           return [node];
         }
-        warn("Inaccessible iframe contents omitted");
-        inaccessibleFrames++;
+
       }
       return [node];
     }
@@ -3436,23 +3470,32 @@ export async function captureSelection(
           snapshots &&
           [...snapshots.values()].filter((item) => !used.has(item));
         const signature = candidates?.length ? elementIdentity(childEl) : "";
-        const snapshot =
-          candidates?.find(
-            (item) =>
-              item.source === childEl &&
-              item.signature === signature &&
-              item.key.startsWith(key + ":"),
-          ) ??
-          candidates?.find(
-            (item) => item.source === childEl && item.signature === signature,
-          ) ??
-          // A reveal adds/removes classes after the snapshot; the very same
-          // live element is still the authoritative source for this child.
-          candidates?.find((item) => item.source === childEl) ??
-          candidates?.find(
-            (item) =>
-              item.signature === signature && item.key.startsWith(key + ":"),
-          );
+        const hiddenChild =
+          childEl.matches("dialog:not([open]),[hidden]") ||
+          childStyle.display === "none" ||
+          childStyle.visibility !== "visible" ||
+          Number(childStyle.opacity) === 0;
+        const snapshot = hiddenChild
+          ? undefined
+          : (candidates?.find(
+              (item) =>
+                item.source === childEl &&
+                item.signature === signature &&
+                item.key.startsWith(key + ":"),
+            ) ??
+            candidates?.find(
+              (item) => item.source === childEl && item.signature === signature,
+            ) ??
+            // A reveal adds/removes classes after the snapshot; the very same
+            // live element is still the authoritative source for this child.
+            candidates?.find(
+              (item) => item.documentSource && item.source === childEl,
+            ) ??
+            candidates?.find(
+              (item) =>
+                item.signature === signature &&
+                item.key.startsWith(key + ":"),
+            ));
         if (snapshot) used.add(snapshot);
         let childResult: Layer[];
         if (snapshot) childResult = snapshot.layers;
@@ -3749,6 +3792,8 @@ export async function captureSelection(
 
     const only = node.children[0];
     if (
+      !isRoot &&
+      !isDocRoot &&
       node.children.length === 1 &&
       only.kind === "text" &&
       (role !== "action" || (el.matches("a") && !!ownedText)) &&
@@ -3886,6 +3931,19 @@ export async function captureSelection(
     selectionCount: number,
     finalRoot?: Layer,
   ): CaptureMeta => {
+    let inaccessibleFrames = 0;
+    const inspectFrames = (layer: SampledFrame) => {
+      const error = layer[frameFailure];
+      if (error) {
+        inaccessibleFrames++;
+        truncationReasons.add(error);
+        warnings.add(layer.name + " · " + error);
+        warnings.add(layer.name + " · Inaccessible iframe contents omitted");
+        delete layer[frameFailure];
+      }
+      for (const child of layer.children) inspectFrames(child);
+    };
+    if (finalRoot) inspectFrames(finalRoot);
     const truncated =
       nodesOmitted > 0 ||
       scrollClamped ||
@@ -3996,12 +4054,37 @@ export async function captureSelection(
     if (layers.length !== 1 || !root.isConnected) {
       throw Error("Select a visible, stable element.");
     }
-    const [layer] = layers;
+    let [layer] = layers;
     if (!viewportClip) normalizePinSpacers(layer, fullPage);
     reconcileScrollTree(layer, fullPage);
     layer.box.x = layer.box.y = 0;
     options.elementLayers?.set(root, layer);
     const isFull = root === ownerDoc.body || root === ownerDoc.documentElement;
+    const readHtmlBackdrop = async (fullW: number, fullH: number) => {
+      if (root !== ownerDoc.body) return null;
+      const htmlStyle = ownerWin.getComputedStyle(ownerDoc.documentElement);
+      if (!htmlStyle.backgroundImage || htmlStyle.backgroundImage === "none") return null;
+      const htmlWarn = (m: string) => warnings.add("html · " + m);
+      const parsed = appearance(htmlStyle, htmlWarn, { width: fullW, height: fullH });
+      const bg = await background(htmlStyle, !!parsed.gradient, htmlWarn, fullW, fullH);
+      return {
+        gradient: parsed.gradient,
+        gradientUnderlays: parsed.gradientUnderlays,
+        background: bg,
+      };
+    };
+    const applyHtmlBackdrop = (
+      target: Layer,
+      backdropData: Awaited<ReturnType<typeof readHtmlBackdrop>>,
+    ) => {
+      if (!backdropData) return;
+      if (!target.gradient && !target.gradientUnderlays?.length && !target.background) {
+        if (backdropData.gradient) target.gradient = backdropData.gradient;
+        if (backdropData.gradientUnderlays?.length)
+          target.gradientUnderlays = backdropData.gradientUnderlays;
+        if (backdropData.background) target.background = backdropData.background;
+      }
+    };
     if (viewportClip) {
       // Visible scope: the frame is the viewport, and anything extending past it
       // is cropped and clipped instead of captured offscreen. Cropping the
@@ -4012,31 +4095,158 @@ export async function captureSelection(
       content.box.y = b.top;
       const aspectW = Math.max(1, ownerWin.innerWidth);
       const aspectH = Math.max(1, ownerWin.innerHeight);
-      const cropped = cropLayerToRect(content, {
-        x: 0,
-        y: 0,
-        w: aspectW,
-        h: aspectH,
-      });
+      const { paint, fromBody } = viewportPaint(root, ownerWin);
+      const htmlBackdrop = !fromBody ? await readHtmlBackdrop(aspectW, aspectH) : null;
       const visibleRoot: Layer = {
         ...blank(),
         kind: "frame",
         name: "Visible viewport",
         box: { x: 0, y: 0, w: aspectW, h: aspectH },
+        paint,
         clip: true,
-        children: cropped ? [cropped] : [],
+        children: [fromBody || root === ownerDoc.documentElement ? { ...content, paint: clear } : content],
       };
-      const visibleMeta = buildMeta("visible", "full", 1, visibleRoot);
+      applyHtmlBackdrop(visibleRoot, htmlBackdrop);
+      const croppedRoot = prepareVisibleViewport(visibleRoot, { scope: "visible" });
+      const visibleMeta = buildMeta("visible", "full", 1, croppedRoot);
       return applyPrivacyFilter(
         {
           version: 1,
-          root: visibleRoot,
+          root: croppedRoot,
           assets,
           warnings: [...warnings, "Visible viewport only"],
           meta: visibleMeta,
         },
         options.privacy,
       );
+    }
+    if (isFull && layer.kind === "frame") {
+      // Child boxes are relative to the body, not to the window. A max-width
+      // body may be centered inside a much wider viewport. Keep both origins.
+      const rect = root.getBoundingClientRect();
+      const x = rect.left + ownerWin.scrollX;
+      const y = rect.top + ownerWin.scrollY;
+      const w = viewport.width;
+      const inset = x > 0.75 || y > 0.75;
+      const contentWidth = rect.width > 0 ? rect.width : layer.box.w;
+      const canvasBg = viewportPaint(root, ownerWin);
+      const htmlBackdrop = await readHtmlBackdrop(
+        Math.max(w, layer.box.w),
+        Math.max(viewport.height, layer.box.h),
+      );
+      const compositeOverCanvas = (fg: Layer["paint"], bg: Layer["paint"]): Layer["paint"] => {
+        if (fg.a >= 1) return fg;
+        if (fg.a <= 0) return bg;
+        const mix = (c: "r" | "g" | "b") => fg[c] * fg.a + bg[c] * (1 - fg.a);
+        return { r: mix("r"), g: mix("g"), b: mix("b"), a: 1 };
+      };
+      const negativeOffset = x < -0.75 || y < -0.75;
+      const bodyTintOverBackdrop =
+        !!htmlBackdrop &&
+        !canvasBg.fromBody &&
+        layer.paint.a > 0 &&
+        layer.paint.a < 1;
+      if (inset && x >= 0 && y >= 0) {
+        const fitsWidth = x + contentWidth <= w + 0.75;
+        const { paint, fromBody } = canvasBg;
+        const maxChildBottom = layer.children.reduce(
+          (max, child) =>
+            child.floating ? max : Math.max(max, child.box.y + child.box.h),
+          0,
+        );
+        const bodyHeight =
+          !fromBody && rect.height > 0
+            ? Math.max(rect.height, maxChildBottom + layer.padding[2])
+            : layer.box.h;
+        const h = Math.max(viewport.height, y + bodyHeight);
+        const centered = fitsWidth && Math.abs(w - contentWidth - 2 * x) <= 0.75;
+        layer.box = {
+          x,
+          y,
+          w: contentWidth,
+          h: Math.max(1, fromBody ? h - y : bodyHeight),
+        };
+        if (fromBody) layer.paint = clear;
+        const scroll = layer.scroll;
+        delete layer.scroll;
+        layer = {
+          ...(scroll ? { scroll: { ...scroll, width: Math.max(w, scroll.width) } } : {}),
+          ...blank(), kind: "frame", name: "Page",
+          box: { x: 0, y: 0, w, h }, paint,
+          ...(fitsWidth
+            ? {
+                flow: "column",
+                align: centered ? "center" : "start",
+                justify: "start",
+                padding: [y, 0, 0, centered ? 0 : x],
+              }
+            : { flow: "free" }),
+          children: [layer],
+        };
+        if (!fromBody) applyHtmlBackdrop(layer, htmlBackdrop);
+      } else if (negativeOffset) {
+        const { paint, fromBody } = canvasBg;
+        const h = Math.max(viewport.height, y + layer.box.h);
+        layer.box = { x, y, w: contentWidth, h: layer.box.h };
+        if (fromBody) layer.paint = clear;
+        const scroll = layer.scroll;
+        delete layer.scroll;
+        layer = {
+          ...(scroll ? { scroll: { ...scroll, width: Math.max(w, scroll.width) } } : {}),
+          ...blank(),
+          kind: "frame",
+          name: "Page",
+          box: { x: 0, y: 0, w, h },
+          paint,
+          clip: true,
+          flow: "free",
+          children: [layer],
+        };
+        if (!fromBody) applyHtmlBackdrop(layer, htmlBackdrop);
+      } else if (bodyTintOverBackdrop) {
+        const h = Math.max(viewport.height, y + layer.box.h);
+        const scroll = layer.scroll;
+        delete layer.scroll;
+        if (Math.abs(x) <= 0.75 && layer.box.w <= w + 0.75) {
+          const gutter = Math.max(0, w - contentWidth);
+          if (gutter > 0.75) layer.padding[1] += gutter;
+          layer.box.w = w;
+        }
+        const ox = Math.abs(x) <= 0.75 ? 0 : x;
+        const oy = Math.abs(y) <= 0.75 ? 0 : y;
+        layer.box = { x: ox, y: oy, w: layer.box.w, h: layer.box.h };
+        const fits = ox === 0 && oy === 0 && layer.box.w <= w + 0.75;
+        layer = {
+          ...(scroll ? { scroll: { ...scroll, width: Math.max(w, scroll.width) } } : {}),
+          ...blank(),
+          kind: "frame",
+          name: "Page",
+          box: { x: 0, y: 0, w, h },
+          paint: canvasBg.paint,
+          flow: fits ? "column" : "free",
+          ...(fits ? { align: "start", justify: "start" } : {}),
+          children: [layer],
+        };
+        applyHtmlBackdrop(layer, htmlBackdrop);
+      } else {
+        // Browser scrollbars consume clientWidth. Preserve the gutter without
+        // stretching the content or exporting fractional zoom rounding.
+        // Without a separate Page frame the root must carry the browser
+        // canvas colour, including an opaque html background behind a clear body
+        // or overflowing mobile layouts whose content exceeds the viewport width.
+        if (canvasBg.fromBody) {
+          layer.paint = canvasBg.paint;
+        } else if (layer.paint.a < 1) {
+          layer.paint = compositeOverCanvas(layer.paint, canvasBg.paint);
+        }
+        applyHtmlBackdrop(layer, htmlBackdrop);
+        if (Math.abs(x) <= 0.75 && layer.box.w <= w + 0.75) {
+          const gutter = Math.max(0, w - contentWidth);
+          if (gutter > 0.75) layer.padding[1] += gutter;
+          layer.box.w = w;
+          if (layer.scroll && !layer.scroll.horizontal) layer.scroll.width = w;
+        }
+      }
     }
     const baseMeta = buildMeta(
       isFull ? "full" : "selection",

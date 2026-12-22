@@ -53,6 +53,7 @@ export function sizing(
       if (
         horizontal &&
         node.text.metrics?.sizing === "wrap" &&
+        node.box.h <= node.text.line + 1 &&
         node.text.value.trim().length > 0 &&
         !/\s/.test(node.text.value.trim())
       )
@@ -87,7 +88,47 @@ export function sizing(
     )
       return "FIXED";
     if (horizontal && !parent && node.role !== "action") return "FIXED";
-    if (stack.wrapGap !== undefined) return horizontal ? "FIXED" : "HUG";
+    if (stack.wrapGap !== undefined) {
+      if (horizontal) {
+        if (
+          parent &&
+          !node.floating &&
+          parent.size.x !== "HUG" &&
+          parent.stack.axis === "row" &&
+          parent.stack.wrapGap === undefined
+        ) {
+          const siblings = (parent.stack.order ?? parent.node.children).filter(
+            (c) => !c.floating,
+          );
+          const siblingsWidth = siblings.reduce((sum, c) => sum + c.box.w, 0);
+          const innerWidth =
+            parent.node.box.w - parent.node.padding[1] - parent.node.padding[3];
+          const minGaps = Math.max(0, siblings.length - 1) * parent.stack.gap;
+          const tightFit = Math.abs(innerWidth - siblingsWidth - minGaps) < 0.8;
+          const isLast = siblings[siblings.length - 1] === node;
+          const isFirst = siblings[0] === node;
+          const otherWrap = siblings.some(
+            (c) => c !== node && c.flexWrap && c.flexWrap !== "nowrap",
+          );
+          if (
+            !otherWrap &&
+            (tightFit ||
+              (parent.stack.main === "start" && isLast) ||
+              (parent.stack.main === "end" && isFirst && stack.main === "end") ||
+              (parent.stack.main === "between" && isLast && stack.main === "end"))
+          ) {
+            return "FILL";
+          }
+        }
+        return "FIXED";
+      }
+      const wrapHeight = Math.abs(
+        node.box.h - node.padding[0] - node.padding[2] -
+        (children.reduce((max, c) => Math.max(max, c.box.y + c.box.h), 0) -
+          Math.min(...children.map((c) => c.box.y))),
+      );
+      return wrapHeight < 0.8 ? "HUG" : "FIXED";
+    }
     const main = (stack.axis === "row") === horizontal;
     if (main && stack.main === "between") return "FIXED";
     const used = main

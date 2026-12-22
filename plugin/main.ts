@@ -14,6 +14,64 @@ function reply(m: object) {
 }
 const progress = (status: string) => reply({ busy: true, status });
 
+type RectBounds = { x: number; y: number; width: number; height: number };
+
+function snapshotOccupiedBounds(exclude: Set<SceneNode> = new Set()): RectBounds[] {
+  const bounds: RectBounds[] = [];
+  const children = figma.currentPage.children;
+  if (!Array.isArray(children)) return bounds;
+  for (const child of children) {
+    if (!child || child.removed || exclude.has(child)) continue;
+    if (
+      typeof child.x === "number" &&
+      typeof child.y === "number" &&
+      typeof child.width === "number" &&
+      typeof child.height === "number"
+    ) {
+      bounds.push({
+        x: child.x,
+        y: child.y,
+        width: child.width,
+        height: child.height,
+      });
+    }
+  }
+  return bounds;
+}
+
+function findClearX(
+  startX: number,
+  targetY: number,
+  totalWidth: number,
+  groupHeight: number,
+  occupied: RectBounds[],
+  gap = 72,
+): number {
+  let cursorX = Math.round(startX);
+  for (const box of [...occupied].sort((a, b) => a.x - b.x)) {
+    if (box.y + box.height <= targetY || box.y >= targetY + groupHeight) continue;
+    if (box.x < cursorX + totalWidth && box.x + box.width > cursorX) {
+      cursorX = Math.ceil(box.x + box.width + gap);
+    }
+  }
+  return cursorX;
+}
+
+function computeImportStatus(result: {
+  jobState: string;
+  report?: { layoutStatus?: string };
+}): string {
+  if (result.jobState === "failed") return "import failed";
+  if (result.jobState === "cancelled") return "cancelled";
+  if (
+    result.jobState === "partial" ||
+    (result.report?.layoutStatus && result.report.layoutStatus !== "validated")
+  ) {
+    return "import completed with warnings";
+  }
+  return "import completed";
+}
+
 function hasSupportedImageSignature(bytes: Uint8Array): boolean {
   if (bytes.length < 12) return false;
   // PNG
@@ -75,6 +133,7 @@ figma.ui.onmessage = async (message) => {
 
       let frame: FrameNode | undefined;
       let rect: RectangleNode | undefined;
+      const occupied = snapshotOccupiedBounds();
       try {
         const handle = figma.createImage(bytes);
         if (cancelled) throw Error("Import cancelled.");
@@ -89,8 +148,15 @@ figma.ui.onmessage = async (message) => {
         rect.resize(w, h);
         rect.fills = [{ type: "IMAGE", imageHash: handle.hash, scaleMode: "FILL" }];
         frame.appendChild(rect);
-        frame.x = Math.round(figma.viewport.center.x - w / 2);
-        frame.y = Math.round(figma.viewport.center.y - h / 2);
+        const targetY = Math.round(figma.viewport.center.y - h / 2);
+        frame.x = findClearX(
+          figma.viewport.center.x - w / 2,
+          targetY,
+          w,
+          h,
+          occupied,
+        );
+        frame.y = targetY;
         last = frame;
         figma.currentPage.selection = [frame];
         if (w <= 16384 && h <= 16384) {
@@ -116,6 +182,7 @@ figma.ui.onmessage = async (message) => {
         : undefined;
       reply({
         done: true,
+        exportable: true,
         jobState: "completed" satisfies JobState,
         status:
           `Imported raster image reference (${w}×${h}).\nPipeline B · Raster image reference only; use Website/URL/Clipboard capture for editable DOM layers.` +
@@ -177,17 +244,35 @@ figma.ui.onmessage = async (message) => {
         designSystemOnly: mode === "design-system-only",
         cancel: () => cancelled,
       });
-      last = outcome.root;
+      const targets =
+        "roots" in outcome && Array.isArray(outcome.roots) && outcome.roots.length
+          ? outcome.roots
+          : "root" in outcome && outcome.root
+            ? [outcome.root]
+            : [];
+      if (targets.length) {
+        last = targets[targets.length - 1];
+        figma.currentPage.selection = targets;
+        const safeZoomTargets = targets.filter(
+          (n) => !n.removed && n.width <= 16384 && n.height <= 16384,
+        );
+        if (safeZoomTargets.length) {
+          figma.viewport.scrollAndZoomIntoView(safeZoomTargets);
+        }
+      }
+      figma.commitUndo();
 
       const resampleWarn = clamped
         ? `Resampled from ${origW}×${origH} to ${w}×${h} before analysis`
         : undefined;
-      if (resampleWarn) {
+      if (resampleWarn && outcome.report) {
         outcome.report.warnings.push(resampleWarn);
       }
       reply({ type: "reconProgress", reconProgress: { stage: "done", percent: 100 } });
       reply({
         done: true,
+        exportable: targets.length > 0,
+        importStatus: computeImportStatus(outcome),
         jobState: outcome.jobState,
         status: outcome.summary + (resampleWarn ? `\n${resampleWarn}` : ""),
         report: outcome.report,
@@ -218,6 +303,7 @@ figma.ui.onmessage = async (message) => {
       });
       reply({
         done: true,
+        exportable: false,
         jobState: result.jobState,
         status: result.summary,
         report: "report" in result ? result.report : undefined,
@@ -271,10 +357,22 @@ figma.ui.onmessage = async (message) => {
           : [];
     if (targets.length) {
       if (message.placeAfter && previous) {
-        let nextX = Math.round(previous.x + previous.width + 72);
+        const occupied = snapshotOccupiedBounds(new Set(targets));
+        const totalWidth =
+          targets.reduce((sum, n) => sum + n.width, 0) +
+          Math.max(0, targets.length - 1) * 72;
+        const groupHeight = Math.max(0, ...targets.map((n) => n.height));
+        const targetY = Math.round(previous.y);
+        let nextX = findClearX(
+          previous.x + previous.width + 72,
+          targetY,
+          totalWidth,
+          groupHeight,
+          occupied,
+        );
         for (const node of targets) {
           node.x = nextX;
-          node.y = Math.round(previous.y);
+          node.y = targetY;
           nextX += Math.round(node.width) + 72;
         }
       }
@@ -290,13 +388,8 @@ figma.ui.onmessage = async (message) => {
     figma.commitUndo();
     reply({
       done: true,
-      importStatus: result.jobState === "failed" ? "import failed"
-        : result.jobState === "cancelled" ? "cancelled"
-        : result.jobState === "partial" ||
-            ("report" in result &&
-              result.report?.layoutStatus &&
-              result.report.layoutStatus !== "validated")
-          ? "import completed with warnings" : "import completed",
+      exportable: targets.length > 0,
+      importStatus: computeImportStatus(result),
       jobState: result.jobState,
       status: result.summary,
       report: "report" in result ? result.report : undefined,

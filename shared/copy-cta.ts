@@ -6,6 +6,7 @@ export type CopySessionState =
   | "capturing"
   | "partial"
   | "done"
+  | "cancelled"
   | "failed"
   | "stale";
 
@@ -40,6 +41,10 @@ export const SCOPE_LABELS: Record<CopyScope, "Component" | "Full page" | "Visibl
   visible: "Visible area",
 };
 
+export function transferRouteForSizes(preference: CopyRoute, count: number): CopyRoute {
+  return count > 1 ? "plugin" : preference;
+}
+
 export function formatCopyCta(input: CopyCtaInput): CopyCtaOutput {
   const scopeLabel = SCOPE_LABELS[input.scope];
   const multi = input.viewportCount > 1;
@@ -47,7 +52,7 @@ export function formatCopyCta(input: CopyCtaInput): CopyCtaOutput {
   const quickDisabledReason = multi
     ? "Quick Copy supports one screen size. Use Copy to Figma or select 1 size."
     : null;
-  const effectiveRoute: CopyRoute = input.route;
+  const effectiveRoute = transferRouteForSizes(input.route, input.viewportCount);
   const routeLabel = effectiveRoute === "quick" ? "Quick Copy" : "Copy to Figma";
 
   const primaryLabel = multi
@@ -79,6 +84,10 @@ export function formatCopyCta(input: CopyCtaInput): CopyCtaOutput {
       ? ` Retry ${input.failedLabels.join(", ")}`
       : "";
     panelStatus = `${captured} of ${input.viewportCount} sizes captured.${retryTarget}`;
+  } else if (input.state === "cancelled") {
+    panelStatus = input.failedLabels?.length
+      ? `Capture cancelled (${input.failedLabels.join(", ")}).`
+      : "Capture cancelled.";
   } else if (input.state === "failed") {
     panelStatus = input.failedLabels?.length
       ? `Capture failed (${input.failedLabels.join(", ")}). Retry or Save as file.`
@@ -98,7 +107,6 @@ export function formatCopyCta(input: CopyCtaInput): CopyCtaOutput {
     panelStatus = "Creates a structured bundle for the To Figma plugin.";
   }
 
-  if (multi && effectiveRoute === "quick" && input.state === "idle") panelStatus = quickDisabledReason!;
   return {
     effectiveRoute,
     routeLabel,

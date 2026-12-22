@@ -112,7 +112,8 @@ function auditViewport(root: Layer, mappings: Map<Layer, Mapping>, warnings: Set
       result.measuredBlocks++;
     if (!absolute && ancestors.length) {
       const parentEntry = ancestors[ancestors.length - 1];
-      const parentNode = mappings.get(parentEntry.source)?.node;
+      const parentMapping = mappings.get(parentEntry.source);
+      const parentNode = parentMapping?.inner?.node ?? parentMapping?.node;
       if (parentNode && hasLayout(parentNode) &&
           (node.layoutSizingHorizontal === "FILL" && parentNode.layoutSizingHorizontal === "HUG" ||
            node.layoutSizingVertical === "FILL" && parentNode.layoutSizingVertical === "HUG") ) {
@@ -121,11 +122,11 @@ function auditViewport(root: Layer, mappings: Map<Layer, Mapping>, warnings: Set
         result.circularSizing++;
         warnings.add(label(source) + " · Fill child under a Hug parent on the same axis");
       }
-      // An Auto Layout sizing mode on a child whose parent has no layout at all
-      // cannot be honoured: it is a mode the reconstruction invented.
+      // Fill depends on the parent. A nested stack or text can legitimately
+      // hug its own content even when its parent uses measured positioning.
       if (parentNode && !hasLayout(parentNode) &&
           [node.layoutSizingHorizontal, node.layoutSizingVertical].some(
-            (mode) => mode === "FILL" || mode === "HUG",
+            (mode) => mode === "FILL" || (mode === "HUG" && !hasLayout(node) && node.type !== "TEXT"),
           )) {
         result.parentChildMismatch++;
         warnings.add(

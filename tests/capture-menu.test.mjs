@@ -95,7 +95,7 @@ test("Figma logo capture menu selects page or component, switches devices and ke
   assert.equal(opened.currentPressed, "true");
   assert.equal(opened.goLabel, "Select an element first");
   assert.equal(opened.goDisabled, true);
-  assert.match(opened.devices[0].text, /Desktop\s*1440/);
+  assert.match(opened.devices[0].text, /Desktop\s*1920/);
   assert.match(opened.devices[1].text, /Tablet\s*768/);
   assert.match(opened.devices[2].text, /Mobile\s*390/);
 
@@ -142,8 +142,8 @@ test("Figma logo capture menu selects page or component, switches devices and ke
   assert.deepEqual(devices.desktop.checked, ["desktop"]);
   assert.equal(devices.desktop.desktop, "true");
   assert.equal(devices.desktop.tablet, "false");
-  assert.equal(devices.desktop.summary, "Full page · Desktop / Web · 1440 × 900");
-  assert.equal(devices.desktop.detail, "Desktop / Web · 1440×900");
+  assert.equal(devices.desktop.summary, "Full page · Desktop / Web · 1920 × 1080");
+  assert.equal(devices.desktop.detail, "Desktop / Web · 1920×1080");
   assert.deepEqual(devices.tablet.checked, ["tablet-portrait"]);
   assert.equal(devices.tablet.tablet, "true");
   assert.equal(devices.tablet.summary, "Full page · Tablet portrait · 768 × 1024");

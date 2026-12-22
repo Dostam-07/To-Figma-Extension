@@ -344,7 +344,7 @@ test("multi-viewport Quick Copy routing guard, mode preservation, privacy invali
   const { ui, page, worker, tabId, captureViaUi, paste } = host;
 
   // 1. Switch to Quick Copy mode, then select 2 screen sizes. The Copy panel must
-  // preserve the route until the user explicitly chooses Copy to Figma.
+  // offer a plugin transfer without changing the stored single-size preference.
   await worker.evaluate(async (id) => {
     await chrome.scripting.executeScript({
       target: { tabId: id },
@@ -388,20 +388,18 @@ test("multi-viewport Quick Copy routing guard, mode preservation, privacy invali
     });
     return out.result;
   }, tabId);
-  assert.match(multiState.label, /^Quick Copy · Full page · 2 screen sizes/);
+  assert.match(multiState.label, /^Copy to Figma · Full page · 2 screen sizes/);
   assert.equal(multiState.quickDisabled, true);
-  assert.equal(multiState.quickChecked, "true");
+  assert.equal(multiState.quickChecked, "false");
   assert.match(multiState.reason, /Quick Copy supports one screen size/);
-  assert.equal(multiState.quickSubHidden, false);
-  assert.equal(multiState.advSubHidden, true);
-  assert.equal(multiState.saveVisible, false);
-  await ui("set-route", { route: "plugin" });
+  assert.equal(multiState.quickSubHidden, true);
+  assert.equal(multiState.advSubHidden, false);
   const firstRun = await captureViaUi({ route: "keep" });
   assert.match(firstRun.status, /Copied|Captured \d|Ready to save|Saved/);
   const pasted = await paste();
   assert.ok(
     pasted.startsWith("TO-FIGMA/1 "),
-    "multi-viewport capture transfers an Copy to Figma bundle after explicit route selection",
+    "the primary action transfers a multi-viewport plugin bundle",
   );
 
   await ui("select", {
@@ -409,7 +407,6 @@ test("multi-viewport Quick Copy routing guard, mode preservation, privacy invali
     off: ["desktop", "mobile"],
     scope: "visible",
   });
-  await ui("set-route", { route: "quick" });
   const singleState = await worker.evaluate(async (id) => {
     const [out] = await chrome.scripting.executeScript({
       target: { tabId: id },

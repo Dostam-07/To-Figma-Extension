@@ -17,7 +17,7 @@ try {
     ? { on: ["current"], scope: "full" }
     : { on: ["desktop", "tablet-portrait", "mobile"], off: ["current"], scope: "full" });
   const result = await captureViaUi();
-  assert.match(result.status, currentOnly ? /Copied/ : /Captured 3 viewports/);
+  assert.match(result.status, currentOnly ? /Copied/ : /Captured 3 screen sizes/);
   assert.deepEqual(result.window, before);
   assert.equal(await page.evaluate(() => performance.timeOrigin), original);
   const raw = await paste();
@@ -26,7 +26,7 @@ try {
   const variants = design.variants ?? [{ viewport: design.meta.viewport, meta: design.meta }];
   assert.deepEqual(
     variants.map(v => [v.viewport.width, v.viewport.height]),
-    currentOnly ? [before] : [[1440,900],[768,1024],[390,844]],
+    currentOnly ? [before] : [[1920,1080],[768,1024],[390,844]],
   );
   await mkdir("artifacts/live", { recursive: true });
   await writeFile("artifacts/live/" + channel + (currentOnly ? "-current" : "") + "-bundle.json", raw);

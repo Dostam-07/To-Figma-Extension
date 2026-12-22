@@ -73,7 +73,7 @@ test("a retry keeps the viewports that already succeeded", async (t) => {
   const app = await startRevealableApp();
   const host = await openPicker("chromium", app.url);
   try {
-    const { ui, paste, captureViaUi, page } = host;
+    const { ui, paste, captureViaUi, confirmCopyPopup, page } = host;
     await ui("select", {
       on: ["desktop", "mobile"],
       off: ["current"],
@@ -99,7 +99,10 @@ test("a retry keeps the viewports that already succeeded", async (t) => {
     assert.ok(retryPoint.x > 0, "The retry control must be visible");
     await page.mouse.click(retryPoint.x, retryPoint.y);
     let info = await ui("panel");
-    for (let i = 0; i < 400; i++) {
+    for (let i = 0; i < 600; i++) {
+      // Under load the retry can outlive the click's user activation and open
+      // the real copy confirmation window before reporting the copied status.
+      await confirmCopyPopup();
       info = await ui("panel");
       if (!info.progress && /Copied/.test(info.status)) break;
       await page.waitForTimeout(100);
@@ -107,11 +110,11 @@ test("a retry keeps the viewports that already succeeded", async (t) => {
     assert.match(info.status, /Captured 2 screen sizes/, info.status);
     assert.equal(info.retryFailed, false);
     const bundle = bundleOf(await paste());
-    assert.deepEqual(widths(bundle), [390, 1440]);
+    assert.deepEqual(widths(bundle), [390, 1920]);
     // Ordering is preserved: desktop first, mobile second.
     assert.deepEqual(
       bundle.variants.map((v) => v.viewport.width),
-      [1440, 390],
+      [1920, 390],
     );
   } finally {
     await host.ctx.close();
@@ -178,7 +181,7 @@ test("changing the settings starts a new capture instead of reusing the bundle",
     // Capturing again produces a bundle for the new selection, not the old one.
     await captureViaUi();
     const bundle = bundleOf(await paste());
-    assert.deepEqual(widths(bundle), [768, 1440]);
+    assert.deepEqual(widths(bundle), [768, 1920]);
   });
 });
 

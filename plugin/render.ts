@@ -1,9 +1,12 @@
 import { reconcileScrollTree } from "../shared/scroll-geometry";
+import { conicTransform, gradientsInPaintOrder, radialTransform } from "../shared/gradient";
+import { prepareVisibleViewport } from "../shared/visible-viewport";
 import type { Capture, Layer, Color, Gradient, CaptureMeta, CapturedTextStyle } from "../shared/schema";
 import { applyResponsiveSizing, measureTypography, type Mapping } from "./responsive";
 import { inferGrid, inferStack, prepareDocumentFlow } from "../shared/layout";
-import { constructLayouts, repairReflow } from "./native-layout";
+import { balanceLineRounding, constructLayouts, repairReflow } from "./native-layout";
 import { auditLayout } from "./layout-audit";
+import { visibleTextReflow } from "./text-reflow";
 import {
   applyDesignSystem,
   extractComponentsAcrossRoots,
@@ -17,13 +20,13 @@ const rgb = ({ r, g, b }: Color) => ({ r, g, b });
 const paint = (c: Color): SolidPaint[] =>
   c.a ? [{ type: "SOLID", color: rgb(c), opacity: c.a }] : [];
 
-function gradientPaint(g: Gradient): GradientPaint {
+function gradientPaint(g: Gradient, width = 1, height = 1): GradientPaint {
   const type = g.type ?? "linear";
   if (type === "radial") {
     // Radial gradient in Figma
     return {
       type: "GRADIENT_RADIAL",
-      gradientTransform: [
+      gradientTransform: g.radial ? radialTransform(g.radial) : [
         [1, 0, 0.5],
         [0, 1, 0.5],
       ],
@@ -37,10 +40,7 @@ function gradientPaint(g: Gradient): GradientPaint {
     // Conic gradient - Figma supports via ANGULAR gradient
     return {
       type: "GRADIENT_ANGULAR",
-      gradientTransform: [
-        [1, 0, 0.5],
-        [0, 1, 0.5],
-      ],
+      gradientTransform: conicTransform(g, width, height),
       gradientStops: g.stops.map((s) => ({
         position: s.position,
         color: s.color,
@@ -93,7 +93,7 @@ function decorate(
   warn?: (msg: string) => void,
 ) {
   const fills: Paint[] = [...paint(d.paint)];
-  if (d.gradient) fills.push(gradientPaint(d.gradient));
+  for (const gradient of gradientsInPaintOrder(d)) fills.push(gradientPaint(gradient, d.box.w, d.box.h));
   n.fills = fills;
 
   const hasStroke =
@@ -139,12 +139,7 @@ function decorate(
 }
 
 function drift(node: Mapping["node"], d: Layer) {
-  return Math.max(
-    Math.abs(node.x - d.box.x),
-    Math.abs(node.y - d.box.y),
-    Math.abs(node.width - d.box.w),
-    Math.abs(node.height - d.box.h),
-  );
+  return { x: node.x - d.box.x, y: node.y - d.box.y, w: node.width - d.box.w, h: node.height - d.box.h };
 }
 
 export type RenderOptions = {
@@ -254,6 +249,10 @@ export async function render(
   let activeMappings = new Map<Layer, Mapping>();
 
   const page = figma.currentPage;
+  // Snapshot page siblings before createFrame adds the import to the canvas.
+  const occupied = page.children.map(node => node.absoluteBoundingBox ?? {
+    x: node.x, y: node.y, width: node.width, height: node.height,
+  });
   const scrolls: string[] = [];
   const substitutions: string[] = [];
   const repairedLayouts = new Set<Layer>();
@@ -330,7 +329,7 @@ export async function render(
     for (const { node, source } of [...map.values()].reverse()) {
       const bg = source.background;
       if (!bg?.svg || node.removed) continue;
-      if (node.type !== "FRAME") {
+      if (node.type !== "FRAME" && node.type !== "COMPONENT") {
         warn.add(source.name + " · SVG background on a non-frame layer kept as pixels");
         continue;
       }
@@ -400,10 +399,13 @@ export async function render(
             : figma.createFrame();
     tx.nodes.push(n);
     activeMade.push(n);
+    const canLayout = n.type === "FRAME" || n.type === "COMPONENT";
+    const grid = smart && !options.designSystemOnly && canLayout ? inferGrid(d) ?? undefined : undefined;
+    const stack = smart && !options.designSystemOnly && canLayout && !grid ? inferStack(d) : null;
     const mapping: Mapping = {
       node: n, source: d,
-      stack: smart && !options.designSystemOnly && n.type === "FRAME" ? inferStack(d) : null,
-      grid: smart && !options.designSystemOnly && n.type === "FRAME" ? inferGrid(d) ?? undefined : undefined,
+      stack,
+      grid,
     };
     activeMappings.set(d, mapping);
     if (parent) parent.appendChild(n);
@@ -902,7 +904,7 @@ export async function render(
       activeMade = [];
       activeMappings = new Map();
       try {
-        let sourceLayer = entry.layer;
+        let sourceLayer = prepareVisibleViewport(entry.layer, entry.meta);
         const viewportForRoot = entry.viewport ?? data.meta?.viewport;
         const fullDocument = data.meta?.scope === "full" && (!entry.kind || entry.kind === "viewport");
         reconcileScrollTree(sourceLayer,fullDocument);
@@ -946,6 +948,7 @@ export async function render(
             }
           }
         }
+        let rootScrollWrapped = false;
         if (
           deepRoot &&
           options.wrapFullPageViewport === true &&
@@ -957,25 +960,29 @@ export async function render(
           ((sourceLayer.scroll.vertical && sourceLayer.box.h > viewportForRoot.height + 1) ||
            (sourceLayer.scroll.horizontal && sourceLayer.box.w > viewportForRoot.width + 1))
         ) {
-          // Full-page deep capture: wrap the whole document in a fixed-size
-          // viewport frame with native vertical scrolling and an editable
-          // inner content frame sized to the document.
-          const viewportHeight = Math.max(1, Math.min(sourceLayer.box.h, viewportForRoot.height));
+          // Full-page deep capture: prepare the document flow first so inner
+          // children receive Auto Layout wrappers, then wrap the document in
+          // a fixed-size viewport frame with native scrolling.
+          const preparedDoc = smart
+            ? prepareDocumentFlow({ ...sourceLayer, scroll: undefined })
+            : sourceLayer;
+          const viewportHeight = Math.max(1, Math.min(preparedDoc.box.h, viewportForRoot.height));
           sourceLayer = {
-            ...sourceLayer,
+            ...preparedDoc,
             box: { x: 0, y: 0, w: viewportForRoot.width, h: viewportHeight },
             clip: true,
             scroll: {
               ...sourceLayer.scroll,
               width: sourceLayer.scroll.horizontal
-                ? Math.max(sourceLayer.scroll.width, sourceLayer.box.w)
-                : sourceLayer.box.w,
-              height: Math.max(sourceLayer.box.h, sourceLayer.scroll.height),
-              vertical: sourceLayer.scroll.vertical && sourceLayer.box.h > viewportHeight,
+                ? Math.max(sourceLayer.scroll.width, preparedDoc.box.w)
+                : preparedDoc.box.w,
+              height: Math.max(preparedDoc.box.h, sourceLayer.scroll.height),
+              vertical: sourceLayer.scroll.vertical && preparedDoc.box.h > viewportHeight,
             },
           };
+          rootScrollWrapped = true;
         }
-        const source = smart ? prepareDocumentFlow(sourceLayer) : sourceLayer;
+        const source = smart && !rootScrollWrapped ? prepareDocumentFlow(sourceLayer) : sourceLayer;
         entryPreparedLayers.set(entry, source);
         const pending = [source];
         while (pending.length) {
@@ -1101,6 +1108,7 @@ export async function render(
         warnings.add("Post-extraction layout pass stopped: " + String(error).slice(0, 160));
       }
     }
+    if (smart) balanceLineRounding(survivingMappings);
     let componentStateSet: ComponentSetNode | undefined;
     let componentPreviewFrame: FrameNode | undefined;
     if (componentStates) {
@@ -1398,23 +1406,34 @@ export async function render(
         parentChildMismatch: 0, circularSizing: 0, destroyedNodes: 0,
       };
     }
+    const expectedReflow = new Map<Layer, ReturnType<typeof drift>>();
+    for (const [entry, source] of entryPreparedLayers) {
+      if (entry.meta?.scope !== "visible" || entry.meta.status !== "complete") continue;
+      for (const [layer, change] of visibleTextReflow(source, survivingMappings, repairedLayouts))
+        expectedReflow.set(layer, change);
+    }
+    const advisoryDrift = new Set<string>();
     for (const { node, source } of survivingMappings.values()) {
       let delta = 0;
+      let expected = false;
       try {
         if (node.removed) continue;
-        delta = drift(node, source);
+        const actual = drift(node, source);
+        delta = Math.max(Math.abs(actual.x), Math.abs(actual.y), Math.abs(actual.w), Math.abs(actual.h));
+        const reflow = expectedReflow.get(source);
+        expected = delta > 2 && !!reflow && Math.max(
+          Math.abs(actual.x - reflow.x), Math.abs(actual.y - reflow.y),
+          Math.abs(actual.w - reflow.w), Math.abs(actual.h - reflow.h),
+        ) <= 2;
       } catch {
         warnings.add(source.name + " · Native node was replaced during import; drift not measured");
         continue;
       }
       maxError = Math.max(maxError, delta);
       if (delta > 1) {
-        warnings.add(
-          source.name +
-            " · " +
-            delta.toFixed(1) +
-            " px after sizing. Inspect before reuse",
-        );
+        const note = `${source.name} · ${delta.toFixed(1)} px after sizing. ${expected ? "Native text reflow" : "Inspect before reuse"}`;
+        warnings.add(note);
+        if (expected) advisoryDrift.add(note);
       }
     }
 
@@ -1423,11 +1442,17 @@ export async function render(
       liveRoots.reduce((sum, r) => sum + r.width, 0) +
       Math.max(0, liveRoots.length - 1) * 72;
     let cursorX = Math.round(figma.viewport.center.x - totalWidth / 2);
-    const originY = Math.round(figma.viewport.center.y - root.height / 2);
+    const groupHeight = Math.max(0, ...liveRoots.map((r) => r.height));
+    const originY = Math.round(figma.viewport.center.y - groupHeight / 2);
+    for (const box of occupied.sort((a, b) => a.x - b.x)) {
+      if (box.y + box.height <= originY || box.y >= originY + groupHeight) continue;
+      if (box.x < cursorX + totalWidth && box.x + box.width > cursorX)
+        cursorX = Math.ceil(box.x + box.width + 72);
+    }
     for (const r of liveRoots) {
       r.x = cursorX;
       r.y = originY;
-      cursorX += Math.round(r.width) + 72;
+      cursorX += r.width + 72;
     }
 
     const liveNodes = [...new Set([...survivingMade, ...[...survivingMappings.values()].map(m => m.node)])].filter(n => !n.removed);
@@ -1487,8 +1512,8 @@ export async function render(
       }
     }
     const frames = [...survivingMappings.values()].filter(({ source, node }) =>
-      !node.removed && node.type === "FRAME" && !source.scroll && source.children.some(child => !child.floating));
-    const layouts = frames.filter(({ node }) => node.type === "FRAME" && node.layoutMode !== "NONE").length;
+      !node.removed && (node.type === "FRAME" || node.type === "COMPONENT") && !source.scroll && source.children.some(child => !child.floating));
+    const layouts = frames.filter(({ node }) => (node.type === "FRAME" || node.type === "COMPONENT") && node.layoutMode !== "NONE").length;
     const containers = frames.length;
     const coverage = containers ? Math.round((100 * layouts) / containers) : 100;
     const captureStatuses = entries
@@ -1576,6 +1601,7 @@ export async function render(
     const visualWarnings = [...warnings].filter(
       (message) =>
         !substitutionWarnings.has(message) &&
+        !advisoryDrift.has(message) &&
         !isMinorDrift(message) &&
         !advisoryPatterns.some((pattern) => pattern.test(message)),
     );

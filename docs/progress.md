@@ -1,5 +1,25 @@
 # Engineering evidence
 
+## Responsive capture and native layout
+
+See the [P1 and P2 retest](audits/responsive-qa-2026-12-22.md) for the browser, recorder and
+Figma Desktop checks. The changes cover centered page coordinates, scrollbar gutters, automatic
+multi-size routing, restricted-window recovery, iframe retries, native header wrapping, fractional
+line metrics and placement beside existing designs. The broader live acceptance matrix remains open.
+
+## Capture fidelity follow-up
+
+The extension now validates CSS gradient stops, preserves supported radial geometry and layered fills,
+keeps usable surface pixels through a failed retry, and replaces a reveal snapshot after its new
+layers are available. Conic gradients carry their CSS from-angle and position into native angular
+transforms, zero-height wrappers stay sized to fixed children, hidden siblings cannot steal a
+snapshot, and `data-settle` reveal sections settle before capture. A real-data regression test
+checks the OpenLLM Fusion ring layers through the plugin recorder when the local OpenLLM capture
+artifact is present. Both Figma transfer routes enforce
+the viewport bounds of older visible-area bundles. The [testing record](testing.md#capture-fidelity-follow-up)
+includes the complete OpenLLM capture with FAQ labels, Shikshagraha map and pin geometry, and the
+current Desktop verification status.
+
 ## 0.3.19 full product QA pass, 20 December 2026
 
 - **Scope.** Audited the built extension from the dock/picker through capture, Quick Copy clipboard encoding, Copy to Figma bundles and the contract Figma plugin renderer, plus live Chromium runs on `wikipedia.org`, `github.com`, `youtube.com`, `openllm.sh`, `shikshagraha.org` and `iana.org`.

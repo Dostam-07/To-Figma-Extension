@@ -199,3 +199,137 @@ test("Quick Copy puts every text layer in native Auto Layout and reconstructs bl
   assert.equal(root.stackMode, "VERTICAL", "tiny transform overlap must not flatten the root Auto Layout");
   assert.equal(root.stackPrimarySizing, "RESIZE_TO_FIT");
 });
+
+test("Quick Copy converts padded CSS grids, baseline flex rows, and inline-block rows into native Auto Layout", async (t) => {
+  const GRID_AND_FLEX_PAGE = `<!doctype html>
+<html>
+<head>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; width: 600px; font-family: Inter, sans-serif; }
+  .grid-padded {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+    padding: 16px;
+    width: 440px;
+    background: #fafafa;
+  }
+  .grid-card { display: block; padding: 12px; background: #fff; }
+  .grid-card p { margin: 0; font-size: 14px; line-height: 20px; }
+  .baseline-flex {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    padding: 12px;
+    width: 440px;
+    background: #f0f4ff;
+  }
+  .baseline-flex .big { font-size: 24px; line-height: 30px; }
+  .baseline-flex .small { font-size: 14px; line-height: 20px; }
+  .inline-block-box {
+    display: block;
+    padding: 16px;
+    width: 440px;
+    background: #fff;
+  }
+  .chip {
+    display: inline-block;
+    width: 90px;
+    padding: 6px 10px;
+    margin-right: 12px;
+    background: #eef;
+    font-size: 13px;
+    line-height: 18px;
+  }
+  .inline-note { margin: 12px 0 0; font-size: 14px; line-height: 20px; }
+</style>
+</head>
+<body>
+  <section class="grid-padded" aria-label="GridSection">
+    <div class="grid-card"><p>Grid one</p></div>
+    <div class="grid-card"><p>Grid two</p></div>
+    <div class="grid-card"><p>Grid three</p></div>
+    <div class="grid-card"><p>Grid four</p></div>
+  </section>
+  <section class="baseline-flex" aria-label="BaselineRow">
+    <span class="big">Headline</span>
+    <span class="small">Caption</span>
+  </section>
+  <section class="inline-block-box" aria-label="InlineRowBox">
+    <span class="chip">Tag A</span><span class="chip">Tag B</span>
+    <p class="inline-note">Following paragraph</p>
+  </section>
+</body>
+</html>`;
+
+  const server = createServer((req, res) => {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(GRID_AND_FLEX_PAGE);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+
+  const bundle = await build({
+    stdin: {
+      contents: `
+        export { captureSelection } from "./extension/capture";
+        export { buildFigmaClipboardPayload } from "./shared/figma-kiwi";
+      `,
+      resolveDir: process.cwd(),
+    },
+    bundle: true,
+    format: "iife",
+    globalName: "ToFigmaAutoLayoutExtraTest",
+    write: false,
+  });
+
+  const browser = await chromium.launch({ channel: "chromium", headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 800, height: 800 } });
+  await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: "networkidle" });
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+
+  const html = await page.evaluate(async () => {
+    const ctrl = new AbortController();
+    const capture = await window.ToFigmaAutoLayoutExtraTest.captureSelection(
+      [document.body],
+      ctrl.signal,
+      () => {},
+      true,
+      { full: true, scroll: false },
+    );
+    return window.ToFigmaAutoLayoutExtraTest.buildFigmaClipboardPayload(capture, { fontMode: "arial" }).html;
+  });
+
+  const decoded = decodeFigmaData(parseClipboardHtml(html).fig);
+  const nodes = decoded.message.nodeChanges;
+  const byGuid = new Map(nodes.map((n) => [`${n.guid.sessionID}:${n.guid.localID}`, n]));
+  const parent = (n) => (n.parentIndex ? byGuid.get(`${n.parentIndex.guid.sessionID}:${n.parentIndex.guid.localID}`) : null);
+  const lineage = (n) => {
+    const out = [];
+    let current = n;
+    while ((current = parent(current))) out.push(current);
+    return out;
+  };
+  const findText = (needle) => {
+    const node = nodes.find((n) => n.type === "TEXT" && n.textData?.characters?.includes(needle));
+    assert.ok(node, `expected text containing ${needle}`);
+    return node;
+  };
+
+  const gridSection = nodes.find((n) => n.name === "GridSection");
+  assert.ok(gridSection, "GridSection frame exists");
+  assert.equal(gridSection.stackMode, "HORIZONTAL", "padded 2x2 CSS Grid must become wrapped Auto Layout");
+  assert.equal(gridSection.stackWrap, "WRAP");
+
+  const baselineRow = nodes.find((n) => n.name === "BaselineRow");
+  assert.ok(baselineRow, "BaselineRow frame exists");
+  assert.equal(baselineRow.stackMode, "HORIZONTAL", "baseline-aligned flex row must keep HORIZONTAL Auto Layout");
+
+  const tagA = findText("Tag A");
+  const tagARow = lineage(tagA).find((n) => n.stackMode === "HORIZONTAL");
+  assert.ok(tagARow, "inline-block tags must group into a HORIZONTAL Auto Layout row");
+  const inlineBox = nodes.find((n) => n.name === "InlineRowBox");
+  assert.equal(inlineBox?.stackMode, "VERTICAL", "container holding inline-block row and paragraph must be VERTICAL Auto Layout");
+});

@@ -143,7 +143,7 @@ test("lazy or still-loading same-origin images are fetched instead of kept as em
   assert.notEqual(capture.meta.status, "partial");
 });
 
-test("a re-snapshotted reveal section keeps its captured map surface when the second compositor read misses", { timeout: 90000 }, async (t) => {
+test("synthetic regression: a reveal re-snapshot retains clipped map pixels when its compositor retry misses", { timeout: 90000 }, async (t) => {
   const inner = await serve(
     '<body style="margin:0;height:100vh;background:linear-gradient(90deg,#064ade 50%,#086030 50%)"></body>',
   );
@@ -151,22 +151,15 @@ test("a re-snapshotted reveal section keeps its captured map surface when the se
   const outer = await serve(`<!doctype html><style>
     body { margin: 0; font: 16px sans-serif; }
     .spacer { height: 1400px; }
-    .aos { opacity: 0; transition: opacity 500ms ease 400ms; }
-    .aos.aos-animate { opacity: 1; }
+    .map-clip { width: 200px; overflow: hidden; }
     iframe { border: 0; display: block; }
   </style>
   <div class="spacer">Top of page</div>
-  <section class="aos" data-aos data-aos-delay="400">
-    <iframe title="Map surface delayed input" src="${inner.url}/world-map" width="240" height="120"></iframe>
-    <p>Map section text</p>
+  <section>
+    <div class="map-clip"><iframe title="Map surface delayed input" src="${inner.url}/world-map" width="240" height="120"></iframe></div>
+    <p data-reveal style="opacity:.5">Map section text</p>
   </section>
-  <div style="height:400px"></div>
-  <script>
-    const io = new IntersectionObserver((entries) => {
-      for (const e of entries) if (e.isIntersecting) e.target.classList.add("aos-animate");
-    }, { rootMargin: "0px 0px -15% 0px" });
-    document.querySelectorAll("[data-aos]").forEach((el) => io.observe(el));
-  </script>`);
+  <div style="height:400px"></div>`);
   t.after(() => outer.server.close());
   const pngB64 = gradientPng().toString("base64");
   const script = await compile();
@@ -187,6 +180,9 @@ test("a re-snapshotted reveal section keeps its captured map surface when the se
         maxScrollDurationMs: 20000,
         readSurface: async () => {
           calls++;
+          if (calls === 1) {
+            setTimeout(() => { document.querySelector("[data-reveal]").style.opacity = "1"; }, 0);
+          }
           return calls === 1 ? png : undefined;
         },
       },
@@ -200,19 +196,44 @@ test("a re-snapshotted reveal section keeps its captured map surface when the se
   const surface = map.children.find(
     (l) => l.kind === "image" && /map surface/i.test(l.name || ""),
   );
+  const warnings = result.capture.warnings.join("\n");
   assert.ok(
     surface && Number.isInteger(surface.asset) && surface.asset >= 0,
-    "the first successful map surface must be reused instead of lost",
+    `Expected usable map pixels after ${result.calls} reads. ${warnings}`,
   );
-  const warnings = result.capture.warnings.join("\n");
+  assert.ok(result.calls >= 2, "the partial sample must be tried again");
+  assert.match(warnings, /Graphical surface partially captured/);
   assert.doesNotMatch(warnings, /Inaccessible iframe contents omitted/);
   assert.doesNotMatch(warnings, /Graphical surface capture failed/);
   assert.equal(result.capture.meta.status, "complete");
-  assert.ok(
-    flatten(result.capture.root).some(
+  assert.equal(
+    flatten(result.capture.root).filter(
       (l) => l.kind === "text" && l.text.value === "Map section text",
-    ),
+    ).length,
+    1,
   );
+});
+
+test("synthetic regression: a transient blank iframe recovers while a second missing iframe stays reported", async t => {
+  const inner = await serve("<p>Embedded content</p>");
+  t.after(()=>inner.server.close());
+  const outer = await serve(`<body style="margin:0"><iframe src="${inner.url}/world-map"></iframe><iframe src="${inner.url}/missing"></iframe></body>`);
+  t.after(()=>outer.server.close());
+  const browser = await chromium.launch({channel:"chromium"});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  await page.goto(outer.url);
+  await page.addScriptTag({content:await compile()});
+  const data=await page.evaluate(async png=>{
+    let calls=0;
+    return T.capture(document.body,new AbortController().signal,()=>{},false,{
+      depth:"quick",settle:false,readSurface:async()=>++calls===2?png:undefined,
+    });
+  },gradientPng().toString("base64"));
+  assert.equal(data.meta.truncation.inaccessibleFrames,1);
+  assert.equal(data.meta.status,"truncated");
+  assert.equal(flatten(data.root).filter(n=>n.kind==="image").length,1);
+  assert.equal(data.warnings.filter(w=>w.includes("contents omitted")).length,1);
 });
 
 test("a zero-height body with a scrolling HTML element still captures its absolute app shell", { timeout: 60000 }, async (t) => {

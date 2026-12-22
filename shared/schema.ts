@@ -37,6 +37,16 @@ const gradient = z.object({
   shape: z.enum(["circle", "ellipse"]).optional(),
   size: z.string().optional(),
   position: z.string().optional(),
+  radial: z.object({
+    cx: number.min(-1000).max(1000),
+    cy: number.min(-1000).max(1000),
+    rx: number.min(0.000001).max(1000),
+    ry: number.min(0.000001).max(1000),
+  }).optional(),
+  conic: z.object({
+    cx: number.min(-1000).max(1000),
+    cy: number.min(-1000).max(1000),
+  }).optional(),
   stops: z
     .array(z.object({ position: alpha, color }))
     .min(2)
@@ -112,6 +122,7 @@ const base = z.object({
   borderWidths: edges.optional(),
   borderStyle: z.enum(["solid", "dashed", "dotted", "other"]).optional(),
   gradient: gradient.optional(),
+  gradientUnderlays: z.array(gradient).max(15).optional(),
   zIndex: number.optional(),
   shadows: z.array(shadow),
   background: z

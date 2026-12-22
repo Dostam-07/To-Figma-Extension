@@ -24,8 +24,9 @@ export async function activate(ctx,sw,page){
  catch{throw Error("The toolbar action did not inject the picker into "+page.url())}
  }
  return await sw.evaluate(async url=>{
- const [tab]=await chrome.tabs.query({active:true,lastFocusedWindow:true})
- if(tab?.url!==url)throw Error("Toolbar grant failed")
+ const tabs=await chrome.tabs.query({active:true})
+ const tab=tabs.find(tab=>tab.url===url)
+ if(tab?.id===undefined)throw Error("Toolbar grant failed")
  return tab.id
  },page.url())
  }finally{await browser.detach()}

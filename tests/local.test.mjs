@@ -231,23 +231,26 @@ test("active-tab local regression fixture", async (t) => {
     assert.ok(info.ready, info.status);
     assert.match(info.name, /· \d+ × \d+$/, info.name);
     const secure = await page.evaluate(() => window.isSecureContext);
-    const fallback = !secure && ctx.waitForEvent("page", { timeout: 12000 });
     await page.mouse.click(info.x, info.y);
-    if (fallback) {
-      const popup = await fallback;
-      await popup.waitForLoadState();
-      assert.ok(popup.url().startsWith("chrome-extension://"));
-      await popup.bringToFront();
-      const closed = popup.waitForEvent("close", { timeout: 7000 });
-      await popup.locator("button:enabled").click({ timeout: 7000 });
-      await closed;
-      await page.bringToFront();
-    }
-    for (let i = 0; i < 60; i++) {
+    let confirmed = false;
+    for (let i = 0; i < 240; i++) {
+      const popup = ctx.pages().find((candidate) =>
+        candidate.url().startsWith("chrome-extension://") &&
+        candidate.url().includes("/copy.html#"),
+      );
+      if (popup) {
+        await popup.bringToFront();
+        const closed = popup.waitForEvent("close", { timeout: 7000 });
+        await popup.locator("button:enabled").click({ timeout: 7000 });
+        await closed;
+        confirmed = true;
+        await page.bringToFront();
+      }
       info = await state();
       if (/^(?:partial capture\. )?Copied/.test(info.status)) break;
       await page.waitForTimeout(50);
     }
+    if (!secure) assert.ok(confirmed, "Insecure origins use the real confirmation window");
     assert.match(info.status, /^(?:partial capture\. )?Copied/);
     await page.keyboard.press("Escape");
   }

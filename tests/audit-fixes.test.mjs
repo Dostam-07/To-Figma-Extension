@@ -121,27 +121,12 @@ test("reconProgress plugin messages update the progress bar without ending the r
   const page = await startUi(t);
   await page.locator("#tab-img").click();
   await page.locator("#img-file").setInputFiles("fixtures/tide.png");
-  await page.waitForFunction(() => window.__posted.at(-1)?.type === "import-image");
-  const imgSent = await page.evaluate(() => window.__posted.at(-1));
-  await page.evaluate(
-    ({ channel, requestId }) => {
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          data: {
-            pluginMessage: {
-              channel,
-              requestId,
-              done: true,
-              jobState: "completed",
-              status: "Imported raster image reference",
-            },
-          },
-        }),
-      );
-    },
-    { channel: imgSent.channel, requestId: imgSent.requestId },
-  );
   await page.waitForFunction(() => !document.querySelector("#reconstruct-btn").disabled);
+  // Selecting an image stages it without auto-importing a raw raster frame.
+  assert.equal(
+    await page.evaluate(() => window.__posted.some((m) => m.type === "import-image")),
+    false,
+  );
 
   await page.locator("#reconstruct-btn").click();
   await page.waitForFunction(

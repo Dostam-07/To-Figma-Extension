@@ -1,4 +1,5 @@
 import test from "node:test";
+import { createServer } from "node:http";
 import { mkdir, writeFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { startAcceptanceApp } from "../scripts/acceptance.mjs";
@@ -16,7 +17,7 @@ test("Visible scope clips the current viewport at a nonzero document scroll offs
   await withCapture(
     t,
     "chromium",
-    async ({ ui, page, captureViaUi, paste }) => {
+    async ({ ui, page, captureViaUi, confirmCopyPopup, paste }) => {
       await page.evaluate(() => {
         document.body.style.minHeight = "2600px";
         const top = document.createElement("aside");
@@ -61,6 +62,33 @@ test("Visible scope clips the current viewport at a nonzero document scroll offs
   );
 });
 
+test("synthetic regression: denied embedding offers a working Current viewport capture", async (t) => {
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { "Content-Type": "text/html", "X-Frame-Options": "DENY" });
+    response.end("<!doctype html><p>Restricted frame regression</p>");
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const host = await openPicker("chromium", "http://127.0.0.1:" + server.address().port);
+  t.after(() => host.ctx.close());
+  const { page, ui, captureViaUi, confirmCopyPopup, paste } = host;
+  await ui("select", { scope: "full", off: ["current"], on: ["tablet-portrait"], allowFrame: true });
+  const failed = await captureViaUi();
+  assert.match(failed.status, /768 × 1024.*separate frame.*Current viewport/);
+  assert.ok(await ui("click-id", { id: "toast-action-2" }));
+  let result;
+  for (let i = 0; i < 200; i++) {
+    await confirmCopyPopup();
+    result = await ui("panel");
+    if (/Copied/.test(result.status)) break;
+    await page.waitForTimeout(100);
+  }
+  assert.match(result.status, /Copied/);
+  const capture = bundleOf(await paste());
+  assert.equal(capture.root.box.w, result.window[0]);
+  assert.ok(layers(capture.root).some(n => n.text?.value === "Restricted frame regression"));
+});
+
 async function withCapture(t, channel, run) {
   const app = await startAcceptanceApp("127.0.0.1", 0);
   const host = await openPicker(channel, app.url);
@@ -76,15 +104,13 @@ test("a multi-size capture blocked by window limits offers one-click separate-fr
   await withCapture(
     t,
     "chromium",
-    async ({ ui, page, captureViaUi, paste }) => {
+    async ({ ui, page, captureViaUi, confirmCopyPopup, paste }) => {
       await ui("select", {
         on: ["desktop", "mobile"],
         off: ["current"],
         scope: "full",
         allowFrame: false,
       });
-      assert.match((await ui("panel")).copy, /^Quick Copy · Full page/);
-      await ui("set-route",{route:"plugin"});
       const ready = await ui("panel");
       assert.match(ready.copy, /^Copy to Figma · Full page · 2 screen sizes/);
       const failed = await captureViaUi({ route: "keep" });
@@ -104,6 +130,7 @@ test("a multi-size capture blocked by window limits offers one-click separate-fr
       await page.mouse.click(failedPanel.frameRetryPoint.x, failedPanel.frameRetryPoint.y);
       let done = await ui("panel");
       for (let i = 0; i < 600; i++) {
+        await confirmCopyPopup();
         done = await ui("panel");
         if (!done.progress && /Captured 2 screen sizes|Copied|failed/i.test(done.status)) break;
         await page.waitForTimeout(100);
@@ -115,7 +142,7 @@ test("a multi-size capture blocked by window limits offers one-click separate-fr
       const bundle = bundleOf(raw);
       assert.deepEqual(
         bundle.variants.map((v) => v.viewport.width).sort((a, b) => a - b),
-        [390, 1440],
+        [390, 1920],
       );
     },
   );
@@ -152,14 +179,14 @@ test("the extension captures desktop, tablet and mobile in one job", async (t) =
       assert.equal(
         panel.allowFrame,
         true,
-        "Independent live frames are enabled by default so multi-size capture works on displays smaller than 1440 × 900",
+        "Independent live frames are enabled by default so multi-size capture works on displays smaller than 1920 × 1080",
       );
       const chosen = await ui("select", {
         on: ["desktop", "tablet-portrait", "mobile"],
         off: ["current"],
         allowFrame: true,
       });
-      assert.match(chosen.copy, /^Quick Copy · Component · 3 screen sizes/);
+      assert.match(chosen.copy, /^Copy to Figma · Component · 3 screen sizes/);
       assert.match(chosen.summary, /3 selected/);
       const original = panel.window;
 
@@ -181,11 +208,11 @@ test("the extension captures desktop, tablet and mobile in one job", async (t) =
       assert.equal(bundle.variants.length, 3);
       assert.deepEqual(
         bundle.variants.map((v) => v.viewport.width),
-        [1440, 768, 390],
+        [1920, 768, 390],
       );
       assert.deepEqual(
         bundle.variants.map((v) => v.viewport.height),
-        [900, 1024, 844],
+        [1080, 1024, 844],
       );
       for (const variant of bundle.variants) {
         assert.equal(variant.meta.requested.width, variant.viewport.width);
@@ -250,7 +277,7 @@ test("the extension captures desktop, tablet and mobile in one job", async (t) =
       assert.ok(roots.every((n) => n.type === "FRAME"));
       assert.deepEqual(
         roots.map((n) => Math.round(n.width)),
-        [1440, 768, 390],
+        [1920, 768, 390],
       );
       assert.deepEqual(
         roots.map((n) => Math.round(n.height)),
@@ -319,7 +346,7 @@ test("the extension captures desktop, tablet and mobile in one job", async (t) =
         customBundle.variants
           .map((v) => v.viewport.width)
           .sort((a, b) => a - b),
-        [1024, 1440],
+        [1024, 1920],
       );
 
       // 6. An element hidden at the mobile breakpoint is reported, not substituted.
@@ -358,7 +385,7 @@ test("the extension captures desktop, tablet and mobile in one job", async (t) =
       assert.match((await ui("panel")).status,/Copied/);
       const partial = bundleOf(await paste());
       assert.equal(partial.variants.length, 1);
-      assert.equal(partial.variants[0].viewport.width, 1440);
+      assert.equal(partial.variants[0].viewport.width, 1920);
 
       // 7. Cancelling during the second viewport keeps the finished one and restores.
       await ui("select", {
@@ -467,11 +494,78 @@ test("the same responsive workflow works in Microsoft Edge", async (t) => {
     const bundle = bundleOf(await paste());
     assert.deepEqual(
       bundle.variants.map((v) => v.viewport.width),
-      [1440, 768, 390],
+      [1920, 768, 390],
     );
     assert.ok(layers(bundle.variants[2].root).some((n) => n.text));
   } finally {
     await host.ctx.close();
     await app.stop();
   }
+});
+
+test("Custom and Tablet views stay immediately accessible, editable via typing, and immune to host iframe max-width styles", async (t) => {
+  await withCapture(
+    t,
+    "chromium",
+    async ({ ui, worker, tabId, page, captureViaUi, paste }) => {
+      // Simulate host page CSS rules that try to constrain iframes (e.g. tailwind/prose reset).
+      await page.evaluate(() => {
+        const style = document.createElement("style");
+        style.textContent = "iframe { max-width: 100%; max-height: 100%; min-width: 300px; box-sizing: content-box; }";
+        document.head.appendChild(style);
+      });
+
+      await ui("open-responsive");
+      // Custom row must be visible immediately without needing "All presets",
+      // and typing into custom inputs must auto-enable Custom + update summary.
+      const domState = await worker.evaluate(async ([tabId]) => {
+        const [out] = await chrome.scripting.executeScript({
+          target: { tabId },
+          func: () => {
+            const overlay = chrome.dom.openOrClosedShadowRoot(
+              document.querySelector("[data-to-figma-overlay]"),
+            );
+            const customRow = overlay.querySelector("#vp-custom");
+            const customW = overlay.querySelector("#vp-custom-w");
+            const customH = overlay.querySelector("#vp-custom-h");
+            const customOn = overlay.querySelector("#vp-custom-on");
+            const hiddenBeforeMore = customRow.hidden;
+
+            customW.value = "1024";
+            customW.dispatchEvent(new Event("input", { bubbles: true }));
+            customH.value = "1366";
+            customH.dispatchEvent(new Event("input", { bubbles: true }));
+
+            return {
+              hiddenBeforeMore,
+              customCheckedAfterInput: customOn.checked,
+              summary: overlay.querySelector("#vp-summary").textContent,
+            };
+          },
+        });
+        return out.result;
+      }, [tabId]);
+
+      assert.equal(domState.hiddenBeforeMore, false, "#vp-custom must be visible without expanding All presets");
+      assert.equal(domState.customCheckedAfterInput, true, "typing into #vp-custom-w/#vp-custom-h must auto-enable Custom");
+
+      // Select Tablet portrait + typed Custom only (deselect current & desktop) and capture.
+      await ui("select", {
+        on: ["tablet-portrait"],
+        off: ["current", "desktop"],
+        scope: "full",
+        allowFrame: true,
+      });
+      const done = await captureViaUi();
+      assert.match(done.status, /Captured 2 screen sizes/, done.status);
+      const bundle = bundleOf(await paste());
+      assert.deepEqual(
+        bundle.variants.map((v) => [v.viewport.width, v.viewport.height]),
+        [
+          [768, 1024],
+          [1024, 1366],
+        ],
+      );
+    },
+  );
 });

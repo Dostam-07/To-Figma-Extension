@@ -201,7 +201,29 @@ test("addendum UX: onboarding tip, capture preview, theme snapshot capture, priv
 
   const b = await page.locator("#box").boundingBox();
   await page.mouse.click(b.x + 12, b.y + 12);
-  await page.waitForTimeout(300);
+  const selected = await sw.evaluate(async (id) => {
+    let last = { status: "", previewEnabled: false };
+    for (let i = 0; i < 300; i++) {
+      const [probe] = await chrome.scripting.executeScript({
+        target: { tabId: id },
+        func: () => {
+          const root = chrome.dom.openOrClosedShadowRoot(document.querySelector("[data-to-figma-overlay]"));
+          const toastMsg = root.querySelector("#toast-msg");
+          return {
+            status: toastMsg?.title || toastMsg?.textContent || "",
+            previewEnabled: !root.querySelector("#preview-btn").disabled,
+          };
+        },
+      });
+      last = probe.result;
+      if (last.previewEnabled && /^(?:Selection captured\.|Capture current viewport)/.test(last.status)) return last;
+      if (/^(?:Capture failed|Selected element was removed)/.test(last.status)) return last;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    return last;
+  }, tabId);
+  assert.match(selected.status, /^Selection captured\./, selected.status);
+  assert.equal(selected.previewEnabled, true);
 
   // Open Preview + capture Light/Dark theme variants + check History & shortcut keypress
   const preview = await sw.evaluate(async (id) => {
@@ -264,7 +286,7 @@ test("addendum UX: onboarding tip, capture preview, theme snapshot capture, priv
         root.querySelector("#more-tab-history").click();
       },
     });
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 300; i++) {
       const [probe] = await chrome.scripting.executeScript({
         target: { tabId: id },
         func: () => {
@@ -278,7 +300,8 @@ test("addendum UX: onboarding tip, capture preview, theme snapshot capture, priv
         },
       });
       if (probe.result.historyCount >= 1 && /Captured Light/.test(probe.result.status)) return probe.result;
-      await new Promise((r) => setTimeout(r, 50));
+      if (/Page does not switch themes|Capture failed/.test(probe.result.status)) return probe.result;
+      await new Promise((r) => setTimeout(r, 100));
     }
     const [out] = await chrome.scripting.executeScript({
       target: { tabId: id },

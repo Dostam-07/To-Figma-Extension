@@ -9,7 +9,9 @@ export const UI_MONO = '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, C
 export const LOGO_20 =
   `<svg width="20" height="20" viewBox="0 0 512 512" aria-hidden="true">` +
   `<g transform="translate(20 60)">` +
+  `<path fill="#FFFFFF" stroke="#FFFFFF" stroke-width="10" d="M76 226C67 283 89 316 126 315C173 313 211 256 216 202C222 156 200 131 165 131C122 131 85 176 76 226Z"/>` +
   `<path fill="#F24E1E" fill-rule="evenodd" d="M4 229C4 133 39 67 112 48C186 28 246 67 256 141C270 226 247 318 187 366C154 393 105 394 66 371C21 344 0 292 4 229ZM76 226C67 283 89 316 126 315C173 313 211 256 216 202C222 156 200 131 165 131C122 131 85 176 76 226Z"/>` +
+  `<path fill="#FFFFFF" stroke="#FFFFFF" stroke-width="10" d="M254 177C234 232 244 263 275 270C314 279 363 249 397 198C435 141 424 95 394 79C351 56 285 102 254 177Z"/>` +
   `<path fill="#A259FF" fill-rule="evenodd" d="M212 181C217 90 258 20 328 5C402 -11 459 35 469 112C482 206 452 293 390 329C333 362 274 348 241 304C215 270 205 229 212 181ZM254 177C234 232 244 263 275 270C314 279 363 249 397 198C435 141 424 95 394 79C351 56 285 102 254 177Z"/>` +
   `<circle fill="#202020" cx="166" cy="224" r="34"/>` +
   `<circle fill="#202020" cx="354" cy="168" r="34"/>` +
@@ -86,8 +88,9 @@ export const DOCK_STYLES = `<style>
   --ui-accent:#ED795F;
   --ui-accent-hover:#F18A73;
   --ui-accent-ink:#171717;
-  --ui-accent-text:#B8442A;
+  --ui-accent-text:#F08A73;
   --ui-accent-soft:rgba(237,121,95,0.16);
+  --ui-mono:${UI_MONO};
   --ui-shadow:0 12px 32px rgba(0,0,0,0.42),0 1px 0 rgba(255,255,255,0.05) inset;
   --ui-pop-shadow:0 18px 44px rgba(0,0,0,0.48);
   --ui-multi:#F59E0B;

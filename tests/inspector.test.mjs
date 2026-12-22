@@ -16,7 +16,7 @@ import { plugin } from "./contract.mjs";
 test("viewport presets and CSS media breakpoint parser", () => {
   assert.deepEqual(
     VIEWPORT_PRESETS.map((p) => p.width),
-    [1920, 1440, 1280, 1024, 768, 390, 320],
+    [2560, 1920, 1280, 1024, 768, 390, 320],
   );
   assert.deepEqual(customViewport(640, 960), {
     id: "custom-640x960",

@@ -68,9 +68,12 @@ Figma returned 119 text layers, `complete`. The plugin renderer now separates ca
 font substitutions from import-affecting issues: the same live bundles render with
 `layoutStatus: validated`, 0 visual warnings, 0 overlaps, 0 overflow and 0.00 px max local box error,
 so the plugin shows **Capture ready** and **Import completed** instead of partial/visual-warning
-statuses. Real missing content or layout drift above 2 px still reports visual warnings; drift notes up to 2 px
-stay listed in the report (live openllm.sh renders `validated` with 1.20 px max error). Regression
-coverage: `tests/partial-status.test.mjs` and `tests/import-status.test.mjs`.
+statuses. Missing content and unexplained layout drift above 2 px still report visual warnings.
+For complete visible-area captures, expected native text reflow appears in the import notes.
+Structural defects still affect status. Visible-area transfers keep the viewport dimensions,
+including when importing an older bundle with a document-height frame inside it. Supported CSS
+background gradients remain editable fills, and a failed surface retry can reuse pixels from an
+earlier sample. Details and verification status are in the [testing record](docs/testing.md#capture-fidelity-follow-up).
 
 **Capture status, 19 December 2026 (previous build):** that build closed the media gaps reported after the
 scroll-reveal capture fixes. Quick Copy now recompresses large image assets before writing the
@@ -195,9 +198,8 @@ page, normalises that data into a shared capture schema, and feeds two output pa
    recorded interaction states, design-system generation, SVG vectors and an import report. Deep
    capture stays inside the chosen scope: it never captures outside the selected element, never
    invents inaccessible content, and reports traversal limits honestly in `meta.captureCompleteness`.
-   One Copy panel labels the primary action with the current route and scope, disables Quick Copy
-   with a reason when several screen sizes are selected, and keeps Component/Full page/Visible
-   scope per copy while remembering only the route preference.
+   Selecting two or more sizes changes the primary action to **Copy to Figma** before you click.
+   Return to one size to restore your preferred transfer method.
 
 The current build is a toolkit in active development, not a pixel-perfect screenshot converter. The
 evidence below separates what was verified in a real browser, what was verified in Figma Desktop
@@ -251,7 +253,7 @@ The dock keeps plain text labels for Select, Inspect, Measure, Colors, Sizes and
 always-visible status line (`Selected: ... · Quick Copy, then Ctrl/Cmd+V in Figma` or the Copy to
 Figma equivalent), and three first-run coach steps outside any popover. The three steps persist once
 dismissed and reopen from More → **How it works**. The **To Figma logo is the capture entry point**: it
-opens a **Capture** menu with **Capture page** and **Capture component**, plus **Desktop 1440×900**,
+opens a **Capture** menu with **Capture page** and **Capture component**, plus **Desktop 1920×1080**,
 **Tablet 768×1024**, **Mobile 390×844** and **Use current viewport** shortcuts and a direct copy
 action. The menu solves whole-page capture without selecting an element first; dragging still uses
 the dedicated grip, and selecting an element never starts a copy.
@@ -486,16 +488,25 @@ presets plus **Current viewport**, **Custom** and editable dimensions.
   <img src="docs/media/responsive-figma.png" alt="Figma Desktop showing the imported Shikshagraha mobile frame selected, with responsive frame dimensions in the Design panel" width="820">
 </p>
 
-- Presets include **Desktop / Web 1440 × 900**, **Tablet portrait 768 × 1024**, **Mobile 390 × 844**
-  and **Current viewport**, plus extra presets and custom sizes. The selection is remembered.
+- Presets include **Desktop / Web 1920 × 1080**, **Tablet portrait 768 × 1024**, **Mobile 390 × 844**
+  and custom sizes. **Current viewport** uses the actual browser size and is selected on first use. The extension remembers your selection.
 - Scope can be **Element**, **Full page** or **Visible**, with nested scroll capture optional.
-- When the operating system display cannot fit a requested window size, the job reports that size by
-  name instead of silently substituting it. **Reload page in a separate frame** can capture an isolated
-  same-origin frame, at the risk of rerunning page scripts or losing unsaved state.
+- For **Tablet + Custom**, select both sizes, enter your dimensions and choose **Copy to Figma**.
+  Clear **Current viewport** if you only want those two frames. Paste the bundle into the plugin,
+  or use **Open bundle file**, then import the selected views with **Smart Auto Layout**.
+- If a size cannot fit the window, **Reload page in a separate frame** can rerun the page without
+  unsaved state. Some sites block embedding. Retry in a resizable window to keep the requested
+  size, or choose **Capture current viewport** to use the browser's actual dimensions.
+- Full-page frames preserve centered body margins and scrollbar space. Their height can exceed the
+  viewport. Repeated plugin imports look for open space alongside existing frames.
 - The clipboard budget defaults to 24 MiB. Larger bundles are never truncated silently: save the
   bundle to a file and open it in the plugin with **Open bundle file**.
 
 ## Native Auto Layout and editability
+
+On the [IANA resize test](docs/audits/responsive-qa-2026-12-22.md), narrowing the Custom frame
+from 853 to 600 px in Figma Desktop moved the navigation below the logo and kept the links
+inside the frame. The test covers that header geometry. Check other layouts at the widths you need.
 
 The plugin's inferred **Smart Auto Layout** converts measured row and column geometry into native
 Figma Auto Layout frames with Hug, Fill and Fixed sizing where the geometry supports it. In Figma

@@ -324,6 +324,19 @@ export async function openPicker(
     return await ui("set-route", { route });
   }
 
+  async function confirmCopyPopup() {
+    const popup = ctx.pages().find((candidate) =>
+      candidate.url().startsWith("chrome-extension://") &&
+      candidate.url().includes("/copy.html#"),
+    );
+    if (!popup) return;
+    await popup.bringToFront();
+    const closed = popup.waitForEvent("close", { timeout: 20000 });
+    await popup.locator("button:enabled").click({ timeout: 20000 });
+    await closed;
+    await page.bringToFront();
+  }
+
   /** Click the picker's copy control and wait until the bundle reaches the clipboard. */
   async function captureViaUi(options = {}) {
     if (options.route !== "keep") await setRoute(options.route ?? "advanced");
@@ -337,17 +350,7 @@ export async function openPicker(
     // terminal phrase while nothing reports progress.
     let info = before;
     for (let i = 0; i < 900; i++) {
-      const popup = ctx.pages().find((candidate) =>
-        candidate.url().startsWith("chrome-extension://") &&
-        candidate.url().includes("/copy.html#"),
-      );
-      if (popup) {
-        await popup.bringToFront();
-        const closed = popup.waitForEvent("close", { timeout: 20000 });
-        await popup.locator("button:enabled").click({ timeout: 20000 });
-        await closed;
-        await page.bringToFront();
-      }
+      await confirmCopyPopup();
       info = await ui("panel");
       const busy =
         /^Capturing|^Retrying/i.test(info.copy) ||
@@ -371,6 +374,7 @@ export async function openPicker(
     await page.mouse.click(before.point.x, before.point.y);
     let info = before;
     for (let i = 0; i < 300; i++) {
+      await confirmCopyPopup();
       info = await ui("panel");
       if (/Copied/.test(info.status)) return info;
       await page.waitForTimeout(100);
@@ -389,6 +393,7 @@ export async function openPicker(
     paste,
     setRoute,
     captureViaUi,
+    confirmCopyPopup,
     copyExisting,
   };
 }

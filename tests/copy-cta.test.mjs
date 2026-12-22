@@ -77,18 +77,18 @@ test("copy CTA table disables Component without selection and Viewport-less sele
   assert.equal(capturingMulti.panelStatus, "Capturing size 2 of 3…");
 });
 
-test("copy CTA table preserves the chosen route for multiple screen sizes and explains why", async () => {
+test("copy CTA table offers the supported plugin transfer for multiple screen sizes", async () => {
   const { formatCopyCta } = await loadCopyCta();
   for (const scope of ["element", "full", "visible"]) {
     const out = formatCopyCta({ ...base, route: "quick", scope, viewportCount: 2 });
-    assert.equal(out.effectiveRoute, "quick");
-    assert.equal(out.routeLabel, "Quick Copy");
-    assert.equal(out.primaryLabel, `Quick Copy · ${out.scopeLabel} · 2 screen sizes`);
+    assert.equal(out.effectiveRoute, "plugin");
+    assert.equal(out.routeLabel, "Copy to Figma");
+    assert.equal(out.primaryLabel, `Copy to Figma · ${out.scopeLabel} · 2 screen sizes`);
     assert.equal(out.quickDisabled, true);
     assert.match(out.quickDisabledReason,/Quick Copy supports one screen size/);
-    assert.equal(out.panelStatus,out.quickDisabledReason);
-    assert.equal(out.saveFileVisible, false);
-    assert.equal(out.sizeChipsVisible, false);
+    assert.match(out.panelStatus, /Captures 2 screen sizes/);
+    assert.equal(out.saveFileVisible, true);
+    assert.equal(out.sizeChipsVisible, true);
     assert.equal(out.primaryDisabled, false);
   }
   const pluginMulti = formatCopyCta({ ...base, route: "plugin", scope: "full", viewportCount: 3 });

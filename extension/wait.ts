@@ -51,7 +51,7 @@ function isSkeletonElement(el: Element): boolean {
 }
 
 const REVEAL_WAIT_SELECTOR =
-  '[data-aos]:not(.aos-animate), .aos-init:not(.aos-animate), [data-animate], [data-scroll], [data-reveal], .reveal, [class*="reveal" i], [class*="fade" i], [class*="slide-in" i], [class*="zoom-in" i]';
+  '[data-aos]:not(.aos-animate), .aos-init:not(.aos-animate), [data-animate], [data-scroll], [data-reveal], .reveal, [class*="reveal" i], [class*="fade" i], [class*="slide-in" i], [class*="zoom-in" i], [data-settle="armed"] [data-settle-item]';
 
 // Scroll listeners in reveal libraries fire asynchronously after an instant
 // scroll; give a visible not-yet-revealed element this long to gain its reveal

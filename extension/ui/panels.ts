@@ -373,7 +373,7 @@ export function renderResponsiveCards(
   const moreBtn = shadow.querySelector<HTMLButtonElement>("#vp-more")!;
   moreBtn.textContent = showAll ? "Fewer presets" : "All presets";
   moreBtn.setAttribute("aria-expanded", String(showAll));
-  shadow.querySelector<HTMLElement>("#vp-custom")!.hidden = !showAll;
+  shadow.querySelector<HTMLElement>("#vp-custom")!.hidden = false;
 
   const grid = shadow.querySelector<HTMLElement>("#vp-grid")!;
   grid.replaceChildren(
@@ -407,14 +407,22 @@ export function renderResponsiveCards(
           if (i >= 0) selectedIds.splice(i, 1);
         }
       }
-      const wId = input.dataset.w;
-      const hId = input.dataset.h;
-      if (wId && hId) {
+      const dimId = input.dataset.w || input.dataset.h;
+      if (dimId) {
         const row = input.closest(".vp-row")!;
-        const nw = row.querySelector<HTMLInputElement>("[data-w]")!.valueAsNumber;
-        const nh = row.querySelector<HTMLInputElement>("[data-h]")!.valueAsNumber;
-        sizes[wId] = [nw, nh];
-        if (!selectedIds.includes(wId)) selectedIds.push(wId);
+        const wInput = row.querySelector<HTMLInputElement>("[data-w]")!;
+        const hInput = row.querySelector<HTMLInputElement>("[data-h]")!;
+        const clampDim = (val: number, fallback: number) =>
+          Number.isFinite(val) ? Math.max(240, Math.min(3840, Math.round(val))) : fallback;
+        const [prevW, prevH] = sizes[dimId] ?? [1920, 1080];
+        const nw = clampDim(wInput.valueAsNumber, prevW);
+        const nh = clampDim(hInput.valueAsNumber, prevH);
+        wInput.value = String(nw);
+        hInput.value = String(nh);
+        sizes[dimId] = [nw, nh];
+        const dimsEl = row.querySelector<HTMLElement>(".dims");
+        if (dimsEl) dimsEl.textContent = `${nw}×${nh}`;
+        if (!selectedIds.includes(dimId)) selectedIds.push(dimId);
         row.querySelector<HTMLInputElement>("[data-vp]")!.checked = true;
       }
       onChange();
@@ -433,10 +441,17 @@ export function renderCopySizeChips(
   if (!host) return;
   const presets: Array<{ id: string; label: string }> = [
     { id: "current", label: `Current (${window.innerWidth}×${window.innerHeight})` },
-    { id: "desktop", label: `Desktop (${(sizes["desktop"] ?? [1440, 900]).join("×")})` },
+    { id: "desktop", label: `Desktop (${(sizes["desktop"] ?? [1920, 1080]).join("×")})` },
     { id: "tablet-portrait", label: `Tablet (${(sizes["tablet-portrait"] ?? [768, 1024]).join("×")})` },
     { id: "mobile", label: `Mobile (${(sizes["mobile"] ?? [390, 844]).join("×")})` },
   ];
+  const primaryIds = new Set(presets.map((p) => p.id));
+  for (const preset of VIEWPORT_PRESETS) {
+    if (!primaryIds.has(preset.id) && selectedIds.includes(preset.id)) {
+      const [w, h] = sizes[preset.id] ?? [preset.width, preset.height];
+      presets.push({ id: preset.id, label: `${preset.label} (${w}×${h})` });
+    }
+  }
   if (custom.on || selectedIds.includes("custom")) {
     presets.push({ id: "custom", label: `Custom (${custom.width}×${custom.height})` });
   }

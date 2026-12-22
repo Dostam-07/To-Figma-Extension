@@ -40,10 +40,17 @@ export function applyResponsiveSizing(mappings: Map<Layer, Mapping>, root: Layer
     const size = sizing(d, stack, context);
     // Measured and detached text uses textAutoResize. Figma rejects
     // layoutSizing setters outside a native Auto Layout context.
-    if (stack || context) {
-      if (size.x === "FILL" || size.x === "HUG" && node.type === "TEXT")
+    const parentNode = node.parent;
+    const parentHasLayout =
+      !!context &&
+      (!parentNode ||
+        !("layoutMode" in parentNode) ||
+        parentNode.layoutMode !== "NONE");
+    if (parentHasLayout) {
+      if (size.x === "FILL" || (size.x === "HUG" && node.type === "TEXT"))
         node.layoutSizingHorizontal = size.x;
-      if (size.y === "FILL" && node.type !== "TEXT") node.layoutSizingVertical = size.y;
+      if (size.y === "FILL" && node.type !== "TEXT")
+        node.layoutSizingVertical = size.y;
     }
     if (
       node.type === "RECTANGLE" &&

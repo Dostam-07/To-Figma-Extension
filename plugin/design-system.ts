@@ -178,18 +178,11 @@ export async function applyDesignSystem(
   // Index explicit CSS custom property color names (provenance-preserving).
   const cssColorNames = new Map<string, string>();
   for (const modeMap of tokensByMode.values()) {
-    for (const [, tok] of modeMap) {
+    for (const [name, tok] of modeMap) {
       if (tok.kind === "color") {
         const k = cssColorToKey(tok.value);
         if (k && !cssColorNames.has(k)) {
-          // Find the original token name from any mode
-          for (const entry of opts.cssTokenModes ?? []) {
-            const found = entry.tokens.find(t => t.value === tok.value && t.kind === "color");
-            if (found) {
-              cssColorNames.set(k, found.name);
-              break;
-            }
-          }
+          cssColorNames.set(k, name);
         }
       }
     }
@@ -208,26 +201,68 @@ export async function applyDesignSystem(
         colorCollection = figma.variables.createVariableCollection("To Figma · Tokens");
         opts.tx?.createdCollections.push(colorCollection);
       }
-      // Ensure Light and Dark modes exist
+      // Ensure modes exist without breaking 1-mode plans or leaving an unused "Mode 1".
       if (colorCollection) {
         const existingModes = new Set(colorCollection.modes.map(m => m.name));
-        if (!existingModes.has("Light")) {
-          colorCollection.addMode("Light");
-        }
-        if (!existingModes.has("Dark")) {
-          colorCollection.addMode("Dark");
-        }
-        // Add custom modes if present
-        for (const mode of modesPresent) {
-          if (mode === "custom" && !existingModes.has("Custom")) {
-            colorCollection.addMode("Custom");
+        const needsLight = modesPresent.has("light") || modesPresent.size === 0;
+        const needsDark = modesPresent.has("dark");
+        const needsCustom = modesPresent.has("custom");
+
+        const defaultMode =
+          colorCollection.modes.length === 1 &&
+          colorCollection.modes[0].name === "Mode 1"
+            ? colorCollection.modes[0]
+            : undefined;
+        if (defaultMode && typeof colorCollection.renameMode === "function") {
+          const primaryName = needsLight
+            ? "Light"
+            : needsDark
+              ? "Dark"
+              : "Custom";
+          try {
+            colorCollection.renameMode(defaultMode.modeId, primaryName);
+            existingModes.delete("Mode 1");
+            existingModes.add(primaryName);
+          } catch {
+            // Keep existing default mode name if renameMode is rejected.
           }
         }
+
+        if (needsLight && !existingModes.has("Light")) {
+          try {
+            colorCollection.addMode("Light");
+            existingModes.add("Light");
+          } catch {
+            warnings.add("Plan mode limit reached; Light mode skipped.");
+          }
+        }
+        if (needsDark && !existingModes.has("Dark")) {
+          try {
+            colorCollection.addMode("Dark");
+            existingModes.add("Dark");
+          } catch {
+            warnings.add("Plan mode limit reached; Dark mode skipped.");
+          }
+        }
+        if (needsCustom && !existingModes.has("Custom")) {
+          try {
+            colorCollection.addMode("Custom");
+            existingModes.add("Custom");
+          } catch {
+            warnings.add("Plan mode limit reached; Custom mode skipped.");
+          }
+        }
+
         // Map mode names to mode IDs
         for (const mode of colorCollection.modes) {
           if (mode.name === "Light") modeIds.set("light", mode.modeId);
           else if (mode.name === "Dark") modeIds.set("dark", mode.modeId);
           else if (mode.name === "Custom") modeIds.set("custom", mode.modeId);
+        }
+        // Fallback so single-mode collections remain usable if renaming was unsupported.
+        if (modeIds.size === 0 && colorCollection.modes[0]) {
+          const primaryKey = needsLight ? "light" : needsDark ? "dark" : "custom";
+          modeIds.set(primaryKey, colorCollection.modes[0].modeId);
         }
         if (
           typeof figma.variables.getLocalVariablesAsync === "function"
@@ -283,7 +318,7 @@ export async function applyDesignSystem(
     }
     const node = nodes[idx];
     if (node.removed) continue;
-    if(colorCollection&&node.type==="FRAME"&&typeof node.setBoundVariable==="function"){
+    if(colorCollection&&(node.type==="FRAME"||node.type==="COMPONENT")&&typeof node.setBoundVariable==="function"){
       for(const field of ["paddingTop","paddingLeft","paddingRight","paddingBottom","itemSpacing","topLeftRadius","topRightRadius","bottomLeftRadius","bottomRightRadius"] as const){
        const value=node[field]
        if(!Number.isFinite(value)||value<=0)continue
@@ -809,8 +844,8 @@ export async function extractComponentsAcrossRoots(
       const variantEntries = Array.from(variantGroups.entries());
       const [firstVarSig, firstVariantGroup] = variantEntries[0];
       const master = firstVariantGroup[0];
-      const expected = visualSignature(master);
-      if (!expected || !nodeAlive(master)) continue;
+      const masterExpected = visualSignature(master);
+      if (!masterExpected || !nodeAlive(master)) continue;
       const parent = master.parent;
       if (!parent) continue;
       try {
@@ -847,12 +882,17 @@ export async function extractComponentsAcrossRoots(
           }
         }
 
-        const staged: [FrameNode, ComponentNode | InstanceNode][] = [[master, comp]];
+        const staged: [FrameNode, ComponentNode | InstanceNode, string][] = [
+          [master, comp, masterExpected],
+        ];
 
         // For each other variant group, create instances with variant properties
         for (const [varSig, group] of variantEntries.slice(1)) {
           for (const dup of group) {
             if (opts.cancel?.()) throw Error("Import cancelled.");
+            if (!nodeAlive(dup)) throw Error("Source node was replaced");
+            const dupExpected = visualSignature(dup);
+            if (!dupExpected) throw Error("Could not capture variant signature");
             const inst = comp.createInstance();
             created.push(inst);
             opts.tx?.nodes.push(inst);
@@ -875,12 +915,12 @@ export async function extractComponentsAcrossRoots(
               // Ignore
             }
 
-            staged.push([dup, inst]);
+            staged.push([dup, inst, dupExpected]);
           }
         }
 
         // Replace all duplicates with instances
-        for (const [src, dst] of staged) {
+        for (const [src, dst, expectedSig] of staged) {
           if (!nodeAlive(src)) throw Error("Source node was replaced");
           const p = src.parent!;
           const index = p.children.indexOf(src);
@@ -893,13 +933,13 @@ export async function extractComponentsAcrossRoots(
             dst.x = src.x;
             dst.y = src.y;
           }
-          if (visualSignature(dst) !== expected) throw Error("Appearance changed during conversion");
+          if (visualSignature(dst) !== expectedSig) throw Error("Appearance changed during conversion");
         }
         for (const [src, dst] of staged) {
           opts.onReplace?.(src, dst);
           if (nodeAlive(src)) src.remove();
         }
-        instancesCreated += identityGroup.length;
+        instancesCreated += staged.length - 1;
         componentsCreated++;
         variantsCreated += variantEntries.length - 1; // additional variants beyond base
       } catch (err) {

@@ -4,12 +4,14 @@ import { createServer } from "node:http";
 import { chromium } from "playwright";
 import { build } from "esbuild";
 import { plugin } from "./contract.mjs";
+import { decodeFigmaData, parseClipboardHtml } from "@figit/fig-kiwi";
+import { conicTransform } from "../shared/gradient.ts";
 
 async function compileExtension() {
   const result = await build({
     stdin: {
       contents:
-        'export { captureSelection } from "./extension/capture"; export { settleForCapture } from "./extension/wait";',
+        'export { captureSelection } from "./extension/capture"; export { settleForCapture } from "./extension/wait"; export { buildFigmaClipboardPayload } from "./shared/figma-kiwi";',
       resolveDir: process.cwd(),
     },
     bundle: true,
@@ -34,6 +36,52 @@ const flatten = (node, out = []) => {
   for (const child of node.children || []) flatten(child, out);
   return out;
 };
+
+test("synthetic regression: both transfers keep centered document content and anchored header rows", async t => {
+  const server = await serve(`<!doctype html><style>
+    html{background:#eee}
+    body{width:480px;max-width:100%;box-sizing:border-box;margin:0 auto;padding:20px;font:16px/24px Arial}
+    header{padding:10px;display:flow-root}
+    header div{float:left;width:130px;height:60px}
+    nav{float:right;margin-top:12px;width:180px;height:30px}
+    p{margin:16px 0}
+  </style><header><div>Brand</div><nav>Navigation</nav></header><p>Centered paragraph</p>`);
+  t.after(() => server.server.close());
+  const browser = await chromium.launch({channel:"chromium"});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(server.url);
+  await page.addScriptTag({content: await compileExtension()});
+  for (const width of [1920,768,853,390]) {
+    await page.setViewportSize({width,height:917});
+    const {capture,html,expected} = await page.evaluate(async () => {
+      const capture = await Q.captureSelection([document.body],new AbortController().signal,()=>{},false,{depth:"quick",settle:false});
+      return {capture,html:Q.buildFigmaClipboardPayload(capture).html,expected:document.querySelector("p").getBoundingClientRect().left};
+    });
+    assert.equal(capture.root.box.w,width);
+    assert.equal(capture.root.paint.a,1);
+    assert.equal(capture.root.paint.r,238/255);
+    const nodes=decodeFigmaData(parseClipboardHtml(html).fig).message.nodeChanges;
+    const key=g=>g.sessionID+"/"+g.localID;
+    const index=new Map(nodes.map(n=>[key(n.guid),n]));
+    let x=0;
+    for(let n=nodes.find(n=>n.textData?.characters==="Centered paragraph");n;n=n.parentIndex&&index.get(key(n.parentIndex.guid)))
+      x+=n.transform?.m02??0;
+    assert.equal(x,expected);
+    assert.ok(nodes.some(n=>n.stackMode==="HORIZONTAL"&&n.stackWrap==="WRAP"));
+    const p=plugin();
+    await p.send({type:"import",mode:"smart",raw:"TO-FIGMA/1 "+JSON.stringify(capture),confirmed:true});
+    const [root]=p.figma.currentPage.children;
+    assert.equal(root.layoutMode,"VERTICAL");
+    let actual=0;
+    for(let n=p.nodes.find(n=>n.characters==="Centered paragraph");n!==root;n=n.parent)actual+=n.x;
+    assert.equal(actual,expected);
+    const row=p.nodes.find(n=>n.layoutWrap==="WRAP");
+    assert.equal(row.primaryAxisAlignItems,"SPACE_BETWEEN");
+    assert.equal(row.layoutSizingHorizontal,"FILL");
+    assert.equal(row.layoutSizingVertical,"HUG");
+  }
+});
 
 async function importBundle(capture) {
   const recorder = plugin({ availableFonts: ["Inter", "Arial"] });
@@ -370,4 +418,273 @@ test("skeleton class tokens are detected the same way by settle waiting and capt
       assert.equal(out.status, "complete", `${label}: status must stay complete`);
     }
   }
+});
+
+test("conic gradients keep from-angle and position in plugin and clipboard paints", { timeout: 90000 }, async (t) => {
+  const server = await serve(`<!doctype html><style>
+    body { margin: 0; }
+    main { width: 80px; height: 40px; background: conic-gradient(from 200deg at 25% 75%, rgb(255, 0, 0) 0deg, rgb(0, 0, 255) 360deg); }
+  </style><main></main>`);
+  t.after(() => server.server.close());
+  const script = await compileExtension();
+  const browser = await chromium.launch({ channel: "chromium", headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 700, height: 500 } });
+  await page.goto(server.url + "/", { waitUntil: "load" });
+  await page.addScriptTag({ content: script });
+  const { capture, quick } = await page.evaluate(async () => {
+    const capture = await Q.captureSelection(
+      [document.body],
+      new AbortController().signal,
+      () => {},
+      false,
+      { depth: "quick", fullPage: true, settle: false },
+    );
+    return { capture, quick: Q.buildFigmaClipboardPayload(capture).html };
+  });
+  const main = flatten(capture.root).find((layer) => layer.name === "main");
+  assert.equal(main?.gradient?.type, "conic");
+  assert.equal(main.gradient.angle, 200);
+  assert.ok(Math.abs(main.gradient.conic?.cx - 0.25) < 1e-6, JSON.stringify(main.gradient.conic));
+  assert.ok(Math.abs(main.gradient.conic?.cy - 0.75) < 1e-6, JSON.stringify(main.gradient.conic));
+
+  const expected = conicTransform(main.gradient, 80, 40);
+  const recorder = plugin({ availableFonts: ["Inter", "Arial"] });
+  await recorder.send({
+    type: "import",
+    channel: "qa",
+    requestId: "conic-native",
+    raw: "TO-FIGMA/1 " + JSON.stringify(capture),
+    mode: "smart",
+    confirmed: true,
+  });
+  assert.equal(recorder.messages.at(-1).done, true, recorder.messages.at(-1).status);
+  const native = recorder.nodes.find(
+    (node) => !node.removed && node.fills?.some((paint) => paint.type === "GRADIENT_ANGULAR"),
+  );
+  assert.ok(native, "plugin must paint an angular gradient");
+  const fill = native.fills.find((paint) => paint.type === "GRADIENT_ANGULAR");
+  for (let row = 0; row < 2; row++)
+    for (let col = 0; col < 3; col++)
+      assert.ok(
+        Math.abs(fill.gradientTransform[row][col] - expected[row][col]) < 1e-6,
+        `native transform ${JSON.stringify(fill.gradientTransform)} != ${JSON.stringify(expected)}`,
+      );
+
+  // The CSS from-angle ray must land on Figma's 0-radian (+x) gradient ray.
+  const [cx, cy] = [main.gradient.conic.cx, main.gradient.conic.cy];
+  const theta = (200 * Math.PI) / 180;
+  // A physical ray on the 80x40 box converted back to unit-square coordinates.
+  const point = [cx + (4 * Math.sin(theta)) / 80, cy - (4 * Math.cos(theta)) / 40];
+  const [m00, m01, m02] = fill.gradientTransform[0];
+  const [m10, m11, m12] = fill.gradientTransform[1];
+  const gx = m00 * point[0] + m01 * point[1] + m02;
+  const gy = m10 * point[0] + m11 * point[1] + m12;
+  assert.ok(Math.abs(gy - 0.5) < 1e-6, `from-angle ray y ${gy}`);
+  assert.ok(gx > 0.5, `from-angle ray x ${gx}`);
+
+  const quickNodes = decodeFigmaData(parseClipboardHtml(quick).fig).message.nodeChanges;
+  const quickPaint = quickNodes
+    .find((node) => node.fillPaints?.some((paint) => paint.type === "GRADIENT_ANGULAR"))
+    ?.fillPaints.find((paint) => paint.type === "GRADIENT_ANGULAR");
+  assert.ok(quickPaint, "quick clipboard must include the angular gradient");
+  const quickTransform = quickPaint.transform;
+  assert.ok(Math.abs(quickTransform.m00 - expected[0][0]) < 1e-6);
+  assert.ok(Math.abs(quickTransform.m01 - expected[0][1]) < 1e-6);
+  assert.ok(Math.abs(quickTransform.m02 - expected[0][2]) < 1e-6);
+  assert.ok(Math.abs(quickTransform.m10 - expected[1][0]) < 1e-6);
+  assert.ok(Math.abs(quickTransform.m11 - expected[1][1]) < 1e-6);
+  assert.ok(Math.abs(quickTransform.m12 - expected[1][2]) < 1e-6);
+});
+
+test("fixed toast in a zero-height notifications wrapper keeps compact viewport geometry", { timeout: 90000 }, async (t) => {
+  const server = await serve(`<!doctype html><style>
+    body { margin: 0; font: 16px Arial, sans-serif; }
+    main { height: 1600px; background: #eee; }
+    section { height: 0; }
+    ol { position: fixed; right: 24px; bottom: 24px; width: 400px; height: 202px; margin: 0; padding: 0; list-style: none; background: #fff; }
+    li { padding: 16px; }
+  </style><main>Long page content</main><section aria-label="Notifications alt+T"><ol><li>We use cookies</li></ol></section>`);
+  t.after(() => server.server.close());
+  const script = await compileExtension();
+  const browser = await chromium.launch({ channel: "chromium", headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
+  await page.goto(server.url + "/", { waitUntil: "load" });
+  await page.addScriptTag({ content: script });
+  const capture = await page.evaluate(async () =>
+    Q.captureSelection(
+      [document.body],
+      new AbortController().signal,
+      () => {},
+      false,
+      { depth: "quick", fullPage: true, settle: false },
+    ),
+  );
+  const wrapper = flatten(capture.root).find((layer) => layer.name === "Notifications alt+T");
+  assert.ok(wrapper, "notifications wrapper must be captured");
+  assert.ok(
+    Math.abs(wrapper.box.y - 474) < 0.6,
+    `wrapper should anchor at the fixed toast, got ${JSON.stringify(wrapper.box)}`,
+  );
+  assert.ok(
+    wrapper.box.h <= 203 && wrapper.box.h > 200,
+    `wrapper must stay toast-sized instead of spanning the page: ${JSON.stringify(wrapper.box)}`,
+  );
+  assert.equal(wrapper.positioning, "static", "wrapper positioning must survive capture");
+  const toast = flatten(wrapper).find((layer) => layer.name === "ol");
+  assert.ok(toast, "toast list must stay inside the wrapper");
+  assert.equal(toast.positioning, "fixed");
+  assert.ok(Math.abs(toast.box.x - 476) < 0.6, JSON.stringify(toast.box));
+  assert.ok(Math.abs(toast.box.y) < 0.6, JSON.stringify(toast.box));
+  assert.ok(flatten(wrapper).some((layer) => layer.text?.value === "We use cookies"));
+});
+
+test("a hidden zero-size sibling does not steal the top-bar snapshot or duplicate it", { timeout: 90000 }, async (t) => {
+  const server = await serve(`<!doctype html><style>
+    body { margin: 0; font: 16px Arial, sans-serif; }
+    .bar { height: 25px; background: rgb(236, 236, 238); }
+    .spacer { height: 64px; }
+    section { height: 600px; }
+  </style><body>
+    <div hidden></div>
+    <div class="bar" aria-hidden="true"></div>
+    <header style="position: sticky; top: 0; height: 69px; background: #fff">Head</header>
+    <main>${Array.from({ length: 8 }, (_, i) => `<section>Section ${i}</section><div class="spacer"></div>`).join("")}</main>
+    <footer style="height: 300px">Foot</footer>
+  </body>`);
+  t.after(() => server.server.close());
+  const script = await compileExtension();
+  const browser = await chromium.launch({ channel: "chromium", headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+  await page.goto(server.url + "/", { waitUntil: "load" });
+  await page.addScriptTag({ content: script });
+  const capture = await page.evaluate(async () =>
+    Q.captureSelection(
+      [document.body],
+      new AbortController().signal,
+      () => {},
+      false,
+      { depth: "deep", fullPage: true, maxScrollDurationMs: 15000, maxScrollSteps: 64 },
+    ),
+  );
+  const bars = capture.root.children.filter(
+    (layer) => layer.kind === "frame" && layer.box.y === 0 && Math.abs(layer.box.h - 25) < 0.6,
+  );
+  assert.equal(bars.length, 1, `top bar must appear once: ${JSON.stringify(bars.map((b) => b.box))}`);
+  assert.equal(bars[0].box.w, 900);
+});
+
+test("data-settle sections wait for their reveal transition before snapshotting", { timeout: 90000 }, async (t) => {
+  const server = await serve(`<!doctype html><style>
+    body { margin: 0; font: 16px Arial, sans-serif; }
+    [data-settle="armed"] .settle-item { opacity: 0; }
+    [data-settle="in"] .settle-item { opacity: 1; transition: opacity .2s linear; }
+  </style>
+  <div style="height:1000px">Intro</div>
+  <section data-settle="armed" style="height:500px">
+    <div class="settle-item" data-settle-item style="padding:16px;font:20px Arial">FAQ question label</div>
+  </section>
+  <div style="height:700px">End</div>
+  <script>
+    const io = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        setTimeout(() => {
+          entry.target.setAttribute("data-settle", "in");
+          io.unobserve(entry.target);
+        }, 320);
+      }
+    }, { threshold: 0.25 });
+    document.querySelectorAll('[data-settle="armed"]').forEach((el) => io.observe(el));
+  </script>`);
+  t.after(() => server.server.close());
+  const script = await compileExtension();
+  const browser = await chromium.launch({ channel: "chromium", headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+  await page.goto(server.url + "/", { waitUntil: "load" });
+  await page.addScriptTag({ content: script });
+  const capture = await page.evaluate(async () =>
+    Q.captureSelection(
+      [document.body],
+      new AbortController().signal,
+      () => {},
+      false,
+      { depth: "deep", fullPage: true, maxScrollDurationMs: 15000, maxScrollSteps: 64 },
+    ),
+  );
+  const texts = flatten(capture.root)
+    .filter((layer) => layer.kind === "text")
+    .map((layer) => layer.text.value);
+  assert.ok(
+    texts.some((value) => value.includes("FAQ question label")),
+    `armed section text must survive the reveal: ${JSON.stringify(texts)}`,
+  );
+  assert.doesNotMatch(capture.warnings.join("\n"), /Lazy scroll budget|Scroll duration limit/);
+  assert.equal(capture.meta.status, "complete");
+});
+
+test("mobile full-page captures preserve html, body, gradient, and default canvas backgrounds even when content overflows", { timeout: 90000 }, async (t) => {
+  const script = await compileExtension();
+  const browser = await chromium.launch({ channel: "chromium", headless: true });
+  t.after(() => browser.close());
+
+  const runMobile = async (html) => {
+    const server = await serve(html);
+    t.after(() => server.server.close());
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    try {
+      await page.goto(server.url + "/", { waitUntil: "load" });
+      await page.addScriptTag({ content: script });
+      return await page.evaluate(async () =>
+        Q.captureSelection(
+          [document.body],
+          new AbortController().signal,
+          () => {},
+          false,
+          { depth: "deep", fullPage: true, maxScrollDurationMs: 5000 },
+        ),
+      );
+    } finally {
+      await page.close();
+    }
+  };
+
+  // 1. Mobile body with margin + horizontal overflow beyond 390px keeps opaque Canvas fill.
+  const marginOverflow = await runMobile(
+    '<!doctype html><html><body style="margin:8px;min-width:420px"><p>Overflowing mobile</p></body></html>',
+  );
+  assert.equal(marginOverflow.root.paint.a, 1, "inset overflowing mobile root must have an opaque background fill");
+  const p = plugin({ availableFonts: ["Inter", "Arial"] });
+  await p.send({
+    type: "import",
+    channel: "qa",
+    requestId: "qa-mobile-bg",
+    raw: "TO-FIGMA/1 " + JSON.stringify(marginOverflow),
+    mode: "smart",
+    confirmed: true,
+  });
+  const done1 = p.messages.at(-1);
+  assert.equal(done1.done, true, done1.status);
+  assert.ok(p.figma.currentPage.children[0].fills.length > 0, "Figma root frame receives background fill");
+
+  // 2. HTML background color with transparent overflowing body is preserved.
+  const htmlBgOverflow = await runMobile(
+    '<!doctype html><html style="background:#f0f0f2"><body style="margin:0"><div style="width:440px">Wide</div></body></html>',
+  );
+  assert.ok(
+    Math.abs(htmlBgOverflow.root.paint.r - 240 / 255) < 0.02 && htmlBgOverflow.root.paint.a === 1,
+    `html background color must survive mobile overflow: ${JSON.stringify(htmlBgOverflow.root.paint)}`,
+  );
+
+  // 3. HTML CSS linear-gradient propagates when body has no background.
+  const htmlGrad = await runMobile(
+    '<!doctype html><html style="background:linear-gradient(135deg,#ffffff,#dddddd)"><body style="margin:0"><div>Gradient</div></body></html>',
+  );
+  assert.ok(
+    htmlGrad.root.gradient || (htmlGrad.root.gradientUnderlays && htmlGrad.root.gradientUnderlays.length > 0),
+    "html CSS gradient must propagate onto root frame",
+  );
 });

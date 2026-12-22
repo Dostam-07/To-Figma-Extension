@@ -8,8 +8,8 @@ export type ViewportPreset = {
 };
 
 export const VIEWPORT_PRESETS: readonly ViewportPreset[] = [
-  { id: "large-desktop", label: "Large desktop", width: 1920, height: 1080 },
-  { id: "desktop", label: "Desktop / Web", width: 1440, height: 900 },
+  { id: "large-desktop", label: "Large desktop", width: 2560, height: 1440 },
+  { id: "desktop", label: "Desktop / Web", width: 1920, height: 1080 },
   { id: "laptop", label: "Laptop", width: 1280, height: 800 },
   {
     id: "tablet-landscape",
@@ -73,11 +73,14 @@ export function viewportRequest(
     const n = Math.round(Number(v));
     return Number.isFinite(n) && n >= 240 && n <= 3840 ? n : fallback;
   };
+  if (width === 0 && height === 0) {
+    return { id, label, width: 0, height: 0 };
+  }
   return {
     id,
     label,
-    width,
-    height,
+    width: clamp(width, 1920),
+    height: clamp(height, 1080),
   };
 }
 
@@ -85,7 +88,7 @@ export function viewportKind(id: string): ViewportKind {
   return VIEWPORT_KIND[id] ?? "desktop";
 }
 
-/** "Desktop / Web · 1440 × 900", or "Current viewport · 1280 × 800" when the request has no fixed size. */
+/** "Desktop / Web · 1920 × 1080", or "Current viewport · 1280 × 800" when the request has no fixed size. */
 export function viewportSummary(request: {
   label: string;
   width: number;

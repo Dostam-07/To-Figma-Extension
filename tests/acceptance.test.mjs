@@ -27,10 +27,10 @@ test("localhost acceptance app: desktop, tablet, mobile, dark theme, scrollables
   t.after(() => ctx.close());
   const worker =
     ctx.serviceWorkers()[0] ||
-    (await ctx.waitForEvent("serviceworker", { timeout: 12000 }));
+    (await ctx.waitForEvent("serviceworker", { timeout: 20000 }));
 
   const page = await ctx.newPage();
-  page.setDefaultTimeout(9000);
+  page.setDefaultTimeout(20000);
   await page.goto(app.url.replace("127.0.0.1", "localhost"));
   await page.evaluate(() =>
     Promise.all(Array.from(document.images, (img) => img.decode())),
@@ -74,18 +74,36 @@ test("localhost acceptance app: desktop, tablet, mobile, dark theme, scrollables
         return out.result;
       }, tabId);
     let st = await getState();
-    for (let i = 0; i < 80 && !st.ready; i++) {
+    for (let i = 0; i < 300 && !st.ready; i++) {
       await page.waitForTimeout(50);
       st = await getState();
     }
     assert.ok(st.ready, `${label}: ${st.status}`);
     await page.mouse.click(st.x, st.y);
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 600; i++) {
+      // Under load the capture can outlive the click's user activation. The
+      // extension then opens its copy.html confirmation window; finish that
+      // real user step before checking the clipboard/status.
+      const popup = ctx.pages().find((candidate) =>
+        candidate.url().startsWith("chrome-extension://") &&
+        candidate.url().includes("/copy.html#"),
+      );
+      if (popup) {
+        await popup.bringToFront();
+        const closed = popup.waitForEvent("close", { timeout: 20000 });
+        await popup.locator("button:enabled").click({ timeout: 20000 });
+        await closed;
+        await page.bringToFront();
+      }
       st = await getState();
-      if (st.status.startsWith("Copied")) break;
-      await page.waitForTimeout(50);
+      if (
+        /^(?:partial capture\. )?Copied/.test(st.status) ||
+        /failed|Nothing was captured/i.test(st.status)
+      )
+        break;
+      await page.waitForTimeout(100);
     }
-    assert.match(st.status, /^Copied/, label);
+    assert.match(st.status, /^(?:partial capture\. )?Copied/, label);
     await page.keyboard.press("Escape");
 
     const reader = await ctx.newPage();

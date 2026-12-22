@@ -8,7 +8,7 @@ export function constructLayouts(mappings: Mappings, warnings: Set<string>) {
   for (const mapping of [...mappings.values()].reverse()) {
     const { node, source, stack } = mapping.inner ?? mapping;
     const { grid } = mapping;
-    if (source.kind !== "frame" || node.type !== "FRAME") continue;
+    if (source.kind !== "frame" || (node.type !== "FRAME" && node.type !== "COMPONENT")) continue;
     if (grid) {
       try {
         node.layoutMode = "GRID";
@@ -84,6 +84,66 @@ export function constructLayouts(mappings: Mappings, warnings: Set<string>) {
   }
 }
 
+/**
+ * Figma rounds a fractional line box up to whole pixels. With browser zoom,
+ * even one short row per table cell can accumulate a multi-pixel shift.
+ * Preserve the native text and Hug sizing. Use existing vertical whitespace
+ * only for measured rounding, never for new lines, clipping or arbitrary drift.
+ */
+export function balanceLineRounding(mappings: Mappings) {
+  const rounding = new Map<Layer, number>();
+  for (const { source, node, stack } of [...mappings.values()].reverse()) {
+    if (node.removed || source.floating || source.scroll) continue;
+    // Intrinsic labels also round out to whole pixels. A row of individually
+    // padded labels otherwise pushes the last link beyond its measured edge.
+    if (stack && (node.type === "FRAME" || node.type === "COMPONENT") && node.layoutSizingHorizontal === "HUG" &&
+        source.children.length === 1 && !source.clip && node.paddingRight > 0) {
+      const label = source.children[0];
+      const text = mappings.get(label)?.node;
+      const dx = node.width - source.box.w;
+      if (label.kind === "text" && !label.floating && text?.type === "TEXT" &&
+          text.textAutoResize === "WIDTH_AND_HEIGHT" && text.characters === label.text.value &&
+          dx > 0.01 && dx < 1 && node.paddingRight >= dx &&
+          Math.abs(text.width - Math.ceil(label.box.w)) < 0.01 &&
+          Math.abs(text.width - label.box.w - dx) < 0.05)
+        node.paddingRight -= dx;
+    }
+    const extra = node.height - source.box.h;
+    if (extra <= 0.01) continue;
+    if (source.kind === "text" && node.type === "TEXT") {
+      if (node.characters !== source.text.value || node.textAutoResize === "NONE") continue;
+      const line = source.text.line;
+      const lines = Math.round(source.box.h / line);
+      if (lines > 0 && Math.abs(lines * line - source.box.h) < 0.1 &&
+          (Math.abs(node.height - Math.ceil(lines * line)) < 0.1 ||
+           Math.abs(node.height - lines * Math.ceil(line)) < 0.1) && extra <= lines)
+        rounding.set(source, extra);
+      continue;
+    }
+    if (!stack || stack.wrapGap !== undefined || (node.type !== "FRAME" && node.type !== "COMPONENT") ||
+        node.layoutSizingVertical !== "HUG" || source.clip) continue;
+    const children = source.children.filter(c => !c.floating);
+    const budget = children.reduce((sum, c) => sum + (rounding.get(c) ?? 0), 0);
+    if (!budget || extra > budget + 0.05) continue;
+    // Pay back rounding locally before it can move subsequent rows.
+    let remaining = extra;
+    const bottom = Math.min(remaining, node.paddingBottom);
+    if (bottom > 0) node.paddingBottom -= bottom;
+    remaining -= bottom;
+    if (remaining > 0.01 && stack.axis === "column" && children.length > 1 &&
+        stack.main === "start" && node.itemSpacing > 0) {
+      const perGap = Math.min(node.itemSpacing, remaining / (children.length - 1));
+      node.itemSpacing -= perGap;
+      remaining -= perGap * (children.length - 1);
+    }
+    if (remaining > 0.01 && remaining < 1 && node.paddingTop >= remaining) {
+      node.paddingTop -= remaining;
+      remaining = 0;
+    }
+    if (remaining > 0.01) rounding.set(source, remaining);
+  }
+}
+
 /** Two bottom-up passes cover reflow from measured children into native ancestors. */
 export function repairReflow(mappings: Mappings) {
   const repaired = new Set<Layer>();
@@ -91,7 +151,7 @@ export function repairReflow(mappings: Mappings) {
   for (let pass = 0; pass < 2; pass++) {
     let changed = false;
     for (const { node, source, stack } of frames) {
-      if (source.kind !== "frame" || node.type !== "FRAME" || node.removed || source.scroll) continue;
+      if (source.kind !== "frame" || (node.type !== "FRAME" && node.type !== "COMPONENT") || node.removed || source.scroll) continue;
       if (stack?.axis === "row" && stack.wrapGap === undefined) {
         const items = (stack.order ?? source.children).filter(child => !child.floating);
         // An intrinsic label can exceed the usable row after font substitution.
@@ -157,7 +217,10 @@ export function repairReflow(mappings: Mappings) {
         }
         continue;
       }
-      // Handle document flow vertical reflow AND Auto Layout parent resizing
+      // Figma already reflows Hug stacks. Even a tiny manual resize (for
+      // example a fractional table-cell inset) switches Hug back to Fixed.
+      if (stack && node.layoutSizingVertical === "HUG") continue;
+      // Repair measured or otherwise non-hugging parents.
       if (items.some((child, i) => i > 0 && child.box.y < items[i - 1].box.y + items[i - 1].box.h - 0.1))
         continue;
       let growth = 0;

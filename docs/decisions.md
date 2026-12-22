@@ -1,5 +1,25 @@
 # Engineering decisions
 
+## Responsive page geometry and import placement
+
+Keep the browser viewport and the document body in distinct coordinate systems when the body is
+inset. Preserve the measured scrollbar gutter. The requested width belongs to the outer frame.
+Use a native wrapping row for two opposite-edge items only when their measured positions support
+it. Let Figma resize Hug frames. An explicit resize can silently turn a Hug cell into a fixed cell.
+Absorb measured line rounding in existing whitespace only. Keep the 2 px warning limit.
+
+A multi-size job uses the plugin transfer for that job without overwriting the preferred single-size
+route. Failed embedding never authorizes an automatic size substitution. Count inaccessible frames
+from the retained tree after bounded retries. Place a new import clear of existing top-level bounds.
+
+## Zero-height wrappers, hidden siblings and reveal waits
+
+A zero-size wrapper uses child bounds on its empty axis so fixed/floating descendants do not stretch it across the page, while its positioning and identity are still recorded. Hidden or excluded children never match a retained snapshot, and a signature/key fallback never matches a live source still inside the captured subtree. Capture waits for `data-settle="armed"` items like other entrance reveals. Conic gradients map their CSS clockwise-from-top angle and center into Figma's clockwise-from-right angular space, including box aspect.
+
+## Visible-area import drift
+
+Keep the 2 px tolerance for unexplained geometry changes. For a complete visible-area capture, the renderer can account for a native text box gaining or losing up to one line and for small intrinsic width differences. It also accounts for changes those boxes produce in native stacks or repaired vertical flow when the measured positions agree. Raw drift stays in the report. Clipping, overflow, overlaps, missing content, and unexplained movement still affect import status.
+
 ## 0.3.19 — root handling, JPEG assets, flat media surfaces and traversal clamping
 
 - **Document roots use the scrollport box.** A zero-height `<body>` with non-visible overflow is legitimate when an absolute/fixed app shell paints the page (YouTube); root elements are exempt from zero-box clipping and take `clientWidth/clientHeight` as a minimum box.

@@ -172,7 +172,10 @@ export async function restore(
       await chrome.tabs.setZoom(channel.tabId, record.zoom);
     const { m } = await live(channel);
     if (
-      !matches({ width: metrics.innerWidth, height: metrics.innerHeight }, m) ||
+      !withinTolerance(
+        { width: metrics.innerWidth, height: metrics.innerHeight },
+        m,
+      ) ||
       (await chrome.tabs.getZoom(channel.tabId)) !== record.zoom
     )
       errors.push("viewport or zoom");
@@ -384,7 +387,7 @@ export async function captureViewports(
           hooks.state(viewport.id, "cancelled");
           continue;
         }
-        const frame = !withinTolerance(wanted, metrics);
+        let frame = !withinTolerance(wanted, metrics);
         if (frame && !request.options.allowFrame) {
           failures[viewport.id] =
             `This window cannot be sized to ${wanted.width} × ${wanted.height} (browser zoom or display limit) and independent page reloads are off. Turn on Reload page in a separate frame and retry.`;
@@ -392,77 +395,154 @@ export async function captureViewports(
           hooks.state(viewport.id, "failed", { reason: failures[viewport.id] });
           continue;
         }
-        const method: CaptureMethod = frame ? "live-iframe" : "live-tab";
+        let method: CaptureMethod = frame ? "live-iframe" : "live-tab";
         let res;
-        surfaceJobs.set(channel.tabId, { channel, requestId: request.sessionId, signal });
+        const runViewportCapture = async (useFrame: boolean) => {
+          surfaceJobs.set(channel.tabId, { channel, requestId: request.sessionId, signal });
+          try {
+            return await send(channel, {
+              type: useFrame ? "capture-iframe-viewport" : "capture-live-tab",
+              width: wanted.width,
+              height: wanted.height,
+              key: channel.key,
+              requestId: request.sessionId,
+              scope: request.scope,
+              options: request.options,
+            });
+          } finally {
+            surfaceJobs.delete(channel.tabId);
+          }
+        };
+        res = await runViewportCapture(frame);
+        // When an independent iframe is blocked (for example X-Frame-Options or
+        // CSP frame-ancestors) on a viewport larger than the monitor, zoom the
+        // tab out temporarily so the live window can still reach the size.
+        let temporaryZoomActive = false;
         try {
-          res = await send(channel, {
-            type: frame ? "capture-iframe-viewport" : "capture-live-tab",
-            width: wanted.width,
-            height: wanted.height,
-            key: channel.key,
-            requestId: request.sessionId,
-            scope: request.scope,
-            options: request.options,
+          if (
+            !signal.aborted &&
+            frame &&
+            !res?.ok &&
+            win.type === "normal" &&
+            restorable
+          ) {
+            const availW = Math.max(600, initial.availableWidth - 20);
+            const availH = Math.max(480, initial.availableHeight - 130);
+            const fitZoom = Math.min(availW / wanted.width, availH / wanted.height);
+            const zoom = Math.max(
+              0.25,
+              Math.min(0.95, Math.floor(fitZoom * 96) / 100),
+            );
+            if (zoom < record.zoom) {
+              try {
+                if (!record.changed) {
+                  record.changed = true;
+                  await saveRestore(record);
+                  if (win.state !== "normal") {
+                    await chrome.windows.update(tab.windowId, { state: "normal" });
+                    await pause(180);
+                  }
+                  record.normal = await chrome.windows.get(tab.windowId);
+                  await saveRestore(record);
+                }
+                await chrome.tabs.setZoom(channel.tabId, zoom);
+                temporaryZoomActive = true;
+                await pause(120);
+                for (let attempt = 0; attempt < 4; attempt++) {
+                  if (signal.aborted) break;
+                  const w = await chrome.windows.get(tab.windowId);
+                  metrics = (await live(channel)).m;
+                  if (withinTolerance(wanted, metrics)) break;
+                  const width = Math.round(
+                    w.width! + (wanted.width - metrics.innerWidth) * zoom,
+                  );
+                  const height = Math.round(
+                    w.height! + (wanted.height - metrics.innerHeight) * zoom,
+                  );
+                  if (width <= 0 || height <= 0) break;
+                  try {
+                    await chrome.windows.update(tab.windowId, { width, height });
+                  } catch {
+                    break;
+                  }
+                  await pause(220);
+                  metrics = (await live(channel)).m;
+                  if (withinTolerance(wanted, metrics)) break;
+                }
+                if (!signal.aborted && withinTolerance(wanted, metrics)) {
+                  const zoomedRes = await runViewportCapture(false);
+                  if (zoomedRes?.ok) {
+                    res = zoomedRes;
+                    frame = false;
+                    method = "live-tab";
+                  }
+                }
+              } catch {
+                /* fall back to the original iframe failure */
+              }
+            }
+          }
+          if (signal.aborted) {
+            cancelled.push(viewport.id);
+            hooks.state(viewport.id, "cancelled");
+            continue;
+          }
+          const after = await live(channel);
+          if (!res?.ok) {
+            const reason = String(res?.error || "Capture failed").replace(/^Error:\s*/, "");
+            failures[viewport.id] = frame && /cannot access live frame|live frame blocked/i.test(reason)
+              ? `Window could not reach ${wanted.width} × ${wanted.height} and the page could not load in a separate frame. Retry in a resizable window or use Current viewport.`
+              : reason;
+            hooks.failed(viewport.id, failures[viewport.id]);
+            hooks.state(viewport.id, "failed", { reason: failures[viewport.id] });
+            continue;
+          }
+          const cap: Capture = res.capture;
+          const meta = cap?.meta;
+          if (
+            !meta ||
+            meta.routeKey !== channel.key ||
+            meta.sourceUrl !== channel.url
+          ) {
+            failures[viewport.id] = "Source page changed during capture";
+            hooks.failed(viewport.id, failures[viewport.id]);
+            hooks.state(viewport.id, "failed", { reason: failures[viewport.id] });
+            continue;
+          }
+          if (
+            meta.viewport?.width === undefined ||
+            meta.viewport?.height === undefined ||
+            (!frame && !withinTolerance(wanted, after.m))
+          ) {
+            failures[viewport.id] =
+              `Measured ${meta.viewport?.width ?? "?"} × ${meta.viewport?.height ?? "?"} instead of ${wanted.width} × ${wanted.height}`;
+            hooks.failed(viewport.id, failures[viewport.id]);
+            hooks.state(viewport.id, "failed", { reason: failures[viewport.id] });
+            continue;
+          }
+          meta.viewportId = viewport.id;
+          meta.requested = { width: viewport.width, height: viewport.height };
+          meta.resolved = { ...wanted };
+          meta.zoom = await chrome.tabs.getZoom(channel.tabId);
+          const result: ViewportResult = {
+            capture: cap,
+            measured: {
+              width: meta.viewport.width,
+              height: meta.viewport.height,
+            },
+            method,
+          };
+          results[viewport.id] = result;
+          hooks.captured(viewport.id, result);
+          hooks.state(viewport.id, meta.status==="truncated" || meta.status==="partial" ? meta.status : "captured", {
+            measured: result.measured,
+            method,
           });
         } finally {
-          surfaceJobs.delete(channel.tabId);
+          if (temporaryZoomActive) {
+            await chrome.tabs.setZoom(channel.tabId, record.zoom).catch(() => {});
+          }
         }
-        if (signal.aborted) {
-          cancelled.push(viewport.id);
-          hooks.state(viewport.id, "cancelled");
-          continue;
-        }
-        const after = await live(channel);
-        if (!res?.ok) {
-          failures[viewport.id] = String(
-            res?.error || "Capture failed",
-          ).replace(/^Error:\s*/, "");
-          hooks.failed(viewport.id, failures[viewport.id]);
-          hooks.state(viewport.id, "failed", { reason: failures[viewport.id] });
-          continue;
-        }
-        const cap: Capture = res.capture;
-        const meta = cap?.meta;
-        if (
-          !meta ||
-          meta.routeKey !== channel.key ||
-          meta.sourceUrl !== channel.url
-        ) {
-          failures[viewport.id] = "Source page changed during capture";
-          hooks.failed(viewport.id, failures[viewport.id]);
-          hooks.state(viewport.id, "failed", { reason: failures[viewport.id] });
-          continue;
-        }
-        if (
-          meta.viewport?.width === undefined ||
-          meta.viewport?.height === undefined ||
-          (!frame && !withinTolerance(wanted, after.m))
-        ) {
-          failures[viewport.id] =
-            `Measured ${meta.viewport?.width ?? "?"} × ${meta.viewport?.height ?? "?"} instead of ${wanted.width} × ${wanted.height}`;
-          hooks.failed(viewport.id, failures[viewport.id]);
-          hooks.state(viewport.id, "failed", { reason: failures[viewport.id] });
-          continue;
-        }
-        meta.viewportId = viewport.id;
-        meta.requested = { width: viewport.width, height: viewport.height };
-        meta.resolved = { ...wanted };
-        meta.zoom = await chrome.tabs.getZoom(channel.tabId);
-        const result: ViewportResult = {
-          capture: cap,
-          measured: {
-            width: meta.viewport.width,
-            height: meta.viewport.height,
-          },
-          method,
-        };
-        results[viewport.id] = result;
-        hooks.captured(viewport.id, result);
-        hooks.state(viewport.id, meta.status==="truncated" || meta.status==="partial" ? meta.status : "captured", {
-          measured: result.measured,
-          method,
-        });
       }
     } finally {
       const outcome = await restore(record);

@@ -4,6 +4,7 @@ import type { FigmaClipboardResult } from "../shared/figma-kiwi";
 import {
   estimateQuickCopyBudget,
   formatCopyCta,
+  transferRouteForSizes,
   type CopySessionState,
 } from "../shared/copy-cta";
 import { renderDockTemplate, attachDockChrome } from "./ui/dock";
@@ -275,7 +276,7 @@ const prefs: Prefs = {
   clipboardMB: 24,
   showAllViewports: false,
   theme: "dark",
-  prefsVersion: 2,
+  prefsVersion: 3,
 };
 
 const breakpoints = discoverBreakpoints();
@@ -301,7 +302,7 @@ function savePrefs() {
   saveTimer = setTimeout(() => {
     saveTimer = undefined;
     void chrome.storage.local
-      .set({ capturePrefs: { ...persisted, prefsVersion: 2 } })
+      .set({ capturePrefs: { ...persisted, prefsVersion: 3 } })
       .catch(() => {});
   }, 180);
 }
@@ -463,8 +464,12 @@ function scopeOf(): Scope {
   return { mode: refs.length > 1 ? "multi" : prefs.scope, targets: refs };
 }
 
+function effectiveCopyMode(): CopyMode {
+  return transferRouteForSizes(prefs.copyMode, selectedViewports().length);
+}
+
 function captureDepth(): "quick" | "deep" {
-  return prefs.copyMode === "plugin" ? "deep" : "quick";
+  return effectiveCopyMode() === "plugin" ? "deep" : "quick";
 }
 
 function privacyOptions() {
@@ -565,17 +570,22 @@ function deriveCopySessionState(): CopySessionState {
   if (captureState) {
     const captured = capturedStates().length;
     const failedCount = captureState.viewports.filter(
-      (v) => v.state === "failed" || v.state === "cancelled",
+      (v) => v.state === "failed",
     ).length;
+    const cancelledCount = captureState.viewports.filter(
+      (v) => v.state === "cancelled",
+    ).length;
+    const missingCount = failedCount + cancelledCount;
     if (!freshSession()) return "stale";
     if (
       captureState.viewports.some(
         (v) => v.state === "partial" || v.state === "truncated",
       ) ||
-      (captured > 0 && failedCount > 0)
+      (captured > 0 && missingCount > 0)
     )
       return "partial";
     if (captured === 0 && failedCount > 0) return "failed";
+    if (captured === 0 && cancelledCount > 0) return "cancelled";
     if (lastTransferSucceeded) return "done";
     return "idle";
   }
@@ -611,7 +621,11 @@ function toggleCopyChip(id: string) {
   const idx = prefs.selected.indexOf(id);
   if (idx >= 0) prefs.selected.splice(idx, 1);
   else prefs.selected.push(id);
-  if (id === "custom") prefs.custom.on = prefs.selected.includes("custom");
+  if (id === "custom") {
+    prefs.custom.on = prefs.selected.includes("custom");
+    const customCheck = shadow.querySelector<HTMLInputElement>("#vp-custom-on");
+    if (customCheck) customCheck.checked = prefs.custom.on;
+  }
   savePrefs();
   renderViewportPopover();
 }
@@ -672,7 +686,9 @@ function updateCopyControls() {
   } else if (prefs.scope === "full") {
     scopeHint.textContent = "Entire scrollable page will be captured.";
   } else {
-    scopeHint.textContent = `Current viewport (${window.innerWidth}×${window.innerHeight}) will be captured.`;
+    scopeHint.textContent = vps.length === 1 && vps[0].id === "current"
+      ? `Current viewport (${window.innerWidth}×${window.innerHeight}) will be captured.`
+      : "Captures the visible area at each selected size.";
   }
 
   // Step 2: route cards & sub-options
@@ -770,12 +786,18 @@ function renderCaptureMenu() {
       : "Pick an element on the page";
 
   const activeDevice = currentDeviceChoice();
-  for (const [choice, id] of [
-    ["desktop", "device-desktop"],
-    ["tablet", "device-tablet"],
-    ["mobile", "device-mobile"],
+  for (const [choice, id, presetId, fallback] of [
+    ["desktop", "device-desktop", "desktop", [1920, 1080]],
+    ["tablet", "device-tablet", "tablet-portrait", [768, 1024]],
+    ["mobile", "device-mobile", "mobile", [390, 844]],
   ] as const) {
-    btn(id).setAttribute("aria-checked", String(activeDevice === choice));
+    const deviceBtn = btn(id);
+    deviceBtn.setAttribute("aria-checked", String(activeDevice === choice));
+    const small = deviceBtn.querySelector("small");
+    if (small) {
+      const [w, h] = prefs.sizes[presetId] ?? fallback;
+      small.textContent = `${w}×${h}`;
+    }
   }
   btn("device-current").setAttribute(
     "aria-pressed",
@@ -879,6 +901,12 @@ function chooseCaptureScope(choice: "page" | "component") {
 }
 
 function renderViewportPopover() {
+  const customOn = shadow.querySelector<HTMLInputElement>("#vp-custom-on");
+  const customW = shadow.querySelector<HTMLInputElement>("#vp-custom-w");
+  const customH = shadow.querySelector<HTMLInputElement>("#vp-custom-h");
+  if (customOn) customOn.checked = prefs.custom.on;
+  if (customW) customW.value = String(prefs.custom.width);
+  if (customH) customH.value = String(prefs.custom.height);
   renderResponsiveCards(
     shadow,
     prefs.showAllViewports,
@@ -984,6 +1012,7 @@ function loadPrefs() {
     .then((state) => {
       const saved = state?.capturePrefs as Partial<Prefs> | undefined;
       if (!saved || typeof saved !== "object" || running) return;
+      let migrated = false;
       if (typeof saved.showAllViewports === "boolean")
         prefs.showAllViewports = saved.showAllViewports;
       if (
@@ -1008,6 +1037,14 @@ function loadPrefs() {
         for (const [id, pair] of Object.entries(saved.sizes))
           if (Array.isArray(pair) && pair.length === 2)
             prefs.sizes[id] = [Number(pair[0]) || 0, Number(pair[1]) || 0];
+      if (
+        (saved.prefsVersion ?? 0) < 3 &&
+        prefs.sizes.desktop?.[0] === 1440 &&
+        prefs.sizes.desktop?.[1] === 900
+      ) {
+        prefs.sizes.desktop = [1920, 1080];
+        migrated = true;
+      }
       if (saved.custom)
         prefs.custom = {
           on: !!saved.custom.on,
@@ -1023,9 +1060,11 @@ function loadPrefs() {
         saved.fontMode === "arial" ||
         (saved.fontMode as string | undefined) === "inter"
       ) {
+        if ((saved.fontMode as string | undefined) === "inter") migrated = true;
         prefs.fontMode = "arial";
         prefs.fontModeExplicit = saved.fontModeExplicit === true;
       } else if (saved.fontMode === "original") {
+        if (saved.fontModeExplicit !== true) migrated = true;
         prefs.fontMode = saved.fontModeExplicit === true ? "original" : "arial";
         prefs.fontModeExplicit = saved.fontModeExplicit === true;
       }
@@ -1052,13 +1091,14 @@ function loadPrefs() {
         prefs.maxScrollDurationMs = Number(saved.maxScrollDurationMs);
       if (Number(saved.maxScrollItems) >= 1)
         prefs.maxScrollItems = Number(saved.maxScrollItems);
-      // Builds before this one stored allowFrame=false by default, which made
-      // multi-size capture fail on displays smaller than 1440 × 900. Migrate
+      // Builds before v2 stored allowFrame=false by default, which made
+      // multi-size capture fail on displays smaller than Desktop. Migrate
       // that legacy default once; a later explicit toggle is preserved.
-      if (saved.prefsVersion === 2) {
+      if ((saved.prefsVersion ?? 0) >= 2) {
         if (typeof saved.allowFrame === "boolean")
           prefs.allowFrame = saved.allowFrame;
       } else {
+        if (saved.allowFrame !== true) migrated = true;
         prefs.allowFrame = true;
       }
       if (typeof saved.mapStates === "boolean")
@@ -1069,8 +1109,10 @@ function loadPrefs() {
         saved.theme === "system"
       )
         prefs.theme = saved.theme;
+      if (migrated) savePrefs();
       renderViewportPopover();
       syncSettingsUi();
+      updateCopyControls();
     })
     .catch(() => {});
 }
@@ -1404,7 +1446,7 @@ function draw() {
     hud.style.display = "none";
   }
   renderMeasureOverlay(active, inspectEl);
-  updateDockStatus(prefs.copyMode);
+  updateDockStatus(effectiveCopyMode());
 }
 
 function scheduleDraw() {
@@ -1471,10 +1513,10 @@ function reportCapture(
         (stage.includes("cancel") ? "cancelled" : "failed"),
       warnings: issues.map(safeIssue),
       clipboard: {
-        format: prefs.copyMode === "quick" ? "text/html" : "text/plain",
+        format: effectiveCopyMode() === "quick" ? "text/html" : "text/plain",
         bytes:
           transfer?.direct?.bytes ??
-          (prefs.copyMode === "plugin"
+          (effectiveCopyMode() === "plugin"
             ? new TextEncoder().encode(captureState?.bundle || payload).length
             : 0),
         focused: document.hasFocus(),
@@ -1750,7 +1792,8 @@ function handleTransferResult(
     const issueCount =
       (activeCap?.warnings.length ?? 0) +
       (res.direct?.result?.warnings.length ?? 0);
-    if (issueCount) parts.push(issueCount + " warnings.");
+    if (issueCount)
+      parts.push(`${issueCount} ${issueCount === 1 ? "warning" : "warnings"}.`);
     if (ti) {
       const skipOp0 = ti.skipped.opacity0 ?? 0;
       const skippedTotal = Object.values(ti.skipped).reduce(
@@ -1918,10 +1961,16 @@ function sessionSummary(): string {
         : `Not captured: ${v.label}`;
     });
   const sizeWord = (n: number) => `screen size${n === 1 ? "" : "s"}`;
+  const allCancelled =
+    done.length === 0 &&
+    state.viewports.length > 0 &&
+    state.viewports.every((v) => v.state === "cancelled");
   const head =
     done.length === 0
-      ? "Capture failed. " +
-        (state.viewports.find((v) => v.reason)?.reason ?? "Capture cancelled.")
+      ? allCancelled
+        ? "Capture cancelled."
+        : "Capture failed. " +
+          (state.viewports.find((v) => v.reason)?.reason ?? "Capture cancelled.")
       : done.length === state.viewports.length
         ? captured.length === done.length
           ? `Captured ${done.length} ${sizeWord(done.length)}.`
@@ -1933,10 +1982,7 @@ function sessionSummary(): string {
 function startSession(mode: "start" | "retry") {
   if (running) return;
   const viewports = selectedViewports();
-  if (prefs.copyMode === "quick" && viewports.length > 1) {
-    showQuickUnsupportedPrompt("");
-    return;
-  }
+  const sessionRoute = effectiveCopyMode();
   if (!viewports.length) {
     toast.show("Select at least one viewport.");
     return;
@@ -2038,8 +2084,19 @@ function startSession(mode: "start" | "retry") {
           undefined,
           message,
         );
+      const offerCurrent = !state.bundle && !cancellationRequested &&
+        state.viewports.some(v => v.state === "failed" && v.reason?.includes("Current viewport")) &&
+        !state.viewports.some(v => v.id === "current");
       toast.show(message, {
         durationMs: 0,
+        ...(offerCurrent ? {
+          secondaryLabel: "Capture current viewport",
+          onSecondaryAction: () => {
+            if (running || captureState !== state || !freshSession()) return;
+            setDeviceChoice("current");
+            triggerPrimaryCopy();
+          },
+        } : {}),
         actionLabel: "Copy diagnostics",
         onAction: () => copyTextSnippet(diagnostic, "diagnostics"),
       });
@@ -2107,7 +2164,11 @@ function startSession(mode: "start" | "retry") {
       if (!header || !chunks.length) {
         state.bundle = "";
         state.complete = false;
-        finish(sessionSummary() || "Capture cancelled.");
+        finish(
+          cancellationRequested
+            ? "Capture cancelled."
+            : sessionSummary() || "Capture cancelled.",
+        );
         return;
       }
       const verified = verifyPayload(chunks, header);
@@ -2139,12 +2200,12 @@ function startSession(mode: "start" | "retry") {
           durationMs: 0,
           actionLabel: "Copy available sizes",
           onAction: () => {
-            if (freshSession()) void executeTransfer(prefs.copyMode, summary);
+            if (freshSession()) void executeTransfer(sessionRoute, summary);
           },
         });
         return;
       }
-      const effectiveRoute: CopyMode = prefs.copyMode;
+      const effectiveRoute: CopyMode = sessionRoute;
       if (effectiveRoute === "quick") {
         if (state.viewports.length > 1) {
           finish();
@@ -3090,7 +3151,7 @@ async function retryIncludingHiddenText() {
   savePrefs();
   if (!target && prefs.scope === "element") return;
   await runCapture(false);
-  if (lastData) await executeTransfer(prefs.copyMode);
+  if (lastData) await executeTransfer(effectiveCopyMode());
 }
 
 async function executeTransfer(kind: CopyMode, summaryPrefix = "") {
@@ -3454,7 +3515,7 @@ btn("vp-all").onclick = () => {
     prefs.selected.length,
     "current",
     ...shown,
-    ...(prefs.showAllViewports && prefs.custom.on ? ["custom"] : []),
+    ...(prefs.custom.on ? ["custom"] : []),
   );
   savePrefs();
   renderViewportPopover();
@@ -3544,17 +3605,13 @@ btn("discard").onclick = () => {
 
 // Unified Copy split action & explicit Copy panel
 const triggerPrimaryCopy = () => {
-  if (prefs.copyMode === "quick" && selectedViewports().length > 1) {
-    showQuickUnsupportedPrompt("");
-    return;
-  }
   // A new Copy reads the live page. Retry, Save and History explicitly use prepared data.
   if (!recordingBase && !recordingVariants.length) {
     captureState = undefined;
     lastData = undefined;
     quickKey = "";
   }
-  void executeTransfer(prefs.copyMode);
+  void executeTransfer(effectiveCopyMode());
 };
 copyPrimary.onclick = (e) => {
   if (!e.isTrusted || running) return;
@@ -4000,7 +4057,7 @@ for (const [id, key] of [
     prefs[key] = el.checked;
     savePrefs();
     updateCopyControls();
-    if (target && prefs.copyMode === "plugin") void runCapture();
+    if (target && effectiveCopyMode() === "plugin") void runCapture();
   });
 }
 for (const [id, key] of [
@@ -4053,31 +4110,44 @@ for (const [element, key, floor] of [
     if (target) void runCapture();
   });
 }
+get<HTMLInputElement>("#vp-custom-on").addEventListener("change", (ev) => {
+  const input = ev.target as HTMLInputElement;
+  prefs.custom.on = input.checked;
+  if (input.checked) {
+    if (!prefs.selected.includes("custom")) prefs.selected.push("custom");
+  } else {
+    const idx = prefs.selected.indexOf("custom");
+    if (idx >= 0) prefs.selected.splice(idx, 1);
+  }
+  savePrefs();
+  reflectViewportSelection();
+});
 for (const [id, key] of [
-  ["#vp-custom-on", "on"],
   ["#vp-custom-w", "width"],
   ["#vp-custom-h", "height"],
 ] as const) {
-  get<HTMLInputElement>(id).addEventListener("change", (ev) => {
-    const input = ev.target as HTMLInputElement;
-    if (key === "on") {
-      prefs.custom.on = input.checked;
-      if (input.checked) {
-        if (!prefs.selected.includes("custom")) prefs.selected.push("custom");
-      } else {
-        const idx = prefs.selected.indexOf("custom");
-        if (idx >= 0) prefs.selected.splice(idx, 1);
-      }
+  const el = get<HTMLInputElement>(id);
+  const applyCustomDim = (clampOnInvalid: boolean) => {
+    const raw = el.valueAsNumber;
+    if (!Number.isFinite(raw)) {
+      if (clampOnInvalid) el.value = String(prefs.custom[key]);
+      return;
     } else {
-      prefs.custom[key] = input.valueAsNumber;
-      if (!prefs.custom.on) {
-        prefs.custom.on = true;
-        if (!prefs.selected.includes("custom")) prefs.selected.push("custom");
-      }
+      const clamped = Math.max(240, Math.min(3840, Math.round(raw)));
+      if (!clampOnInvalid && (raw < 240 || raw > 3840)) return;
+      prefs.custom[key] = clamped;
+      if (clampOnInvalid) el.value = String(clamped);
     }
+    if (!prefs.custom.on) {
+      prefs.custom.on = true;
+      (get("#vp-custom-on") as HTMLInputElement).checked = true;
+    }
+    if (!prefs.selected.includes("custom")) prefs.selected.push("custom");
     savePrefs();
     reflectViewportSelection();
-  });
+  };
+  el.addEventListener("input", () => applyCustomDim(false));
+  el.addEventListener("change", () => applyCustomDim(true));
 }
 for (const [id, key] of [
   ["#sc-select", "select"],

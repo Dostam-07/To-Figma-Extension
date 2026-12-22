@@ -32,7 +32,7 @@ test("Clipboard tab immediately exposes Viewports, Extraction, Font fallback, Ac
   const browser = await chromium.launch({ channel: "chromium", headless: true });
   t.after(() => browser.close());
 
-  const capPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const capPage = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
   const appUrl = app.url.replace("127.0.0.1", "localhost");
   await capPage.goto(appUrl);
   await capPage.evaluate(() =>
@@ -58,7 +58,7 @@ test("Clipboard tab immediately exposes Viewports, Extraction, Font fallback, Ac
   const multiBundle = {
     ...desktopCap,
     variants: [
-      { label: "Desktop", viewport: { width: 1440, height: 900 }, root: desktopCap.root, meta: desktopCap.meta },
+      { label: "Desktop", viewport: { width: 1920, height: 1080 }, root: desktopCap.root, meta: desktopCap.meta },
       { label: "Tablet", viewport: { width: 768, height: 1024 }, root: tabletCap.root, meta: { ...tabletCap.meta, status: "truncated" } },
       { label: "Mobile", viewport: { width: 390, height: 844 }, root: mobileCap.root, meta: mobileCap.meta },
     ],
@@ -97,7 +97,7 @@ test("Clipboard tab immediately exposes Viewports, Extraction, Font fallback, Ac
     "#clip-state-pill",
     "#clip-summary",
     'input.vp[value="Current"]',
-    'input.vp[value="Desktop:1440:900"]',
+    'input.vp[value="Desktop:1920:1080"]',
     'input.vp[value="Tablet:768:1024"]',
     'input.vp[value="Mobile:390:844"]',
     "#vp-custom",
@@ -141,7 +141,7 @@ test("Clipboard tab immediately exposes Viewports, Extraction, Font fallback, Ac
 
   // Pre-configure preferences BEFORE pasting to ensure they survive paste.
   await page.locator('input.vp[value="Current"]').uncheck();
-  await page.locator('input.vp[value="Desktop:1440:900"]').check();
+  await page.locator('input.vp[value="Desktop:1920:1080"]').check();
   await page.locator('input.vp[value="Mobile:390:844"]').check();
   await page.locator("#opt-al").uncheck();
   await page.locator("#opt-ds").check();
@@ -191,7 +191,7 @@ test("Clipboard tab immediately exposes Viewports, Extraction, Font fallback, Ac
   assert.equal(await page.locator("#opt-comp").isChecked(), true);
   assert.equal(await page.locator("#opt-fallback-font").inputValue(), "Roboto");
 
-  // Mobile 390x844 was requested but bundle only captured Desktop 1440x900 -> Missing viewport data warning!
+  // Mobile 390x844 was requested but bundle only captured Desktop 1920x1080 -> Missing viewport data warning!
   assert.equal(await page.locator("#clip-state-pill").textContent(), "Missing viewport data");
   assert.equal(await page.locator("#clip-mismatch").isVisible(), true);
   assert.match(await page.locator("#clip-mismatch").textContent(), /Mobile \(390×844\)/);
@@ -313,7 +313,7 @@ test("Clipboard tab immediately exposes Viewports, Extraction, Font fallback, Ac
   }, { ch: multiSent.channel, reqId: multiSent.requestId });
   await page.locator("#clip-reset").click();
   assert.equal(await page.locator('input.vp[value="Current"]').isChecked(), true);
-  assert.equal(await page.locator('input.vp[value="Desktop:1440:900"]').isChecked(), false);
+  assert.equal(await page.locator('input.vp[value="Desktop:1920:1080"]').isChecked(), false);
   assert.equal(await page.locator("#opt-al").isChecked(), true);
   assert.equal(await page.locator("#opt-ds").isChecked(), false);
   assert.equal(await page.locator("#opt-comp").isChecked(), false);
@@ -336,7 +336,7 @@ test("Clipboard reconstruction settings produce corresponding Figma node, Auto L
 
   const browser = await chromium.launch({ channel: "chromium", headless: true });
   t.after(() => browser.close());
-  const capPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const capPage = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
   await capPage.setContent(`
     <main style="display:flex;gap:16px;padding:24px;background:#f8fafc;font-family:'UnknownBrandFont',sans-serif">
       <article aria-label="Feature card" style="display:flex;flex-direction:column;gap:8px;padding:16px;background:#ffffff;border:1px solid #cbd5e1;border-radius:8px;width:240px">
@@ -362,7 +362,7 @@ test("Clipboard reconstruction settings produce corresponding Figma node, Auto L
   const multiBundle = {
     ...desktopCap,
     variants: [
-      { label: "Desktop", viewport: { width: 1440, height: 900 }, root: desktopCap.root, meta: desktopCap.meta },
+      { label: "Desktop", viewport: { width: 1920, height: 1080 }, root: desktopCap.root, meta: desktopCap.meta },
       { label: "Mobile", viewport: { width: 390, height: 844 }, root: mobileCap.root, meta: mobileCap.meta },
     ],
   };

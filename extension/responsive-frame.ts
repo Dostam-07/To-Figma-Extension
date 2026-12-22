@@ -23,7 +23,9 @@ export async function captureViewportInIframe(
   iframe.setAttribute("data-to-figma-overlay", "");
   iframe.setAttribute("aria-hidden", "true");
   iframe.tabIndex = -1;
-  const hiddenStyle = `position:fixed!important;left:-24000px!important;top:0!important;width:${width}px!important;height:${height}px!important;border:0!important;opacity:0!important;pointer-events:none!important`;
+  const frameSizeGuards =
+    "max-width:none!important;max-height:none!important;min-width:0!important;min-height:0!important;box-sizing:border-box!important;aspect-ratio:auto!important;transform:none!important;zoom:1!important";
+  const hiddenStyle = `position:fixed!important;left:-24000px!important;top:0!important;width:${width}px!important;height:${height}px!important;border:0!important;opacity:0!important;pointer-events:none!important;${frameSizeGuards}`;
   iframe.style.cssText = hiddenStyle;
   const url = location.href;
   let frameLoading = false;
@@ -43,11 +45,14 @@ export async function captureViewportInIframe(
     if (!win || !iframe.contentDocument?.body)
       throw Error("Cannot access live frame");
     signal.throwIfAborted();
+    const origin = location.origin;
+    const pathname = location.pathname;
     const validate = () => {
       if (
-        win.location.href !== url ||
-        win.innerWidth !== width ||
-        win.innerHeight !== height ||
+        win.location.origin !== origin ||
+        win.location.pathname !== pathname ||
+        Math.abs(win.innerWidth - width) > 2 ||
+        Math.abs(win.innerHeight - height) > 2 ||
         location.href !== url
       )
         throw Error("Live frame route or size changed");
@@ -88,19 +93,17 @@ export async function captureViewportInIframe(
         requestAnimationFrame(() => requestAnimationFrame(() => done())),
       );
       const surfaceRect = surface.getBoundingClientRect();
-      const viewW = window.innerWidth;
-      const viewH = window.innerHeight;
-      const stageLeft =
-        surfaceRect.width <= viewW && surfaceRect.right > viewW
-          ? -surfaceRect.left
-          : 0;
-      const stageTop =
-        surfaceRect.height <= viewH && surfaceRect.bottom > viewH
-          ? viewH - surfaceRect.bottom
-          : 0;
+      const viewW = document.documentElement.clientWidth;
+      const viewH = document.documentElement.clientHeight;
+      // Keep the sample clear of native scrollbars and bring both leading
+      // and trailing edges into the drawable area whenever the surface fits.
+      const stageOffset = (start: number, end: number, limit: number) =>
+        end - start > limit ? -start : Math.max(-start, Math.min(0, limit - end));
+      const stageLeft = stageOffset(surfaceRect.left, surfaceRect.right, viewW);
+      const stageTop = stageOffset(surfaceRect.top, surfaceRect.bottom, viewH);
       // The isolated frame normally sits offscreen and transparent. Bring it
       // on screen only long enough for the compositor crop, then restore.
-      iframe.style.cssText = `position:fixed!important;left:${stageLeft}px!important;top:${stageTop}px!important;margin:0!important;width:${width}px!important;height:${height}px!important;border:0!important;opacity:1!important;pointer-events:none!important;z-index:2147483647!important;background:#fff!important`;
+      iframe.style.cssText = `position:fixed!important;left:${stageLeft}px!important;top:${stageTop}px!important;margin:0!important;width:${width}px!important;height:${height}px!important;border:0!important;opacity:1!important;pointer-events:none!important;z-index:2147483647!important;background:#fff!important;${frameSizeGuards}`;
       await new Promise<void>((done) =>
         requestAnimationFrame(() => requestAnimationFrame(() => done())),
       );

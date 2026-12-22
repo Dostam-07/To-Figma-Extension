@@ -253,7 +253,7 @@ test(
     const bundle = JSON.parse(raw.slice(11));
     assert.deepEqual(
       bundle.variants.map((v) => v.viewport.width),
-      [1440],
+      [1920],
     );
     const design = bundle.variants[0];
     const flatten = (n) => [n, ...n.children.flatMap(flatten)];

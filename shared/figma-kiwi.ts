@@ -1,6 +1,8 @@
 import { composeClipboardHtml, encodeFigmaData } from "@figit/fig-kiwi";
 import { sha1 } from "@noble/hashes/sha1";
 import { inferStack, prepareDocumentFlow, type Stack } from "./layout";
+import { conicTransform, gradientsInPaintOrder, radialTransform } from "./gradient";
+import { prepareVisibleViewport } from "./visible-viewport";
 import { semanticLayerName } from "./naming";
 import type { Capture, Color, Gradient, Layer } from "./schema";
 import { sizing, type Sizing } from "./sizing";
@@ -121,11 +123,17 @@ function solidPaint(c: Color | undefined) {
   };
 }
 
-function gradientPaint(g: Gradient | undefined) {
+function gradientPaint(g: Gradient | undefined, width = 1, height = 1) {
   if (!g || !g.stops || g.stops.length < 2) return null;
   const rad = ((g.angle - 90) * Math.PI) / 180;
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
+  const matrix =
+    g.type === "conic"
+      ? conicTransform(g, width, height)
+      : g.type === "radial" && g.radial
+        ? radialTransform(g.radial)
+        : undefined;
   const type =
     g.type === "conic"
       ? "GRADIENT_ANGULAR"
@@ -146,7 +154,10 @@ function gradientPaint(g: Gradient | undefined) {
       },
       position: Math.max(0, Math.min(1, s.position)),
     })),
-    transform: {
+    transform: matrix ? {
+      m00: matrix[0][0], m01: matrix[0][1], m02: matrix[0][2],
+      m10: matrix[1][0], m11: matrix[1][1], m12: matrix[1][2],
+    } : {
       m00: cos,
       m01: -sin,
       m02: 0.5 - cos * 0.5 + sin * 0.5,
@@ -325,8 +336,10 @@ export function buildFigmaClipboardPayload(
     const fills: Array<Record<string, unknown>> = [];
     const base = solidPaint(layer.paint);
     if (base) fills.push(base);
-    const grad = gradientPaint(layer.gradient);
-    if (grad) fills.push(grad);
+    for (const gradient of gradientsInPaintOrder(layer)) {
+      const fill = gradientPaint(gradient, layer.box.w, layer.box.h);
+      if (fill) fills.push(fill);
+    }
     const imgTarget = layer.kind === "image" ? layer : layer.background;
     if (imgTarget && imgTarget.asset != null) {
       const imgPaint = makeImagePaint(imgTarget.asset, imgTarget.fit);
@@ -690,12 +703,19 @@ export function buildFigmaClipboardPayload(
     nodeChanges.push(nc);
 
     const nextParentCtx = stack ? { node: layer, stack, size: sizePolicy } : undefined;
-    layer.children.forEach((child, idx) => {
+    const orderedChildren = stack?.order
+      ? (() => {
+          const ordered = new Set(stack.order);
+          return [...stack.order, ...layer.children.filter((c) => !ordered.has(c))];
+        })()
+      : layer.children;
+    orderedChildren.forEach((child, idx) => {
       emitNode(child, guid, idx, nextParentCtx);
     });
   };
 
-  const flowRoot = wrapLooseText(prepareDocumentFlow(cloneLayerForFlow(capture.root)));
+  const source = prepareVisibleViewport(cloneLayerForFlow(capture.root), capture.meta);
+  const flowRoot = wrapLooseText(prepareDocumentFlow(source));
   emitNode(flowRoot, canvasGuid, 0);
 
   const pasteID =

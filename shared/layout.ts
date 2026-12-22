@@ -156,21 +156,213 @@ function alignTinyDocumentOverlaps(node: Layer): Layer {
  * into an Auto Layout one, so an unchanged tree gains no wrapper layers and no
  * inert sizing modes.
  */
+/**
+ * Group consecutive inline-block / floated siblings that share a horizontal row
+ * inside a block-flow container into a row frame so the parent container can
+ * remain a vertical Auto Layout stack instead of falling back to measured flow.
+ */
+function groupInlineRows(node: Layer): Layer {
+  if (!node.documentFlow || node.scroll || node.gridAutoFlow || node.children.length < 2) {
+    return node;
+  }
+  const items = node.children;
+  const out: Layer[] = [];
+  let changed = false;
+  for (let i = 0; i < items.length;) {
+    const first = items[i];
+    if (first.floating || first.kind === "svg") {
+      out.push(first);
+      i++;
+      continue;
+    }
+    let end = i + 1;
+    let rowTop = first.box.y;
+    let rowBottom = first.box.y + first.box.h;
+    let prevRight = first.box.x + first.box.w;
+    while (end < items.length) {
+      const next = items[end];
+      if (next.floating || next.kind === "svg") break;
+      const overlapY =
+        Math.min(rowBottom, next.box.y + next.box.h) -
+        Math.max(rowTop, next.box.y);
+      const minH = Math.min(rowBottom - rowTop, next.box.h);
+      if (
+        overlapY > Math.max(1, minH * 0.25) &&
+        next.box.x >= prevRight - 0.75
+      ) {
+        rowTop = Math.min(rowTop, next.box.y);
+        rowBottom = Math.max(rowBottom, next.box.y + next.box.h);
+        prevRight = next.box.x + next.box.w;
+        end++;
+      } else {
+        break;
+      }
+    }
+    const run = items.slice(i, end);
+    if (run.length < 2) {
+      out.push(first);
+      i = end;
+      continue;
+    }
+    const left = Math.min(...run.map((c) => c.box.x));
+    const right = Math.max(...run.map((c) => c.box.x + c.box.w));
+    const rowFrame: Layer = {
+      ...spacingFrame(
+        first.name + " · Row",
+        { x: left, y: rowTop, w: right - left, h: rowBottom - rowTop },
+        run.map((c) => ({
+          ...c,
+          box: { ...c.box, x: c.box.x - left, y: c.box.y - rowTop },
+        })),
+        [0, 0, 0, 0],
+      ),
+      flow: "row",
+      documentFlow: undefined,
+    };
+    if (inferStack(rowFrame)) {
+      out.push(rowFrame);
+      changed = true;
+    } else {
+      out.push(...run);
+    }
+    i = end;
+  }
+  return changed ? { ...node, children: out } : node;
+}
+
+/**
+ * When a CSS flex container matches along its main axis (uniform gaps) but
+ * fails Auto Layout due to mixed cross-axis alignment (for example
+ * `align-items: baseline` or `align-self`), wrap only the off-axis children in
+ * padded transparent frames so the flex container becomes native Auto Layout.
+ */
+function alignFlexCrossOffsets(node: Layer): Layer {
+  if (!node.flexDirection || (node.flexWrap && node.flexWrap !== "nowrap") || node.scroll) {
+    return node;
+  }
+  const items = node.children.filter((c) => !c.floating);
+  if (items.length < 2) return node;
+  const row = node.flexDirection.startsWith("row");
+  const [top, right, bottom, left] = node.padding;
+  const side = row ? top : left;
+  const breadth = row ? node.box.h - top - bottom : node.box.w - left - right;
+  if (breadth <= 0) return node;
+  // Negative cross-axis offsets (e.g. negative margin or translateY pull-ups)
+  // cannot be modeled as Auto Layout padding without losing overlap geometry.
+  if (
+    items.some((item) => {
+      const crossStart = row ? item.box.y : item.box.x;
+      const crossSize = row ? item.box.h : item.box.w;
+      return crossStart < side - 0.5 || crossStart + crossSize > side + breadth + 0.5;
+    })
+  ) {
+    return node;
+  }
+  const cells = items.map((item) =>
+    row ? [item.box.x, item.box.y, item.box.w, item.box.h] : [item.box.y, item.box.x, item.box.h, item.box.w],
+  );
+  const gaps = cells.slice(1).map(([x], i) => x - cells[i][0] - cells[i][2]);
+  if (gaps.some((v) => v < -0.1)) return node;
+  const maxGap = Math.max(...gaps);
+  const minGap = Math.min(...gaps);
+  if (maxGap - minGap > 1.5) return node;
+
+  let changed = false;
+  const children = node.children.map((child) => {
+    if (child.floating) return child;
+    const crossStart = row ? child.box.y : child.box.x;
+    const crossSize = row ? child.box.h : child.box.w;
+    const leadPad = Math.max(0, crossStart - side);
+    const trailPad = Math.max(0, side + breadth - (crossStart + crossSize));
+    if (leadPad < 0.5 && trailPad < 0.5) return child;
+    changed = true;
+    if (row) {
+      return spacingFrame(
+        child.name + " · Align",
+        { x: child.box.x, y: side, w: child.box.w, h: breadth },
+        [{ ...child, box: { ...child.box, x: 0, y: leadPad } }],
+        [leadPad, 0, trailPad, 0],
+      );
+    }
+    return spacingFrame(
+      child.name + " · Align",
+      { x: side, y: child.box.y, w: breadth, h: child.box.h },
+      [{ ...child, box: { ...child.box, x: leadPad, y: 0 } }],
+      [0, trailPad, 0, leadPad],
+    );
+  });
+  return changed ? { ...node, children } : node;
+}
+
+// A pair pinned to opposite edges with different baselines needs flexible
+// space between the items. Reproduce each vertical offset as wrapper padding
+// and let Figma wrap the pair when it no longer fits on a single line.
+function edgeAlignedRow(node: Layer): Layer | undefined {
+  if (!node.documentFlow || node.scroll || node.gridAutoFlow || node.flexDirection) return;
+  const items = node.children.filter(child => !child.floating);
+  if (items.length !== 2) return;
+  const [a, b] = items.map(child => child.box);
+  const [, right, , left] = node.padding;
+  if (Math.abs(a.x - left) > 0.75 || Math.abs(b.x + b.w + right - node.box.w) > 0.75 ||
+      a.x + a.w >= b.x || a.y >= b.y + b.h || b.y >= a.y + a.h) return;
+  const aligned = alignFlexCrossOffsets({ ...node, flexDirection: "row" });
+  const row: Layer = {
+    ...aligned, flow: "row", justify: "between", align: "start",
+    flexWrap: "wrap", columnGap: 0, rowGap: 0,
+  };
+  return inferStack(row) ? row : undefined;
+}
+
 export function prepareDocumentFlow(node: Layer): Layer {
   if (node.kind !== "frame") return node;
-  const children = node.children.map(prepareDocumentFlow);
+  const children = node.children.map((child, index) => {
+    const prepared = prepareDocumentFlow(child);
+    // A single inline anchor's DOM rect can cover just the font ink. If the
+    // measured line fits in the following whitespace, reserve it before
+    // computing the parent stack's gaps and trailing padding.
+    const [label] = prepared.children;
+    if (node.documentFlow && prepared.role === "action" && prepared.kind === "frame" &&
+        !prepared.clip && !prepared.floating && !prepared.scroll && prepared.heightPolicy === "auto" &&
+        prepared.children.length === 1 && label.kind === "text" && !label.floating &&
+        label.box.y === 0 && Math.abs(label.box.h - label.text.line) < 0.1 &&
+        label.box.h > prepared.box.h && prepared.padding.every(p => p === 0) &&
+        prepared.paint.a === 0 && !prepared.stroke.width && !prepared.shadows.length &&
+        prepared.box.y + label.box.h <= (node.children[index + 1]?.box.y ?? node.box.h))
+      return { ...prepared, box: { ...prepared.box, h: label.box.h } };
+    return prepared;
+  });
   const base = alignTinyDocumentOverlaps({ ...node, children });
+  const row = edgeAlignedRow(base);
+  if (row) return row;
+  // In-flow flex columns can have unequal measured margins. A zero-size
+  // wrapper containing only fixed descendants is itself outside that flow.
+  if (base.flexDirection === "column" && !base.scroll && !base.gridAutoFlow &&
+      (!base.flexWrap || base.flexWrap === "nowrap") && !inferStack(base)) {
+    const column = documentFlow({ ...base, documentFlow: true }, true);
+    if (inferStack(column)) return column;
+  }
   const planned = documentFlow(base, true);
   if (inferStack(planned)) return planned;
+  const rowGrouped = groupInlineRows(base);
+  if (rowGrouped !== base) {
+    const rowPlanned = documentFlow(rowGrouped, true);
+    if (inferStack(rowPlanned)) return rowPlanned;
+  }
   const detached = detachOverlappingPullups(base);
   if (detached !== base) {
     const detachedFlow = documentFlow(detached, true);
     if (inferStack(detachedFlow)) return detachedFlow;
   }
   const wrapped = marginWrapped(base);
-  if (wrapped === base) return planned;
-  const attempt = documentFlow(wrapped, true);
-  return inferStack(attempt) ? attempt : planned;
+  if (wrapped !== base) {
+    const attempt = documentFlow(wrapped, true);
+    if (inferStack(attempt)) return attempt;
+    const alignedWrapped = alignFlexCrossOffsets(attempt);
+    if (alignedWrapped !== attempt && inferStack(alignedWrapped)) return alignedWrapped;
+  }
+  const aligned = alignFlexCrossOffsets(base);
+  if (aligned !== base && inferStack(aligned)) return aligned;
+  return planned;
 }
 
 const transparent = { r: 0, g: 0, b: 0, a: 0 };
@@ -241,8 +433,11 @@ function documentFlow(node: Layer, allowGroups: boolean): Layer {
   const last = items[items.length - 1].box;
   const trailing = node.box.h - (last.y + last.h);
   const gaps = items.slice(1).map(({ box }, i) => box.y - items[i].box.y - items[i].box.h);
-  if (first.y < top - 0.2 || trailing < bottom - 0.2 || gaps.some(gap => gap < -0.1) ||
-      items.some(({ box }) => box.x < left - 0.2 || box.x + box.w > left + width + 0.2))
+  // An icon can occupy the leading padding without overlapping the text.
+  // Its measured origin is the effective top inset for the whole stack.
+  const leadingIcon = items[0].kind === "svg" && first.y >= 0 && first.y + first.h <= top + 0.75;
+  if ((!leadingIcon && first.y < top - 0.75) || gaps.some(gap => gap < -0.1) ||
+      items.some(({ box }) => box.x < left - 0.75 || box.x + box.w > left + width + 0.75))
     return groupCompatible();
 
   const gap = gaps.length ? Math.max(0, Math.min(...gaps)) : 0;
@@ -271,7 +466,6 @@ function documentFlow(node: Layer, allowGroups: boolean): Layer {
 // Solve the inverse layout problem on observed border boxes. Keep CSS intent
 // as a tie breaker but require every predicted origin to pass the error gate.
 export function inferStack(node: Layer): Stack | null {
-  if (node.gridAutoFlow) return null;
   let items = node.children.filter((n) => !n.floating);
   const direction = node.flexDirection;
   if (direction && node.flexWrap && node.flexWrap !== "nowrap") {
@@ -282,7 +476,7 @@ export function inferStack(node: Layer): Stack | null {
     items = items.sort((a, b) => a.box[key] - b.box[key]);
   }
   if (
-    (node.flow === "free" && !direction) ||
+    (node.flow === "free" && !direction && !node.gridAutoFlow) ||
     node.scroll ||
     !items.length
   )
@@ -332,13 +526,16 @@ export function inferStack(node: Layer): Stack | null {
   }
   const penalty = (s: Stack) =>
     Number(s.main !== node.justify) + Number(s.cross !== node.align);
-  return (
+  const best =
     candidates.sort((a, b) =>
       Math.abs(a.error - b.error) < 0.05
         ? penalty(a) - penalty(b)
         : a.error - b.error,
-    )[0] ?? null
-  );
+    )[0] ?? null;
+  if (!best && node.gridAutoFlow && !node.gridAutoFlow.includes("column")) {
+    return inferWrap(node, items);
+  }
+  return best;
 }
 
 function inferWrap(node: Layer, items: Layer[]): Stack | null {
@@ -360,6 +557,10 @@ function inferWrap(node: Layer, items: Layer[]): Stack | null {
     row.height = Math.max(row.height, item.box.h);
     row.items.push(item);
   }
+  for (let index = 0; index < rows.length - 1; index++) {
+    if (rows[index].used + gap + rows[index + 1].items[0].box.w <= width + 0.75)
+      return null;
+  }
   if (node.flexDirection === "row-reverse") for (const row of rows) row.items.reverse();
   const wrapReverse = node.flexWrap === "wrap-reverse";
   // Figma API only supports WRAP (not WRAP_REVERSE).
@@ -373,15 +574,15 @@ function inferWrap(node: Layer, items: Layer[]): Stack | null {
   // Cross-axis alignment is the same regardless of wrap direction
   const cross = node.align ?? "start";
   const height = rows.reduce((sum, row) => sum + row.height, 0) + (rows.length - 1) * wrapGap;
-  // Keep children in DOM order for the order array
+  // Store children in visual order for Auto Layout reordering
   const order = rows.flatMap(row => row.items);
   const factors = { start: 0, center: 0.5, end: 1 };
   let y = top;
-  let error = Math.abs(node.box.h - top - bottom - height);
+  const contentHeight = node.box.h - top - bottom;
+  let error =
+    contentHeight > height + 0.75 ? 0 : Math.abs(contentHeight - height);
   for (let index = 0; index < rows.length; index++) {
     const row = rows[index];
-    const next = rows[index + 1];
-    if (next && row.used + gap + next.items[0].box.w <= width + 0.75) return null;
     const room = width - row.used;
     const spacing = main === "between" && row.items.length > 1 ? gap + room / (row.items.length - 1) : gap;
     let x = left + (main === "between" ? 0 : room * factors[main]);

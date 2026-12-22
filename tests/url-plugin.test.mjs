@@ -51,7 +51,7 @@ test("real keyboard URL paste, strict queue validation, true responsive captures
 
   const browser = await chromium.launch({ channel: "chromium", headless: true });
   t.after(() => browser.close());
-  const capPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const capPage = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
   const appUrl = app.url.replace("127.0.0.1", "localhost");
   await capPage.goto(appUrl);
   await capPage.evaluate(() =>
@@ -71,12 +71,12 @@ test("real keyboard URL paste, strict queue validation, true responsive captures
     });
   };
 
-  const desktopCap = await captureAt(1440, 900);
+  const desktopCap = await captureAt(1920, 1080);
   const tabletCap = await captureAt(768, 1024);
   const mobileCap = await captureAt(390, 844);
 
   // Assert genuinely differing responsive layouts & accurate identity metadata.
-  assert.equal(desktopCap.meta.viewport.width, 1440);
+  assert.equal(desktopCap.meta.viewport.width, 1920);
   assert.equal(tabletCap.meta.viewport.width, 768);
   assert.equal(mobileCap.meta.viewport.width, 390);
   assert.equal(desktopCap.meta.sourceUrl, appUrl);
@@ -139,9 +139,9 @@ test("real keyboard URL paste, strict queue validation, true responsive captures
   assert.equal(await page.locator("#url-input").inputValue(), appUrl);
   assert.equal(await page.locator("#conn").textContent(), "Browser extension not detected");
 
-  // Arm Desktop (1440) + Mobile (390) queue.
+  // Arm Desktop (1920) + Mobile (390) queue.
   await page.locator('input[value="Current"]').uncheck();
-  await page.locator('input[value="Desktop:1440:900"]').check();
+  await page.locator('input[value="Desktop:1920:1080"]').check();
   await page.locator('input[value="Mobile:390:844"]').check();
   await page.locator("#import-url").click();
   assert.equal(await page.locator("#conn").textContent(), "Waiting for browser capture");
@@ -223,9 +223,16 @@ test("real keyboard URL paste, strict queue validation, true responsive captures
   assert.equal(await page.locator("#conn").textContent(), "Import completed");
   assert.equal(await page.locator("#url-guide").isHidden(), true);
 
-  // 4. Switch to Image Reference tab and verify raster import message.
+  // 4. Switch to Image Reference tab, stage file, select Image Only, and verify raster import message.
   await page.locator("#tab-img").click();
   await page.locator("#img-file").setInputFiles("fixtures/tide.png");
+  await page.waitForFunction(() => !document.querySelector("#reconstruct-btn").disabled);
+  assert.equal(
+    await page.evaluate(() => window.__posted.some((m) => m.type === "import-image")),
+    false,
+  );
+  await page.locator('input[name="recon-mode"][value="image-only"]').check();
+  await page.locator("#reconstruct-btn").click();
   await page.waitForFunction(() => window.__posted.at(-1)?.type === "import-image");
   const imgSent = await page.evaluate(() => window.__posted.at(-1));
   assert.equal(imgSent.width, 744);
@@ -288,7 +295,7 @@ test("real keyboard URL paste, strict queue validation, true responsive captures
     body: JSON.stringify({
       url: appUrl,
       viewports: [
-        { label: "Desktop", width: 1440, height: 900 },
+        { label: "Desktop", width: 1920, height: 1080 },
         { label: "Tablet", width: 768, height: 1024 },
         { label: "Mobile", width: 390, height: 844 },
       ],
@@ -309,7 +316,7 @@ test("real keyboard URL paste, strict queue validation, true responsive captures
  finalJob.raw=""
  for(let i=0;i<finalJob.chunks;i++) finalJob.raw+=(await fetch(bridge.url+"/api/jobs/"+jobRes.requestId+"/chunk/"+i,{headers:{"X-Client-Id":client,"X-To-Figma-Token":bridge.token}}).then(r=>r.json())).data
  const variants=JSON.parse(finalJob.raw.slice(11)).variants
- assert.deepEqual(variants.map(v=>[v.viewport.width,v.viewport.height]),[[1440,900],[768,1024],[390,844]])
+ assert.deepEqual(variants.map(v=>[v.viewport.width,v.viewport.height]),[[1920,1080],[768,1024],[390,844]])
  assert.deepEqual(variants.map(v=>allLayers(v.root).find(n=>n.name==="Sidebar")?.box.w),[220,168,390])
  console.log("Measured",variants.map(v=>[v.meta.captureType,v.viewport]),finalJob.restoration)
   assert.ok(finalJob.raw.startsWith("TO-FIGMA/1 "));
@@ -356,7 +363,7 @@ test("real keyboard URL paste, strict queue validation, true responsive captures
   assert.ok(pm.done, pm.status);
   assert.equal(pm.jobState, "completed");
   assert.deepEqual([...pm.report.succeededViewports], [
-    "1440×900",
+    "1920×1080",
     "768×1024",
     "390×844",
   ]);

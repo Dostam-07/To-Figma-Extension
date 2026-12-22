@@ -530,3 +530,40 @@ test("a container that cannot stack does not gain margin wrappers", async () => 
   assert.equal(prepared.children.length, 2);
   assert.equal(prepared.children[0].kind, "text");
 });
+
+test("COMPONENT nodes construct native Auto Layout and wrapped containers keep FIXED height when taller than rows", async () => {
+  const { constructLayouts } = await module("plugin/native-layout.ts");
+  const { sizing } = await module("shared/sizing.ts");
+  const childSource = {
+    kind: "text", name: "Label", box: { x: 16, y: 12, w: 68, h: 20 },
+    padding: [0, 0, 0, 0], opacity: 1, paint: { r: 0, g: 0, b: 0, a: 1 },
+    radii: [0, 0, 0, 0], stroke: { width: 0, color: { r: 0, g: 0, b: 0, a: 0 } },
+    shadows: [], clip: false, floating: false, grow: false, flow: "free",
+    text: { value: "Label", line: 20, size: 14 }, children: [],
+  };
+  const compSource = {
+    kind: "frame", name: "CardComponent", box: { x: 0, y: 0, w: 200, h: 240 },
+    padding: [12, 16, 12, 16], opacity: 1, paint: { r: 1, g: 1, b: 1, a: 1 },
+    radii: [0, 0, 0, 0], stroke: { width: 0, color: { r: 0, g: 0, b: 0, a: 0 } },
+    shadows: [], clip: false, floating: false, grow: false, flow: "row",
+    flexDirection: "row", flexWrap: "wrap", rowGap: 8, columnGap: 8, heightPolicy: "fixed",
+    children: [childSource],
+  };
+  const compNode = { type: "COMPONENT", width: 200, height: 240, appendChild() {}, resize(w, h) { this.width = w; this.height = h; } };
+  const childNode = { type: "TEXT", x: 16, y: 12, width: 68, height: 20 };
+  const stack = { axis: "row", main: "start", cross: "start", gap: 8, wrapGap: 8, error: 0 };
+  const mappings = new Map([
+    [compSource, { node: compNode, source: compSource, stack }],
+    [childSource, { node: childNode, source: childSource, stack: null }],
+  ]);
+  constructLayouts(mappings, new Set());
+  assert.equal(compNode.layoutMode, "HORIZONTAL");
+  assert.equal(compNode.layoutWrap, "WRAP");
+
+  const sizeFixed = sizing(compSource, stack);
+  assert.equal(sizeFixed.y, "FIXED", "wrapped container with fixed height keeps FIXED vertical sizing");
+  const sizeTallAuto = sizing({ ...compSource, heightPolicy: "auto" }, stack);
+  assert.equal(sizeTallAuto.y, "FIXED", "wrapped container taller than rows keeps FIXED vertical sizing");
+  const sizeTightAuto = sizing({ ...compSource, heightPolicy: "auto", box: { x: 0, y: 0, w: 200, h: 44 } }, stack);
+  assert.equal(sizeTightAuto.y, "HUG", "wrapped container fitting its rows hugs vertically");
+});
